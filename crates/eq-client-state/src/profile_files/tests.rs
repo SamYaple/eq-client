@@ -391,6 +391,10 @@ fn an_unreadable_file_is_never_saved_over_and_loads_once_it_can_be_read() {
     assert_eq!(at(&mut store, &me, 2, "defaults"), None);
     let mine = Some(Found::Own("mine".into()));
     assert_eq!(at(&mut store, &me, 3, "defaults"), mine);
+    assert_eq!(
+        store.take_notice().as_deref(),
+        Some("Loaded options-World-Me.txt. Changes can be saved again.")
+    );
     assert_eq!(at(&mut store, &me, 3, "edited"), None);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "edited");
     assert!(store.take_notice().is_none(), "said once");
@@ -406,6 +410,96 @@ fn an_unreadable_seed_saves_no_defaults_in_its_place() {
     assert_eq!(found, Some(Found::Unreadable));
     frame(&mut store, &scratch, Some(&me), now, "defaults");
     assert!(!scratch.0.join("options-World-Me.txt").exists());
+}
+
+#[test]
+fn a_shared_seed_reports_its_own_name_on_recovery_but_not_on_removal() {
+    for removed in [false, true] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("options.txt");
+        std::fs::write(&path, UNREADABLE).unwrap();
+        let mut store = Store::default();
+        let (me, now) = (someone("Me"), Instant::now());
+        let load = |store: &mut Store, when| frame(store, &scratch, Some(&me), when, "");
+        assert_eq!(load(&mut store, now), Some(Found::Unreadable));
+        assert!(store.take_notice().unwrap().contains("options.txt"));
+        if removed {
+            std::fs::remove_file(path).unwrap();
+            assert_eq!(load(&mut store, now + RETRY), Some(Found::Missing));
+        } else {
+            std::fs::write(path, "shared").unwrap();
+            assert_eq!(
+                load(&mut store, now + RETRY),
+                Some(Found::Shared("shared".into()))
+            );
+            assert_eq!(
+                store.take_notice().as_deref(),
+                Some("Loaded options.txt. Changes can be saved again.")
+            );
+        }
+        assert!(store.take_notice().is_none());
+    }
+}
+
+#[test]
+fn each_character_hears_of_a_shared_seed_that_keeps_theirs_from_saving() {
+    let scratch = Scratch::new();
+    std::fs::write(scratch.0.join("options.txt"), UNREADABLE).unwrap();
+    let (mut store, now) = (Store::default(), Instant::now());
+    for (who, told) in [("Me", true), ("Other", true), ("Me", false)] {
+        let found = frame(&mut store, &scratch, Some(&someone(who)), now, "");
+        assert_eq!(found, Some(Found::Unreadable));
+        assert_eq!(store.take_notice().is_some(), told, "{who}");
+        assert!(store.take_notice().is_none());
+    }
+}
+
+#[test]
+fn a_successful_read_that_the_owner_rejects_is_not_a_recovery() {
+    let scratch = Scratch::new();
+    let mut store = Store::default();
+    store.open(Some(&scratch.0));
+    let path = scratch.0.join("sets.txt");
+    std::fs::write(&path, UNREADABLE).unwrap();
+    assert!(store.load("sets.txt").is_err());
+    assert!(store.take_notice().is_some());
+
+    std::fs::write(&path, "{broken").unwrap();
+    assert!(store.load("sets.txt").is_ok());
+    store.protect("sets.txt", "not a list of sets");
+    assert!(store.take_notice().is_none());
+    assert!(store.protected("sets.txt"));
+
+    std::fs::write(path, "{}").unwrap();
+    assert_eq!(store.load("sets.txt").unwrap().as_deref(), Some("{}"));
+    assert_eq!(
+        store.take_notice().as_deref(),
+        Some("Loaded sets.txt. Changes can be saved again.")
+    );
+    assert!(!store.protected("sets.txt"));
+    assert!(store.take_notice().is_none());
+}
+
+#[test]
+fn two_files_recovered_together_each_report_once() {
+    let scratch = Scratch::new();
+    let mut store = Store::default();
+    store.open(Some(&scratch.0));
+    let files = ["first.txt", "second.txt"];
+    for file in files {
+        std::fs::write(scratch.0.join(file), UNREADABLE).unwrap();
+        assert!(store.load_bounded(file, 100).is_err());
+        assert!(store.take_notice().unwrap().contains(file));
+    }
+    for file in files {
+        std::fs::write(scratch.0.join(file), "ok").unwrap();
+        assert!(store.load_bounded(file, 100).is_ok());
+    }
+    let notices: Vec<_> = std::iter::from_fn(|| store.take_notice()).collect();
+    assert_eq!(notices.len(), 2);
+    for file in files {
+        assert!(notices.iter().any(|notice| notice.contains(file)));
+    }
 }
 
 #[test]
@@ -428,7 +522,7 @@ fn a_file_that_stays_unreadable_is_reported_once() {
         assert_eq!(minutes(0, 10), 1, "{unreadable}");
         // Failing again after it could be read is news.
         std::fs::write(&path, "readable").unwrap();
-        assert_eq!(minutes(10, 12), 0, "{unreadable}");
+        assert_eq!(minutes(10, 12), 1, "one recovery for {unreadable}");
         // Coming back to the character reads the files again.
         frame(&mut store, &scratch, None, start, "defaults");
         store.take_notice();

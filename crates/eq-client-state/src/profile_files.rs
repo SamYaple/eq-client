@@ -272,8 +272,11 @@ pub struct Store {
     protected: BTreeSet<String>,
     /// When to try the current profile's unreadable file again.
     reread: Option<Wait>,
-    /// What the player has yet to hear about an unreadable file.
-    notice: Option<String>,
+    /// The unreadable sources can differ from the protected destinations.
+    unread: BTreeSet<String>,
+    /// Outstanding warnings and recoveries, one per file.
+    warnings: BTreeMap<String, String>,
+    recovered: BTreeSet<String>,
     existing_file_limit: Option<u64>,
 }
 
@@ -438,32 +441,23 @@ impl Store {
 
     /// Reads `own`, then what stands in for it, up to the first one there.
     fn look(&mut self, kind: &FileKind, own: &str) -> Found {
-        match self.read(own).and_then(|text| kind.check(text)) {
-            Ok(Some(text)) => return Found::Own(text),
-            Ok(None) => {}
-            Err(error) => {
-                self.refuse(own, own, &error);
-                return Found::Unreadable;
-            }
-        }
         let older = (kind.older && self.profile.is_some())
             .then(|| name(kind.prefix, "", self.profile.as_ref()));
         let shared = kind.shared.filter(|shared| *shared != own);
-        for (seed, found) in [
-            (older.as_deref(), Found::Older as fn(String) -> Found),
+        for (source, found) in [
+            (Some(own), Found::Own as fn(String) -> Found),
+            (older.as_deref(), Found::Older),
             (shared, Found::Shared),
         ] {
-            let Some(seed) = seed else {
+            let Some(source) = source else {
                 continue;
             };
-            match self.read(seed).and_then(|text| kind.check(text)) {
+            let read = self.read(source).and_then(|text| kind.check(text));
+            // Defaults saved now would stand in for an unreadable seed ever after.
+            match self.checked(own, source, read) {
                 Ok(Some(text)) => return found(text),
                 Ok(None) => {}
-                // Defaults saved now would stand in for the seed ever after.
-                Err(error) => {
-                    self.refuse(own, seed, &error);
-                    return Found::Unreadable;
-                }
+                Err(_) => return Found::Unreadable,
             }
         }
         Found::Missing
@@ -517,10 +511,13 @@ impl Store {
         self.protected.contains(name)
     }
 
-    /// The line to tell the player about a file that could not be read,
-    /// once each time it starts to fail.
+    /// One line per file when a read starts to fail and when it succeeds again.
     pub fn take_notice(&mut self) -> Option<String> {
-        self.notice.take()
+        if let Some((_, warning)) = self.warnings.pop_first() {
+            return Some(warning);
+        }
+        let file = self.recovered.pop_first()?;
+        Some(format!("Loaded {file}. Changes can be saved again."))
     }
 
     /// Protects `name` when this read of it failed, and no longer when not.
@@ -529,11 +526,28 @@ impl Store {
         name: &str,
         read: io::Result<Option<String>>,
     ) -> io::Result<Option<String>> {
+        if read.is_ok() {
+            self.protected.remove(name);
+        }
+        self.checked(name, name, read)
+    }
+
+    /// A missing file allows defaults, but no settings were loaded from it.
+    fn checked(
+        &mut self,
+        own: &str,
+        source: &str,
+        read: io::Result<Option<String>>,
+    ) -> io::Result<Option<String>> {
         match &read {
-            Ok(_) => {
-                self.protected.remove(name);
+            Ok(text) => {
+                if let Some(file) = self.unread.take(source)
+                    && text.is_some()
+                {
+                    self.recovered.insert(file);
+                }
             }
-            Err(error) => self.refuse(name, name, error),
+            Err(error) => self.refuse(own, source, error),
         }
         read
     }
@@ -541,12 +555,20 @@ impl Store {
     /// Protects `name` because `unread` could not be read, and says so the
     /// first time.
     fn refuse(&mut self, name: &str, unread: &str, error: &io::Error) {
-        if self.protected.insert(name.to_owned()) {
+        // A shared file is news again for each character it stands in for.
+        let kept_from = self.protected.insert(name.to_owned());
+        let news = self.unread.insert(unread.to_owned()) || kept_from;
+        // A reader can still reject the contents after a successful disk read.
+        // Cancel that recovery without repeating the original warning.
+        if news && !self.recovered.remove(unread) {
             warn!("Could not read {unread}, so nothing is saved to {name}: {error}");
-            self.notice = Some(format!(
-                "Could not read {unread} in the settings folder ({error}). \
-                 It is left as it is, and changes to these settings are not saved."
-            ));
+            self.warnings.insert(
+                unread.to_owned(),
+                format!(
+                    "Could not read {unread} in the settings folder ({error}). \
+                     It is left as it is, and changes to these settings are not saved."
+                ),
+            );
         }
     }
 

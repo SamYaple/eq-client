@@ -1,0 +1,2 @@
+fixes:
+  - "Chat now tells you when the client can read a settings file again and resume saving changes."
