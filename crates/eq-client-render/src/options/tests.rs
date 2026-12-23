@@ -1076,3 +1076,103 @@ fn an_unreadable_options_file_survives_edits_and_a_newer_clients_lines_stay() {
     // A former key was read into its present one and must not come back.
     assert!(!saved.contains("stand_when_hit = "), "{saved}");
 }
+
+fn set_screen(app: &mut App, width: u32, height: u32, factor: f32) {
+    let world = app.world_mut();
+    let mut primary = world.query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>();
+    primary.single_mut(world).unwrap().resolution =
+        bevy::window::WindowResolution::new(width, height).with_scale_factor_override(factor);
+}
+
+fn interface_scale(app: &App) -> u16 {
+    app.world().resource::<OptionsState>().options.ui_scale
+}
+
+#[test]
+fn initial_interface_scale_uses_the_desktop_once_and_leaves_room_for_the_windows() {
+    let directory = crate::profile_files::Scratch::new();
+    for (width, height, factor, expected) in [
+        (2560, 1440, 1.0, 150),
+        (2560, 1440, 1.25, 120),
+        (2560, 1440, 1.5, 100),
+        (3840, 2160, 2.0, 110),
+        (3840, 2160, 1.0, 200),
+        (1600, 1440, 1.0, 125),
+        (1200, 1920, 1.0, 100),
+        (1366, 768, 1.0, 100),
+        (800, 600, 1.5, 100),
+    ] {
+        let mut app = app(&directory.0);
+        set_screen(&mut app, width, height, factor);
+        enter(&mut app, 1, "Example");
+        app.update();
+        assert_eq!(
+            interface_scale(&app),
+            expected,
+            "{width}x{height} at {factor}"
+        );
+        set_screen(&mut app, 1920, 1080, 1.0);
+        app.update();
+        assert_eq!(interface_scale(&app), expected);
+    }
+}
+
+#[test]
+fn initial_interface_scale_only_fills_in_for_missing_options() {
+    let directory = crate::profile_files::Scratch::new();
+    let mine = directory.0.join("options-ExampleWorld-Example.txt");
+    let mut fresh = app(&directory.0);
+    set_screen(&mut fresh, 2560, 1440, 1.0);
+    fresh.update();
+    assert_eq!(interface_scale(&fresh), 150);
+    enter(&mut fresh, 1, "Example");
+    fresh.update();
+    assert_eq!(interface_scale(&fresh), 150);
+    assert!(!mine.exists());
+    fresh
+        .world_mut()
+        .resource_mut::<OptionsState>()
+        .options
+        .ui_scale = 100;
+    fresh.update();
+    let saved = std::fs::read(&mine).unwrap();
+
+    let shared = Options {
+        ui_scale: 85,
+        ..Options::default()
+    };
+    std::fs::write(directory.0.join("options.txt"), shared.text()).unwrap();
+    let mut restarted = app(&directory.0);
+    set_screen(&mut restarted, 3840, 2160, 1.0);
+    restarted.update();
+    assert_eq!(interface_scale(&restarted), 85);
+    enter(&mut restarted, 2, "Example");
+    restarted.update();
+    assert_eq!(interface_scale(&restarted), 100);
+    enter(&mut restarted, 3, "Another");
+    restarted.update();
+    assert_eq!(interface_scale(&restarted), 85);
+    assert_eq!(std::fs::read(&mine).unwrap(), saved);
+}
+
+#[test]
+fn initial_interface_scale_leaves_existing_files_and_launch_defaults_alone() {
+    let directory = crate::profile_files::Scratch::new();
+    let mut fresh = app(&directory.0);
+    set_screen(&mut fresh, 2560, 1440, 1.0);
+    fresh.insert_resource(OptionsState::new(&Options {
+        ui_scale: 130,
+        ..Options::default()
+    }));
+    fresh.update();
+    assert_eq!(interface_scale(&fresh), 130);
+    let file = directory.0.join("options.txt");
+    for bytes in [b"".as_slice(), b"\xff"] {
+        std::fs::write(&file, bytes).unwrap();
+        let mut existing = app(&directory.0);
+        set_screen(&mut existing, 2560, 1440, 1.0);
+        existing.update();
+        assert_eq!(interface_scale(&existing), 100);
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    }
+}

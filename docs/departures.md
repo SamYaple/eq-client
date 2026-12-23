@@ -35,6 +35,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `last-character-by-world` | Cosmetic | Character selection starts on the character last played with that login profile on that world; the original keeps one place in the list for all servers and accounts |
 | `lost-report-kept` | Cosmetic | A bug report lost with its connection keeps its words, and no line says it was sent |
 | `model-keys-each-zone` | Cosmetic | The choice of newer player models is read again at each zone, not only at start-up |
+| `initial-interface-scale` | Cosmetic | With no saved options, the interface starts larger in tall, wide windows after desktop scaling. The original has no interface scale setting. |
 | `model-keys-past-mask` | Cosmetic | A set choice of newer player models holds on every server, whatever expansions it offers |
 | `music-sound-font` | Cosmetic | Zone music plays on a sound font the player names |
 | `official-ini-unwritten` | Cosmetic | The original client's `eqclient.ini` is never written |

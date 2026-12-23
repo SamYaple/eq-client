@@ -210,9 +210,24 @@ pub fn initial_player_trade(
         .player_trade
 }
 
+/// First-run sizing (labelled departure `initial-interface-scale`). Bevy's
+/// logical window size already accounts for desktop scaling. Enlarge by
+/// whole slider stops only while a 1280 by 960 canvas still fits.
+fn initial_interface_scale(window: &Window) -> u16 {
+    let available = window.size();
+    (105..=200)
+        .step_by(5)
+        .rfind(|&percent| {
+            let needed = Vec2::new(1280.0, 960.0) * (f32::from(percent) / 100.0);
+            available.is_finite() && available.cmpge(needed).all()
+        })
+        .unwrap_or(100)
+}
+
 /// Loads the options of whoever is playing, and saves a change to their file.
 pub fn persist(
     settings: Res<crate::ViewerSettings>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     profile: Res<crate::profile_files::Profile>,
     mut state: ResMut<OptionsState>,
     real: crate::real_clock::RealClock,
@@ -236,7 +251,14 @@ pub fn persist(
         return;
     };
     let state = &mut *state;
-    let (saved, unknown) = start_from(found, &state.defaults);
+    let missing = found == Found::Missing;
+    let (mut saved, unknown) = start_from(found, &state.defaults);
+    if missing
+        && saved.ui_scale == 100
+        && let Ok(window) = windows.single()
+    {
+        saved.ui_scale = initial_interface_scale(window);
+    }
     state.forced_base = saved.qol;
     state.options = state.with_forced(saved);
     state.track_filter = state.options.track_filter;

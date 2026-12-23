@@ -478,7 +478,14 @@ present. The Mac-era client has no such option.
 
 Options → QoL stores these choices per character. Availability can depend on the
 session; a setting does not manufacture an unoffered server capability.
-The Interface scale slider appears with the ordinary settings. A drag on it
+With no character or shared options file, **Interface scale** starts at
+100% in smaller windows. Larger windows start at the highest 5% step up to
+200% that leaves at least 1280 by 960 logical pixels after desktop scaling.
+For a 2560 by 1440 window this gives 150% on a 100% desktop, 120% on a
+125% desktop and 100% on a 150% desktop. Resizing the window leaves the
+current scale alone. A saved value always wins.
+
+The **Interface scale** slider appears with the ordinary settings. A drag on it
 shows the size it chooses, and the windows take that size when you let go.
 Right-click the slider to return to 100%, or type `/uiscale 150` (any 5% step
 from 50 to 200) or `/uiscale` alone for 100% when the slider is hard to reach.
@@ -490,7 +497,7 @@ windows keep their positions and receive only a temporary reachable fit.
 
 | Setting | File key | Default | Effect |
 | --- | --- | --- | --- |
-| Interface scale | `ui_scale` | 100% | Scales the interface from 50% to 200% in 5 percentage point steps |
+| Interface scale | `ui_scale` | 100–200% by window size | Scales the interface from 50% to 200% in 5 percentage point steps |
 | Skip Food With Modifiers | `skip_modified_food` | On | Leaves stat-bearing food/drink for manual consumption |
 | Draw Windows the Skin Hides | `hidden_windows` | Off | Supplies a default layout for windows the skin sizes to nothing |
 | Ask Before Deleting Spells | `ask_before_deleting_spells` | On | Confirms deletion where the server offers it |

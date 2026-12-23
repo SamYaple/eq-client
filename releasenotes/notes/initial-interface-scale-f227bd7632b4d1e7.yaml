@@ -1,0 +1,2 @@
+fixes:
+  - "The interface starts larger in high-resolution windows when you have no saved options. You can adjust **Interface scale** under **Options → QoL**."
