@@ -4,6 +4,7 @@
 //! desktop (125%, 150%) the window is set to the asked size again once it
 //! exists and knows its scale. The player may resize it after that.
 use bevy::{
+    ecs::system::NonSendMarker,
     prelude::*,
     window::{Monitor, PrimaryWindow, WindowCreated, WindowMode, WindowPosition, WindowResolution},
 };
@@ -53,6 +54,7 @@ pub(crate) fn launch(app: &mut App) {
     geometry.store.protect_existing_size(MAX_BYTES);
     if let Ok(Some(text)) = geometry.store.load_bounded(FILE, MAX_BYTES) {
         if let Some(saved) = Saved::parse(&text) {
+            geometry.store.loaded_text(saved.text());
             request(app, Asked::Saved(saved));
         } else {
             geometry.store.protect(FILE, "invalid window placement");
@@ -87,24 +89,43 @@ impl AsMut<crate::profile_files::Store> for Geometry {
 struct Saved {
     size: UVec2,
     corner: Option<IVec2>,
+    maximized: bool,
 }
 
 impl Saved {
+    fn normal(window: &Window) -> Self {
+        Self {
+            size: window.resolution.physical_size(),
+            corner: match window.position {
+                WindowPosition::At(position) => Some(position),
+                _ => None,
+            },
+            maximized: false,
+        }
+    }
+
     fn parse(text: &str) -> Option<Self> {
-        let mut fields = text.split_ascii_whitespace();
+        let text = text.trim_end();
+        let normal = text.strip_suffix(" maximized");
+        let mut fields = normal.unwrap_or(text).split_ascii_whitespace();
         let size = UVec2::new(fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
         let corner = match fields.next() {
             Some(x) => Some(IVec2::new(x.parse().ok()?, fields.next()?.parse().ok()?)),
             None => None,
         };
-        (fields.next().is_none() && size.min_element() > 0).then_some(Self { size, corner })
+        (fields.next().is_none() && size.min_element() > 0).then_some(Self {
+            size,
+            corner,
+            maximized: normal.is_some(),
+        })
     }
 
     fn text(self) -> String {
         let UVec2 { x: w, y: h } = self.size;
+        let state = if self.maximized { " maximized" } else { "" };
         match self.corner {
-            Some(IVec2 { x, y }) => format!("{w} {h} {x} {y}\n"),
-            None => format!("{w} {h}\n"),
+            Some(IVec2 { x, y }) => format!("{w} {h} {x} {y}{state}\n"),
+            None => format!("{w} {h}{state}\n"),
         }
     }
 
@@ -118,9 +139,9 @@ impl Saved {
             }
             size = Some(self.size);
             if let Some(corner) = self.corner {
-                let offset = corner.saturating_sub(monitor.physical_position);
-                let room = (monitor.physical_size() - self.size).as_ivec2();
-                let border = IVec2::splat(BORDER);
+                let offset = corner.as_i64vec2() - monitor.physical_position.as_i64vec2();
+                let room = (monitor.physical_size() - self.size).as_i64vec2();
+                let border = IVec2::splat(BORDER).as_i64vec2();
                 if offset.cmpge(-border).all() && offset.cmple(room + border).all() {
                     window.position = WindowPosition::At(corner);
                     break;
@@ -131,42 +152,105 @@ impl Saved {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Desktop {
+    Normal,
+    Maximized,
+    Suspended,
+}
+
+// Bevy exposes a maximize request, but only the window manager can say
+// whether it happened. A snapped window can be just as large.
+fn desktop(entity: Entity) -> Desktop {
+    bevy::winit::WINIT_WINDOWS.with_borrow(|windows| {
+        let Some(window) = windows.get_window(entity) else {
+            return Desktop::Normal;
+        };
+        if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+            Desktop::Suspended
+        } else if window.is_maximized() {
+            Desktop::Maximized
+        } else {
+            Desktop::Normal
+        }
+    })
+}
+
 fn remember(
-    windows: Query<&Window, With<PrimaryWindow>>,
+    _main_thread: NonSendMarker,
+    windows: Query<(Entity, Ref<Window>), With<PrimaryWindow>>,
     monitors: Query<&Monitor>,
     mut geometry: ResMut<Geometry>,
     clock: crate::real_clock::RealClock,
 ) {
     let now = clock.now();
     geometry.store.retry(now);
-    let Ok(window) = windows.single() else { return };
-    let size = window.resolution.physical_size();
-    if window.mode != WindowMode::Windowed || size.min_element() == 0 {
+    let Ok((entity, window)) = windows.single() else {
         return;
-    }
-    let corner = match window.position {
-        WindowPosition::At(position) => Some(position),
-        _ => None,
     };
-    let current = Saved { size, corner };
-    if geometry.last == Some(current) {
-        return;
+    // Some window managers require round trips for these flags. Do not
+    // ask each frame while the window is unchanged.
+    if window.is_changed() {
+        geometry.observe(&window, desktop(entity), &monitors, now);
     }
-    // A minimized window can move completely off the desktop before its
-    // zero-size notification arrives. Do not replace the last usable pair.
-    if let Some(origin) = corner
-        && !monitors.is_empty()
-        && !monitors.iter().any(|monitor| {
-            let offset = origin.as_i64vec2() - monitor.physical_position.as_i64vec2();
-            offset.cmplt(monitor.physical_size().as_i64vec2()).all()
-                && offset.cmpgt(-size.as_i64vec2()).all()
-        })
-    {
-        return;
+}
+
+impl Geometry {
+    /// Fullscreen must also return to a maximized window with its original
+    /// restore bounds. Keep those bounds through the mode change.
+    pub(super) fn maximized_bounds(&self) -> Option<(WindowPosition, UVec2)> {
+        let normal = self.last.filter(|s| s.maximized)?;
+        Some((
+            normal
+                .corner
+                .map_or(WindowPosition::Automatic, WindowPosition::At),
+            normal.size,
+        ))
     }
-    // The desktop chose the first placement. Save only subsequent changes.
-    if geometry.last.replace(current).is_some() {
-        geometry.store.save(FILE.into(), current.text(), now);
+
+    fn observe(
+        &mut self,
+        window: &Window,
+        desktop: Desktop,
+        monitors: &Query<&Monitor>,
+        now: std::time::Instant,
+    ) {
+        if window.mode != WindowMode::Windowed
+            || window.resolution.physical_size().min_element() == 0
+        {
+            return;
+        }
+        let current = match desktop {
+            Desktop::Suspended => return,
+            Desktop::Normal => Saved::normal(window),
+            Desktop::Maximized => {
+                let Some(normal) = self.last else { return };
+                Saved {
+                    maximized: true,
+                    ..normal
+                }
+            }
+        };
+        if self.last == Some(current) {
+            return;
+        }
+        // A minimized window can move completely off the desktop before its
+        // zero-size notification arrives. Do not replace the last usable pair.
+        if let Some(origin) = current.corner
+            && !current.maximized
+            && !monitors.is_empty()
+            && !monitors.iter().any(|monitor| {
+                let offset = origin.as_i64vec2() - monitor.physical_position.as_i64vec2();
+                offset.cmplt(monitor.physical_size().as_i64vec2()).all()
+                    && offset.cmpgt(-current.size.as_i64vec2()).all()
+            })
+        {
+            return;
+        }
+        // The desktop chose the first placement. Save only subsequent changes.
+        if self.last.replace(current).is_some() {
+            self.store.save(FILE.into(), current.text(), now);
+        }
     }
 }
 
@@ -189,6 +273,7 @@ fn settle(
     monitors: Query<&Monitor>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut bounds: Bounds,
+    mut geometry: Option<ResMut<Geometry>>,
 ) {
     for created in created.read() {
         if let Ok(mut window) = windows.get_mut(created.window) {
@@ -198,6 +283,17 @@ fn settle(
             };
             if let Some(size) = size {
                 bounds.set(created.window, &mut window, size);
+            }
+            // Bevy applies position and physical size first, then maximizes.
+            if let Asked::Saved(saved) = *asked
+                && saved.maximized
+            {
+                // The first desktop report can already be maximized. Retain
+                // the normal placement admitted above, even in that case.
+                if let Some(geometry) = geometry.as_deref_mut() {
+                    geometry.last = Some(Saved::normal(&window));
+                }
+                window.set_maximized(true);
             }
         }
     }
@@ -260,6 +356,12 @@ mod tests {
     struct Folder(crate::profile_files::Scratch);
     impl Folder {
         fn start(&self, scale: f32, second: bool, cli: Option<(u32, u32)>) -> (App, Entity) {
+            let (mut app, entity) = self.opening(scale, second, cli);
+            app.update();
+            (app, entity)
+        }
+
+        fn opening(&self, scale: f32, second: bool, cli: Option<(u32, u32)>) -> (App, Entity) {
             let mut app = App::new();
             app.add_message::<WindowCreated>();
             app.insert_resource(crate::ViewerSettings(crate::ViewerConfig {
@@ -286,7 +388,6 @@ mod tests {
             let entity = app.world_mut().spawn((window, PrimaryWindow)).id();
             app.world_mut()
                 .write_message(WindowCreated { window: entity });
-            app.update();
             (app, entity)
         }
 
@@ -382,6 +483,7 @@ mod tests {
             let saved = Saved {
                 size,
                 corner: Some(corner),
+                maximized: false,
             };
             std::fs::write(folder.0.0.join(FILE), saved.text()).unwrap();
             let (app, id) = folder.start(1.0, true, None);
@@ -418,5 +520,204 @@ mod tests {
             assert!(!app.world().contains_resource::<Asked>());
             assert!(!app.world().contains_resource::<Geometry>());
         }
+    }
+
+    #[test]
+    fn only_the_frame_margin_may_extend_past_a_monitor_edge() {
+        for (corner, fits) in [
+            (IVec2::new(-16, 0), true),
+            (IVec2::new(0, -16), true),
+            (IVec2::new(836, 0), true),
+            (IVec2::new(0, 396), true),
+            (IVec2::new(-17, 0), false),
+            (IVec2::new(0, -17), false),
+            (IVec2::new(837, 0), false),
+            (IVec2::new(0, 397), false),
+        ] {
+            let folder = Folder(crate::profile_files::Scratch::new());
+            let saved = Saved {
+                size: UVec2::new(1100, 700),
+                corner: Some(corner),
+                maximized: false,
+            };
+            std::fs::write(folder.0.0.join(FILE), saved.text()).unwrap();
+            let (app, id) = folder.start(1.5, false, None);
+            assert_eq!(physical(&app, id), saved.size);
+            let expected = if fits {
+                WindowPosition::At(corner)
+            } else {
+                WindowPosition::Automatic
+            };
+            assert_eq!(app.world().get::<Window>(id).unwrap().position, expected);
+        }
+    }
+
+    #[test]
+    fn the_frame_margin_does_not_wrap_on_a_wide_virtual_display() {
+        let folder = Folder(crate::profile_files::Scratch::new());
+        let saved = Saved {
+            size: UVec2::new(1100, 700),
+            corner: Some(IVec2::new(0, 5)),
+            maximized: false,
+        };
+        std::fs::write(folder.0.0.join(FILE), saved.text()).unwrap();
+        let (mut app, id) = folder.start(1.5, false, None);
+        let world = app.world_mut();
+        world
+            .query::<&mut Monitor>()
+            .single_mut(world)
+            .unwrap()
+            .physical_width = u32::MAX;
+        world.get_mut::<Window>(id).unwrap().position = WindowPosition::Automatic;
+        world.write_message(WindowCreated { window: id });
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(id).unwrap().position,
+            WindowPosition::At(IVec2::new(0, 5))
+        );
+    }
+
+    #[test]
+    fn a_maximized_restart_sets_the_normal_bounds_then_requests_maximize_once() {
+        let folder = Folder(crate::profile_files::Scratch::new());
+        std::fs::write(folder.0.0.join(FILE), "1111 777 -1720 42 maximized\n").unwrap();
+        let (mut app, id) = folder.start(1.5, true, None);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), Some(true));
+        assert_eq!(window.position, WindowPosition::At(IVec2::new(-1720, 42)));
+        assert_eq!(physical(&app, id), UVec2::new(1111, 777));
+        app.update();
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), None);
+    }
+
+    /// Supply just the desktop state that the headless host cannot report.
+    fn report(app: &mut App, state: Desktop) {
+        use bevy::ecs::system::RunSystemOnce;
+        app.world_mut()
+            .run_system_once(
+                move |windows: Query<&Window, With<PrimaryWindow>>,
+                      monitors: Query<&Monitor>,
+                      mut geometry: ResMut<Geometry>,
+                      clock: crate::real_clock::RealClock| {
+                    geometry.observe(windows.single().unwrap(), state, &monitors, clock.now());
+                },
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn only_a_real_maximize_keeps_the_preceding_normal_bounds_until_restore() {
+        let folder = Folder(crate::profile_files::Scratch::new());
+        let path = folder.0.0.join(FILE);
+        folder.save();
+        let (mut app, id) = folder.start(1.5, true, None);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        window.position = WindowPosition::At(IVec2::new(-1932, -12));
+        window.resolution.set_physical_resolution(1920, 1017);
+        report(&mut app, Desktop::Maximized);
+        let maximized = "1111 777 -1720 42 maximized\n";
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), maximized);
+        report(&mut app, Desktop::Suspended);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        window.mode = WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current);
+        window.resolution.set_physical_resolution(1920, 1080);
+        app.update();
+        drop(app);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), maximized);
+
+        let (mut app, id) = folder.start(1.5, true, Some((900, 600)));
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), None);
+        assert_eq!(window.resolution.physical_size(), UVec2::new(900, 600));
+        drop(app);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), maximized);
+
+        let (mut app, id) = folder.start(1.5, true, None);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), Some(true));
+        assert_eq!(window.position, WindowPosition::At(IVec2::new(-1720, 42)));
+        assert_eq!(window.resolution.physical_size(), UVec2::new(1111, 777));
+        report(&mut app, Desktop::Maximized);
+        report(&mut app, Desktop::Normal);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "1111 777 -1720 42\n"
+        );
+        // Even this same large rectangle can be a normal snapped window.
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        window.position = WindowPosition::At(IVec2::new(-1932, -12));
+        window.resolution.set_physical_resolution(1920, 1017);
+        app.update();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "1920 1017 -1932 -12\n"
+        );
+        let (mut app, id) = folder.start(1.5, true, None);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), None);
+        assert_eq!(window.position, WindowPosition::At(IVec2::new(-1932, -12)));
+        assert_eq!(window.resolution.physical_size(), UVec2::new(1920, 1017));
+    }
+
+    #[test]
+    fn leaving_fullscreen_maximizes_again_over_the_original_normal_bounds() {
+        let folder = Folder(crate::profile_files::Scratch::new());
+        folder.save();
+        let (app, id) = folder.start(1.5, true, None);
+        fullscreen_round_trip(&folder, app, id);
+    }
+
+    #[test]
+    fn an_already_maximized_first_desktop_report_preserves_the_restore_bounds() {
+        let folder = Folder(crate::profile_files::Scratch::new());
+        std::fs::write(folder.0.0.join(FILE), "1111 777 -1720 42 maximized\n").unwrap();
+        let (mut app, id) = folder.opening(1.5, true, None);
+        // Deliver creation, but report a desktop already maximized before
+        // PostUpdate has ever seen normal bounds.
+        app.world_mut().run_schedule(Update);
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.internal.take_maximize_request(), Some(true));
+        assert_eq!(window.position, WindowPosition::At(IVec2::new(-1720, 42)));
+        assert_eq!(window.resolution.physical_size(), UVec2::new(1111, 777));
+        fullscreen_round_trip(&folder, app, id);
+    }
+
+    fn fullscreen_round_trip(folder: &Folder, mut app: App, id: Entity) {
+        use crate::window_mode::{self, Wanted};
+        use bevy::ecs::system::RunSystemOnce;
+        crate::clicks::testing::install(&mut app);
+        app.init_resource::<window_mode::Windowed>();
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        window.position = WindowPosition::At(IVec2::new(-1932, -12));
+        window.resolution.set_physical_resolution(1920, 1017);
+        report(&mut app, Desktop::Maximized);
+        app.insert_resource(window_mode::Asked(Some(Wanted::On)));
+        app.world_mut()
+            .run_system_once(window_mode::buttons)
+            .unwrap();
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(
+            window.mode,
+            WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
+        );
+        window.position = WindowPosition::At(IVec2::new(-1920, 0));
+        window.resolution.set_physical_resolution(1920, 1080);
+        report(&mut app, Desktop::Normal);
+        app.insert_resource(window_mode::Asked(Some(Wanted::Off)));
+        app.world_mut()
+            .run_system_once(window_mode::buttons)
+            .unwrap();
+        let mut window = app.world_mut().get_mut::<Window>(id).unwrap();
+        assert_eq!(window.mode, WindowMode::Windowed);
+        assert_eq!(window.position, WindowPosition::At(IVec2::new(-1720, 42)));
+        assert_eq!(window.resolution.physical_size(), UVec2::new(1111, 777));
+        assert_eq!(window.internal.take_maximize_request(), Some(true));
+        // Native fullscreen is still active until the backend handles the request.
+        report(&mut app, Desktop::Suspended);
+        assert_eq!(
+            std::fs::read_to_string(folder.0.0.join(FILE)).unwrap(),
+            "1111 777 -1720 42 maximized\n"
+        );
     }
 }

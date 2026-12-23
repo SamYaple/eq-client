@@ -1,0 +1,2 @@
+fixes:
+  - "If you close the game while maximized, it opens maximized next time. Use **Restore Down** to return to your previous window size and position."

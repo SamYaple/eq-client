@@ -36,6 +36,7 @@ pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<SetFullscreen>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     mut windowed: ResMut<Windowed>,
+    geometry: Option<Res<crate::window_size::Geometry>>,
     mut buttons: Query<(&SetFullscreen, &mut Node)>,
     mut asked: ResMut<Asked>,
     mut bounds: crate::window_size::Bounds,
@@ -46,7 +47,9 @@ pub(crate) fn buttons(
     if let Some(choice) = clicks.iter().next()
         && choice.0 == (window.mode == WindowMode::Windowed)
     {
-        windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
+        windowed.toggle(&mut window, geometry.as_deref(), |window, size| {
+            bounds.set(entity, window, size);
+        });
     }
     // `/fullscreen` changes the mode only where it differs, as the
     // program does (0x42e08d).
@@ -58,7 +61,9 @@ pub(crate) fn buttons(
             Wanted::Toggle => true,
         };
         if change {
-            windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
+            windowed.toggle(&mut window, geometry.as_deref(), |window, size| {
+                bounds.set(entity, window, size);
+            });
         }
     }
     for (choice, mut node) in &mut buttons {
@@ -67,7 +72,12 @@ pub(crate) fn buttons(
 }
 
 impl Windowed {
-    fn toggle(&mut self, window: &mut Window, set_size: impl FnOnce(&mut Window, UVec2)) {
+    fn toggle(
+        &mut self,
+        window: &mut Window,
+        geometry: Option<&crate::window_size::Geometry>,
+        set_size: impl FnOnce(&mut Window, UVec2),
+    ) {
         if window.mode == WindowMode::Windowed {
             self.0 = Some(Placement {
                 position: window.position,
@@ -77,8 +87,16 @@ impl Windowed {
         } else {
             window.mode = WindowMode::Windowed;
             if let Some(placement) = self.0.take() {
-                window.position = placement.position;
-                set_size(window, placement.size);
+                if let Some((position, size)) =
+                    geometry.and_then(crate::window_size::Geometry::maximized_bounds)
+                {
+                    window.position = position;
+                    set_size(window, size);
+                    window.set_maximized(true);
+                } else {
+                    window.position = placement.position;
+                    set_size(window, placement.size);
+                }
             }
         }
     }
@@ -101,6 +119,7 @@ pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut input: DesktopInput<'_, '_>,
     mut windowed: ResMut<Windowed>,
+    geometry: Option<Res<crate::window_size::Geometry>>,
     mut bounds: crate::window_size::Bounds,
 ) {
     let events: Vec<_> = keyboard.read().collect();
@@ -114,7 +133,9 @@ pub(crate) fn input(
         input.p2().clear_just_pressed(key);
     }
     if toggle && let Ok((entity, mut window)) = input.p1().single_mut() {
-        windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
+        windowed.toggle(&mut window, geometry.as_deref(), |window, size| {
+            bounds.set(entity, window, size);
+        });
     }
 }
 
@@ -243,7 +264,7 @@ mod tests {
         ] {
             window.position = WindowPosition::At(position);
             window.resolution.set_physical_resolution(size.x, size.y);
-            saved.toggle(&mut window, unbounded);
+            saved.toggle(&mut window, None, unbounded);
             assert_eq!(
                 window.mode,
                 WindowMode::BorderlessFullscreen(MonitorSelection::Current)
@@ -251,7 +272,7 @@ mod tests {
             // The desktop reports the fullscreen monitor's position and size.
             window.position = WindowPosition::At(IVec2::new(-1920, 0));
             window.resolution.set_physical_resolution(1920, 1080);
-            saved.toggle(&mut window, unbounded);
+            saved.toggle(&mut window, None, unbounded);
             assert_eq!(window.mode, WindowMode::Windowed);
             assert_eq!(window.position, WindowPosition::At(position));
             assert_eq!(window.resolution.physical_size(), size);
