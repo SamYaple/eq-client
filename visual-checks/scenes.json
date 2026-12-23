@@ -328,6 +328,9 @@
       ],
       "heading": 256,
       "camera_distance": 60,
+      "tolerance": {
+        "tile_fraction": 0.25
+      },
       "demo": [
         "player"
       ],

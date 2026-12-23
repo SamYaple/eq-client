@@ -55,7 +55,8 @@ noisy region a mask, `[x, y, width, height]` in picture pixels, or loosen
 that scene's tolerance. Where the character stands close to the camera, its
 idle pose moves its outline by a pixel between runs; those scenes allow a
 quarter of a tile to change, which still catches anything larger than an
-outline.
+outline. The underwater scene allows the same: its light shafts keep moving, so
+their edges differ by the few frames between two captures.
 
 ## Tolerance
 
