@@ -486,13 +486,6 @@ fn assemble(
     let online_state = online::OnlineState::new(online);
     outbox.set_spell_ready(spells.ready());
     app.insert_resource(spells);
-    if let Some(caps) = config
-        .eq_directory
-        .as_deref()
-        .and_then(eq_client_assets::skills::SkillCaps::read)
-    {
-        app.insert_resource(skills::Caps(caps));
-    }
     app.insert_resource(purchases::Titles::load(
         config.eq_directory.as_deref(),
         config.installed_client,

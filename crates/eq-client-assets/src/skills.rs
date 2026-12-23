@@ -1,11 +1,9 @@
 //! The installed generation's Skills-window rules and numeric class data.
 //! The owned CSVs preserve the constructor's values; words are resolved
 //! separately through the installed string table.
-mod caps;
 mod table;
 
 use crate::ui::InstalledClient;
-pub use caps::SkillCaps;
 use std::sync::OnceLock;
 use table::SkillTable;
 pub use table::{ClassRule, SkillTableError};

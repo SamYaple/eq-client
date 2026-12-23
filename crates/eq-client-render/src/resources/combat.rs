@@ -7,7 +7,7 @@
 //! attack, and the one advancement that lets worn attack pass its cap (effect
 //! 0x982).
 use super::{
-    Number, SkillCaps,
+    Number,
     attributes::{Attribute, Terms, berserk, cut, parts, real, whole},
 };
 use crate::spellbook::SpellNames;
@@ -31,19 +31,13 @@ const REDUCE_SKILL: Attribute = Attribute::Effect(122);
 struct Inputs<'a> {
     world: &'a ClientWorld,
     names: &'a SpellNames,
-    caps: Option<&'a SkillCaps>,
     player: &'a PlayerState,
     modifiers: Vec<SkillModifier>,
     known: bool,
 }
 
 impl<'a> Inputs<'a> {
-    fn new(
-        world: &'a ClientWorld,
-        names: &'a SpellNames,
-        caps: Option<&'a SkillCaps>,
-        player: &'a PlayerState,
-    ) -> Self {
+    fn new(world: &'a ClientWorld, names: &'a SpellNames, player: &'a PlayerState) -> Self {
         let worn = eqemu_current_equipment(
             world.worker_inventory(),
             player.class.unwrap_or_default(),
@@ -53,7 +47,6 @@ impl<'a> Inputs<'a> {
         let mut inputs = Self {
             world,
             names,
-            caps,
             player,
             modifiers: worn
                 .items
@@ -75,22 +68,17 @@ impl<'a> Inputs<'a> {
         (value, terms)
     }
 
-    /// A skill as the program's sums take it (0x41ace9): the player's own,
-    /// held to the program's cap for the class and level, with the best worn
-    /// item's share of it. `EQEmu` allows a Rogue more hand to hand than the
-    /// program counts.
-    fn skill(&mut self, skill: u32) -> i64 {
+    /// A skill as these sums take it: the server's value, with the best worn
+    /// item's share of it (0x41ace9). The program also holds it to a cap of its
+    /// own for the class and level, which matters only on a server that
+    /// allows more. Here the server's value holds (labelled departure
+    /// `server-skill-values`).
+    fn skill(&self, skill: u32) -> i64 {
         let own = usize::try_from(skill)
             .ok()
             .and_then(|skill| self.player.skills.as_ref()?.get(skill).copied())
             .filter(|value| *value < RESET)
             .map_or(0, i64::from);
-        let class = self.player.class.unwrap_or_default();
-        let cap = self
-            .caps
-            .and_then(|caps| caps.cap(class, skill, self.player.level));
-        self.known &= cap.is_some();
-        let own = cap.map_or(own, |cap| own.min(i64::from(cap)));
         own + best_share(&self.modifiers, skill, own)
     }
 
@@ -342,13 +330,8 @@ impl Attack {
 
 /// The armor class. Its colour counts only what buffs and worn spells add
 /// (effects 1 and 55), so an item's own armor class leaves it grey.
-pub(super) fn armor_class(
-    world: &ClientWorld,
-    names: &SpellNames,
-    caps: Option<&SkillCaps>,
-    player: &PlayerState,
-) -> Number {
-    let mut inputs = Inputs::new(world, names, caps, player);
+pub(super) fn armor_class(world: &ClientWorld, names: &SpellNames, player: &PlayerState) -> Number {
+    let mut inputs = Inputs::new(world, names, player);
     let (spells, lent) = inputs.sum(Attribute::Effect(1));
     let runes = inputs.sum(Attribute::Effect(55)).1;
     let weight = if player.class == Some(7) {
@@ -380,13 +363,8 @@ pub(super) fn armor_class(
 }
 
 /// The attack. Its colour counts only what buffs and worn spells add.
-pub(super) fn attack(
-    world: &ClientWorld,
-    names: &SpellNames,
-    caps: Option<&SkillCaps>,
-    player: &PlayerState,
-) -> Number {
-    let mut inputs = Inputs::new(world, names, caps, player);
+pub(super) fn attack(world: &ClientWorld, names: &SpellNames, player: &PlayerState) -> Number {
+    let mut inputs = Inputs::new(world, names, player);
     let added = inputs.sum(Attribute::AddedAttack).1;
     let cap = inputs.sum(Attribute::Effect(341)).0 + 250;
     let weapon = inputs.weapon();

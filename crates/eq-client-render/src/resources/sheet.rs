@@ -1,6 +1,6 @@
 //! The numbers the inventory shows, worked out once for each change. Each is a
 //! sum over every worn item, buff and advancement, too much for every frame.
-use super::{ClientWorld, Number, SkillCaps, SpellNames, maximum_ink, number};
+use super::{ClientWorld, Number, SpellNames, maximum_ink, number};
 use crate::speed::{DisplayLoad, display_load};
 use bevy::{ecs::change_detection::Tick, prelude::*};
 use eq_client_core::GameDialect;
@@ -51,7 +51,6 @@ pub(crate) struct Numbers<'a> {
     pub(crate) sheet: &'a mut Sheet,
     pub(crate) world: &'a ClientWorld,
     pub(crate) names: &'a SpellNames,
-    pub(crate) caps: Option<&'a SkillCaps>,
     pub(crate) revision: Revision,
 }
 
@@ -59,9 +58,7 @@ impl Numbers<'_> {
     /// [`number`], for a label's `EQType`.
     pub(crate) fn number(&mut self, kind: u32) -> Option<Number> {
         let held = self.sheet.numbers.entry(kind).or_default();
-        held.get(self.revision, || {
-            number(self.world, self.names, self.caps, kind)
-        })
+        held.get(self.revision, || number(self.world, self.names, kind))
     }
 
     /// The weight and its limit.

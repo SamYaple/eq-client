@@ -3,7 +3,6 @@
 use super::{ViewerSettings, hud::HudState, online::OnlineState, spellbook::SpellNames};
 use attributes::Attribute;
 use bevy::prelude::*;
-use eq_client_assets::skills::SkillCaps;
 use eq_client_core::{
     resources::{EffectiveAttributes, ManaAttribute, eqemu_titanium_base},
     world::ClientWorld,
@@ -46,12 +45,7 @@ impl Number {
 /// up: the attributes, the resists, the armor class and the attack. None
 /// without a character, for another label and for a program whose sums are
 /// unread.
-pub(crate) fn number(
-    world: &ClientWorld,
-    names: &SpellNames,
-    caps: Option<&SkillCaps>,
-    kind: u32,
-) -> Option<Number> {
+pub(crate) fn number(world: &ClientWorld, names: &SpellNames, kind: u32) -> Option<Number> {
     if !crate::generations::dialect(world.generation()).attribute_text_read {
         return None;
     }
@@ -68,8 +62,8 @@ pub(crate) fn number(
         });
     }
     match kind {
-        22 => Some(combat::armor_class(world, names, caps, player)),
-        23 => Some(combat::attack(world, names, caps, player)),
+        22 => Some(combat::armor_class(world, names, player)),
+        23 => Some(combat::attack(world, names, player)),
         _ => crate::breath::resists::shown(
             world,
             names,

@@ -4,7 +4,7 @@
 use crate::online::OnlineState;
 use bevy::prelude::*;
 use eq_client_assets::{
-    skills::{LookAhead, Presence, RankText, SkillCaps, SkillInputs, SkillRules},
+    skills::{LookAhead, Presence, RankText, SkillInputs, SkillRules},
     ui::InstalledClient,
 };
 use eq_client_core::world::ClientWorld;
@@ -15,11 +15,6 @@ use eq_client_core::world::ClientWorld;
 pub(crate) struct SkillWindowInputs {
     pub(crate) look_ahead: LookAhead,
 }
-
-/// The most of each skill the installed program counts, there only where it
-/// could be read.
-#[derive(Resource, Clone, Debug)]
-pub(crate) struct Caps(pub(crate) SkillCaps);
 
 /// The installed rules and optional facts shared by Skills and its picker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

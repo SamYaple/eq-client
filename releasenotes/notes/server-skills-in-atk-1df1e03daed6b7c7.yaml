@@ -1,0 +1,2 @@
+other:
+  - "**AC** and **ATK** in the inventory window now count your skills exactly as the server gives them. On EQEmu, which lets some skills rise further than the original did, ATK can be higher than before."
