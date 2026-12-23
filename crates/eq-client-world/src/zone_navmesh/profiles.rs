@@ -129,6 +129,7 @@ fn a_long_roofed_doorway_keeps_mesh_routing_for_the_body_that_fits() {
                     ledges: Ledges::default(),
                     swims: None,
                     ducks: None,
+                    body: None,
                     scope: Scope::Whole,
                     goal_height: Some(0.5),
                 });
@@ -180,6 +181,7 @@ fn a_coordinate_beyond_the_authored_floor_stays_unreachable() {
         ledges: Ledges::default(),
         swims: None,
         ducks: None,
+        body: None,
         scope: Scope::Whole,
         goal_height: Some(0.5),
     });

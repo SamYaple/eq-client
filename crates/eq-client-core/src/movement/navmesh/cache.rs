@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The rerecast version the mesh is built with, as pinned in Cargo.toml.
 const RERECAST: &str = "1.0.0";
 /// This format's version; raised whenever the bytes or the build change.
-const FORMAT: u32 = 16;
+const FORMAT: u32 = 19;
 const MAGIC: &[u8; 4] = b"EQNM";
 
 /// Where a mesh came from.
@@ -348,6 +348,10 @@ fn encode(mesh: &NavMesh, out: &mut Vec<u8>) {
         out.extend_from_slice(&link.to.to_le_bytes());
         point(out, link.start);
         point(out, link.end);
+        out.extend_from_slice(&u32::from(link.rungs.is_some()).to_le_bytes());
+        if let Some(rungs) = link.rungs {
+            point(out, rungs);
+        }
     }
 }
 
@@ -384,33 +388,41 @@ fn decode(bytes: &[u8], header: &[u8]) -> Option<NavMesh> {
             fits,
         });
     }
-    let mut ways = || {
-        (0..reader.u32()?)
-            .map(|_| {
-                let (from, to) = (reader.u32()?, reader.u32()?);
-                (from < count && to < count).then_some(())?;
-                Some((from, to, reader.point()?, reader.point()?))
-            })
-            .collect::<Option<Vec<_>>>()
+    let way = |reader: &mut Reader| {
+        let (from, to) = (reader.u32()?, reader.u32()?);
+        (from < count && to < count).then_some(())?;
+        Some(Seam {
+            from,
+            to,
+            start: reader.point()?,
+            end: reader.point()?,
+        })
     };
-    let seams = ways()?
-        .into_iter()
-        .map(|(from, to, start, end)| Seam {
-            from,
-            to,
-            start,
-            end,
+    let seams = (0..reader.u32()?)
+        .map(|_| way(&mut reader))
+        .collect::<Option<_>>()?;
+    let ledges = (0..reader.u32()?)
+        .map(|_| {
+            let Seam {
+                from,
+                to,
+                start,
+                end,
+            } = way(&mut reader)?;
+            let rungs = match reader.u32()? {
+                0 => None,
+                1 => Some(reader.point()?),
+                _ => return None,
+            };
+            Some(LedgeLink {
+                from,
+                to,
+                start,
+                end,
+                rungs,
+            })
         })
-        .collect();
-    let ledges = ways()?
-        .into_iter()
-        .map(|(from, to, start, end)| LedgeLink {
-            from,
-            to,
-            start,
-            end,
-        })
-        .collect();
+        .collect::<Option<_>>()?;
     reader.0.is_empty().then(|| {
         let mut mesh = NavMesh::from_parts(polygons, seams, ledges);
         mesh.incomplete = incomplete;

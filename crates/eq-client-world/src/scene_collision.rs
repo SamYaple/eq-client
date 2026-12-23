@@ -443,24 +443,74 @@ pub fn build_collision(zone: &ZoneAsset) -> Option<eq_client_core::movement::Col
 }
 
 /// The zone's collision triangles with every placed object's: the solids the
-/// walker meets, doors aside.
+/// walker meets, doors aside. A ladder's are smooth.
 #[must_use]
 pub fn collision_triangles(zone: &ZoneAsset) -> Vec<[[f32; 3]; 3]> {
     let mut triangles = zone.collision.clone();
-    for object in &zone.objects {
-        let Some(model) = zone.models.get(object.model) else {
-            continue;
-        };
-        let transform = object_transform(object).to_matrix();
-        triangles.extend(model.collision.iter().map(|triangle| {
-            triangle.map(|p| transform.transform_point3(Vec3::from_array(p)).to_array())
-        }));
+    for (object, model) in placed(zone) {
+        if let Some(ladder) = ladder(object, model) {
+            triangles.extend(ladder);
+        } else {
+            triangles.extend(object_triangles(object, model));
+        }
     }
     triangles
 }
 
-/// One collision world over `triangles`, with the zone's liquids as its
-/// body regions where `swim_origin` asks for Titanium swimming; None where
+/// The zone's placed objects, each with its model.
+fn placed(
+    zone: &ZoneAsset,
+) -> impl Iterator<Item = (&eq_client_assets::ZoneObject, &eq_client_assets::ZoneModel)> {
+    let model = |index| zone.models.get(index);
+    zone.objects
+        .iter()
+        .filter_map(move |object| Some((object, model(object.model)?)))
+}
+
+fn object_triangles(
+    object: &eq_client_assets::ZoneObject,
+    model: &eq_client_assets::ZoneModel,
+) -> impl Iterator<Item = [[f32; 3]; 3]> {
+    let transform = object_transform(object).to_matrix();
+    model.collision.iter().map(move |triangle| {
+        triangle.map(|p| transform.transform_point3(Vec3::from_array(p)).to_array())
+    })
+}
+
+/// The solid of an object that is a ladder, as the program knows one: by the
+/// start of its model's name (`eqgame.exe` 0x479295).
+fn ladder(
+    object: &eq_client_assets::ZoneObject,
+    model: &eq_client_assets::ZoneModel,
+) -> Option<Vec<[[f32; 3]; 3]>> {
+    model
+        .name
+        .get(..6)
+        .filter(|start| start.eq_ignore_ascii_case("LADDER"))?;
+    let triangles: Vec<_> = object_triangles(object, model).collect();
+    eq_client_core::movement::smooth_ladder(&triangles)
+}
+
+/// Which of the zone's [`collision_triangles`] are ladders'.
+fn ladders(zone: &ZoneAsset) -> Vec<std::ops::Range<u32>> {
+    let mut end = zone.collision.len();
+    let mut ladders = Vec::new();
+    for (object, model) in placed(zone) {
+        let start = end;
+        let ladder = ladder(object, model);
+        end += ladder.as_ref().map_or(model.collision.len(), Vec::len);
+        // The collision world counts its triangles in as many bits.
+        if ladder.is_some()
+            && let (Ok(start), Ok(end)) = (start.try_into(), end.try_into())
+        {
+            ladders.push(start..end);
+        }
+    }
+    ladders
+}
+
+/// One collision world over `triangles`, the zone's [`collision_triangles`],
+/// with the zone's liquids as its body regions where `swim_origin` asks for Titanium swimming; None where
 /// the triangles build no world.
 #[must_use]
 pub fn collision_world(
@@ -468,7 +518,9 @@ pub fn collision_world(
     triangles: Vec<[[f32; 3]; 3]>,
     swim_origin: Option<f32>,
 ) -> Option<eq_client_core::movement::CollisionWorld> {
-    match eq_client_core::movement::CollisionWorld::new(triangles) {
+    let world = eq_client_core::movement::CollisionWorld::new(triangles)
+        .map(|world| world.with_ladders(ladders(zone)));
+    match world {
         Ok(world) if let Some(origin) = swim_origin => {
             let regions = zone.regions.clone().with_titanium_liquids();
             Some(if regions.liquid_region_count() == 0 {
@@ -584,3 +636,6 @@ pub fn triangle_height_at(triangle: [Vec3; 3], position_x: f32, position_z: f32)
 #[cfg(test)]
 #[path = "scene_floor_support_tests.rs"]
 mod floor_support_tests;
+
+#[cfg(test)]
+mod tests;

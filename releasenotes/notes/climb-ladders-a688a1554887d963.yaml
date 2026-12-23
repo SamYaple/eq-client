@@ -1,0 +1,6 @@
+---
+features:
+  - "Ladders can be climbed: walk into one and you go up it, and let go of the keys to stay where you are."
+  - "Automatic walks and the map's routes go up ladders."
+fixes:
+  - "A character no longer gets stuck on the rungs and rails of a ladder, such as the second one in Ak'Anon."

@@ -12,6 +12,7 @@ mod build;
 pub mod cache;
 mod doors;
 mod holes;
+mod ladders;
 mod ledges;
 mod navigator;
 mod pads;
@@ -289,8 +290,9 @@ pub struct NavMesh {
     ledges: Vec<LedgeLink>,
     ledges_from: HashMap<u32, Vec<u32>>,
     /// The islands each island reaches over its ledges, directly, and how far
-    /// the least of the ways down and up to each rises.
-    ledges_to: Vec<Vec<(u32, f32)>>,
+    /// the least of the ways down and up to each rises, and which it reaches up
+    /// a ladder.
+    ledges_to: Vec<Vec<(u32, Over)>>,
     /// The shores for each height of body a search went through water with.
     shores: Mutex<HashMap<u32, Arc<Shores>>>,
 }
@@ -305,13 +307,46 @@ struct Outline {
 
 /// A way over a ledge, one way only. Off it: walking from `start` on polygon
 /// `from` over its edge lands the walker at `end` on polygon `to`, lower down.
-/// Or up it: the stride from `start` takes them onto its edge, at `end`.
+/// Or up it: the stride from `start` takes them onto its edge, at `end`, or a
+/// ladder does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LedgeLink {
     from: u32,
     to: u32,
     start: Vec3,
     end: Vec3,
+    /// The place in the ladder that its climber presses toward until they are
+    /// as high, and then gets off to `end`.
+    rungs: Option<Vec3>,
+}
+
+/// What a way over a ledge takes a walker over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Over {
+    /// An edge that rises this far, below zero for one that leads down.
+    Edge(f32),
+    Ladder,
+}
+
+impl Over {
+    /// Whether a walker who goes over `ledges` takes it.
+    fn within(self, ledges: Ledges) -> bool {
+        match self {
+            Self::Edge(rise) => ledges.take(rise),
+            Self::Ladder => ledges.ladders,
+        }
+    }
+
+    /// Whether this is a way the same way as `other`, but an easier one.
+    fn compare(self, other: Self) -> Option<bool> {
+        match (self, other) {
+            (Self::Edge(a), Self::Edge(b)) if a.is_sign_negative() == b.is_sign_negative() => {
+                Some(a.abs() < b.abs())
+            }
+            (Self::Ladder, Self::Ladder) => Some(false),
+            _ => None,
+        }
+    }
 }
 
 impl LedgeLink {
@@ -320,9 +355,16 @@ impl LedgeLink {
         self.end.y - self.start.y
     }
 
-    /// Whether it goes up more than a step.
+    fn over(&self) -> Over {
+        match self.rungs {
+            Some(_) => Over::Ladder,
+            None => Over::Edge(self.rise()),
+        }
+    }
+
+    /// Whether the walker's own stride takes them up it.
     fn climbs(&self) -> bool {
-        self.rise() > super::MAX_GROUNDED_STEP
+        matches!(self.over(), Over::Edge(rise) if rise > super::MAX_GROUNDED_STEP)
     }
 }
 
@@ -428,9 +470,13 @@ impl NavMesh {
                 ledges::links(&mesh, &walking, settings.sizes, threads, cancelled)?;
             report.refused_stretches += refused;
             links = ledges;
+            let (ladders, refused) = ladders::links(&mesh, &world, threads, cancelled)?;
+            report.refused_stretches += refused;
+            report.ladders = ladders.len();
+            links.extend(ladders);
         }
         report.climbs = links.iter().filter(|link| link.climbs()).count();
-        report.drop_links = links.len() - report.climbs;
+        report.drop_links = links.len() - report.climbs - report.ladders;
         report.drop_elapsed = started.elapsed();
         report.elapsed += report.drop_elapsed;
         let mut mesh = mesh.with_ledges(links);
@@ -478,18 +524,19 @@ impl NavMesh {
                 self.island[link.from as usize],
                 self.island[link.to as usize],
             );
-            let reached: &mut Vec<(u32, f32)> = &mut ledges_to[from as usize];
+            let reached: &mut Vec<(u32, Over)> = &mut ledges_to[from as usize];
             if from == to {
                 continue;
             }
-            let rise = link.rise();
-            let same_way = |&&mut (island, least): &&mut (u32, f32)| {
-                island == to && least.is_sign_negative() == rise.is_sign_negative()
-            };
-            match reached.iter_mut().find(same_way) {
-                Some((_, least)) if least.abs() > rise.abs() => *least = rise,
+            let over = link.over();
+            let known = reached
+                .iter_mut()
+                .filter(|(island, _)| *island == to)
+                .find_map(|(_, least)| Some((over.compare(*least)?, least)));
+            match known {
+                Some((true, least)) => *least = over,
                 Some(_) => (),
-                None => reached.push((to, rise)),
+                None => reached.push((to, over)),
             }
         }
         self.ledges = ledges;
@@ -799,7 +846,7 @@ impl NavMesh {
             let steps = self.ledges_to[at as usize].iter();
             stack.extend(
                 steps
-                    .filter(|way| ledges.take(way.1))
+                    .filter(|way| way.1.within(ledges))
                     .map(|way| Some(way.0)),
             );
             let over = links.iter().filter(|link| link.0 == at);

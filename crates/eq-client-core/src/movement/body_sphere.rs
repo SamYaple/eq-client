@@ -44,13 +44,14 @@ impl BodySphere {
     pub const fn lift(self) -> f32 {
         self.lift
     }
+    /// The first face met, by its index in the mesh, and how.
     pub(super) fn cast(
         self,
         surface: Surface<'_>,
         pose: &Pose,
         velocity: Vector,
         options: ShapeCastOptions,
-    ) -> Option<ShapeCastHit> {
+    ) -> Option<(u32, ShapeCastHit)> {
         let relative = surface.pose.inv_mul(pose);
         let local_velocity = surface.pose.rotation.inverse() * velocity;
         let straight = velocity.x == 0.0 && velocity.z == 0.0;
@@ -71,8 +72,10 @@ impl BodySphere {
         // Keep the cast's triangle and TOI. GJK's search direction need not be
         // the sphere's geometric normal: on a large planar wall its tiny
         // tangential error would otherwise become actual vertical movement.
-        // Initial/uncertain contacts retain the backend's penetration policy.
-        if hit.status == ShapeCastStatus::Converged && hit.time_of_impact > 0.0 {
+        // A sphere that touches at the start is told the same way. Overlaps,
+        // uncertain contacts and faces it steps off retain the backend's
+        // penetration policy.
+        if hit.status == ShapeCastStatus::Converged {
             let triangle = surface.mesh.triangle(index);
             let centre = relative.translation + local_velocity * hit.time_of_impact;
             let (projection, location) =
@@ -88,14 +91,15 @@ impl BodySphere {
                 }),
                 _ => offset.try_normalize(),
             };
-            if let Some(outward) = outward {
+            let leaves = |outward: &Vector| outward.dot(local_velocity) > 0.0;
+            if let Some(outward) = outward.filter(|outward| !leaves(outward)) {
                 hit.normal1 = relative.rotation.inverse() * -outward;
                 hit.normal2 = outward;
                 hit.witness1 = hit.normal1 * self.radius;
                 hit.witness2 = projection.point;
             }
         }
-        Some(hit)
+        Some((index, hit))
     }
 
     /// Native actor-origin height over its soles, before the sweep lift.

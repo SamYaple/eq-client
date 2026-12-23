@@ -54,6 +54,7 @@ fn search(
         ledges: Ledges::default(),
         swims: None,
         ducks: None,
+        body: None,
         scope: Scope::Whole,
         goal_height: Some(1.0),
     });

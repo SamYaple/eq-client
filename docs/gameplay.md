@@ -97,6 +97,13 @@ they reach another floor and lead back down, as on a ladder or a short steep
 ramp, routes go that way, up its middle where there is room. A canyon's wall,
 one even slope steeper than the mesh keeps, is not tried.
 
+A zone's own ladder objects are climbed instead: the build presses a body into
+each from the floor at its foot, and off it to every floor it passes. A route
+goes to the foot, into the ladder until it is high enough, and off. It never
+comes down one, since who backs off a ladder falls; it steps off beside it where
+the drop is harmless. A ladder that doesn't take the player up is left out of the
+way found next.
+
 Scripted walks can connect mesh islands beside a modeled usable door. Each
 connection must pass the ordinary collision walk with only that door removed;
 static walls, missing ground and other closed doors still block it. Following

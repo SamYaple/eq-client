@@ -374,22 +374,21 @@ pub(crate) fn walking_lift(
 /// A pointless duck at a wall must not arm an automatic posture cycle. Use
 /// the same intended displacement and a disposable ordinary ducked step;
 /// neither its position nor its vertical state is submitted or installed.
-/// The step has to get more than `least` along `delta`, as their product.
+/// How far the step takes the body, where it has the headroom to end.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn duck_step_passes(
+pub(crate) fn ducked_step(
     client: InstalledClient,
     state: &ClientWorld,
     world: &CollisionWorld,
     body: &PlayerBody,
     feet: Vec3,
     delta: Vec3,
-    least: f32,
     seconds: f32,
     airborne: Option<&eq_client_core::movement::AirborneController>,
     mounted: bool,
-) -> bool {
+) -> Option<Vec3> {
     if Vec3::new(delta.x, 0.0, delta.z) == Vec3::ZERO {
-        return false;
+        return None;
     }
     let stand = super::stance::stand_height(client, state, body);
     let ducked = world.clone().with_body_posture(true).with_collision_height(
@@ -419,20 +418,19 @@ pub(crate) fn duck_step_passes(
     } else {
         ducked.step(feet, delta, body.height)
     };
-    (candidate - feet).dot(Vec3::new(delta.x, 0.0, delta.z)) > least
-        && refused_probe(
-            client,
-            &ducked,
-            (body, stand),
-            (feet, candidate),
-            (true, mounted),
-            (
-                super::stance::headroom_probe(client, state, stand),
-                0.0,
-                seconds,
-            ),
-        )
-        .is_none()
+    let refused = refused_probe(
+        client,
+        &ducked,
+        (body, stand),
+        (feet, candidate),
+        (true, mounted),
+        (
+            super::stance::headroom_probe(client, state, stand),
+            0.0,
+            seconds,
+        ),
+    );
+    refused.is_none().then_some(candidate - feet)
 }
 
 /// Carry the actual native candidate through the host posture controller.

@@ -1,12 +1,12 @@
 //! Ordinary dry velocity belongs to observed frames, never to a future sample.
 use super::{
     AirborneController, CollisionWorld, Liquid, MAX_GROUNDED_STEP, MotionStep,
-    PROGRAM_STEP_SECONDS, SUPPORT_OFFSETS, VerticalPhysics, liquids::SOLES,
+    PROGRAM_STEP_SECONDS, SUPPORT_OFFSETS, VerticalPhysics, ladder::Grip, liquids::SOLES,
 };
 use glam::{DVec3, Vec3};
 use std::time::Duration;
 
-const DRAG: f32 = 0.625;
+pub(super) const DRAG: f32 = 0.625;
 const OWN_CLEAR: f32 = 0.01;
 
 /// Where the held movement keys push the player.
@@ -63,6 +63,7 @@ pub struct GroundMotion {
     /// frame and only the floor stops it (eqgame.exe 0x4c0391, 0x48b6c5).
     fall: f32,
     body_floor: Option<super::airborne::BodyFloor>,
+    grip: Grip,
 }
 
 impl GroundMotion {
@@ -75,6 +76,7 @@ impl GroundMotion {
             velocity: Vec3::ZERO,
             fall: 0.0,
             body_floor: None,
+            grip: Grip::default(),
         })
     }
 
@@ -159,12 +161,12 @@ impl GroundMotion {
         world: &CollisionWorld,
         physics: Option<VerticalPhysics>,
         step: MotionStep,
-    ) -> Option<(Vec3, f32, Option<super::airborne::BodyFloor>)> {
+    ) -> Option<(Vec3, Self)> {
         let feet = self.feet();
         let Some(physics) = physics else {
             let landed = world.step(feet, step.horizontal, step.height);
             world.support(landed)?;
-            return Some((landed, 0.0, self.body_floor));
+            return Some((landed, Self { fall: 0.0, ..self }));
         };
         let mut airborne = self.airborne();
         let landed = airborne.step(world, feet, physics, step);
@@ -173,11 +175,17 @@ impl GroundMotion {
         if airborne.body_refusal().is_some() || !airborne.stands(world, landed, physics) {
             return None;
         }
-        Some((landed, airborne.velocity(), airborne.body_floor))
+        let after = Self {
+            fall: airborne.velocity(),
+            body_floor: airborne.body_floor,
+            grip: airborne.grip,
+            ..self
+        };
+        Some((landed, after))
     }
 
     fn airborne(self) -> AirborneController {
-        AirborneController::on_ground(self.body_floor, self.fall)
+        AirborneController::on_ground(self.body_floor, self.fall, self.grip)
     }
 
     fn frame_using(
@@ -246,7 +254,7 @@ impl GroundMotion {
         }
         // The existing ordinary sweep is the collision owner. Its diagnostic
         // first-contact query is deliberately not used as movement evidence.
-        let (landed, fall, body_floor) = self.land_step(
+        let (landed, after) = self.land_step(
             world,
             physics,
             MotionStep {
@@ -283,8 +291,7 @@ impl GroundMotion {
         Some(Self {
             position,
             velocity,
-            fall,
-            body_floor,
+            ..after
         })
     }
 }

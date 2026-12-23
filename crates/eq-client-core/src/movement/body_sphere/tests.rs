@@ -158,3 +158,61 @@ fn a_wall_with_one_side_stops_the_program_s_body_from_that_side_alone() {
     assert!(front.first_contact(Vec3::ZERO, on, 7.0).is_some());
     assert!(behind.first_contact(Vec3::ZERO, on, 7.0).is_some());
 }
+
+#[test]
+fn a_sphere_that_touches_a_face_at_the_start_is_told_that_face_s_own_way_out() {
+    // A wall that leans away by a tenth.
+    let lean = |y: f32, z: f32| [y / 10.0, y, z];
+    let world = CollisionWorld::new([
+        [lean(-9.0, -9.0), lean(9.0, 9.0), lean(9.0, -9.0)],
+        [lean(-9.0, -9.0), lean(-9.0, 9.0), lean(9.0, 9.0)],
+    ])
+    .unwrap()
+    .with_body_sphere(BodySphere::new(2.0, 3.0, 2.0));
+    let out = Vec3::new(-1.0, 0.1, 0.0).normalize();
+    let (mut touching, mut worst) = (0, 0.0_f32);
+    for place in 0..200_u8 {
+        // To the last bit, more or less, in the middle of the first face.
+        let on = f32::from(place) / 100.0;
+        let centre = Vec3::new(on / 10.0, on, -3.0) + out * 2.0;
+        let feet = centre - Vec3::Y * 5.0;
+        let Some(hit) = world.first_contact(feet, Vec3::X * 0.3, 6.0) else {
+            continue;
+        };
+        touching += u8::from(hit.time_of_impact <= 0.0);
+        worst = worst.max(hit.normal.distance(-out));
+    }
+    assert!(touching > 100 && worst < 1e-5, "{worst} of {touching}");
+}
+
+#[test]
+fn a_step_off_an_edge_that_the_sphere_touches_is_not_held_there() {
+    // A block whose edge runs along z, and a sphere that touches it from above
+    // and before it, to the last bit, more or less.
+    let at = |x: f32, y: f32, z: f32| [x, y, z];
+    let [near, far] =
+        [-30.0, 30.0].map(|z| [at(10.0, 8.0, z), at(40.0, 8.0, z), at(10.0, -20.0, z)]);
+    let block = [
+        [near[0], far[0], far[1]],
+        [near[0], far[1], near[1]],
+        [far[0], near[0], near[2]],
+        [far[0], near[2], far[2]],
+    ];
+    let world = CollisionWorld::new(block)
+        .unwrap()
+        .with_body_sphere(BodySphere::new(2.0, 3.0, 2.0));
+    for around in [3.0_f32, 12.0, 30.0, 45.0, 60.0, 78.0] {
+        let (sin, cos) = around.to_radians().sin_cos();
+        let out = Vec3::new(-cos, sin, 0.0);
+        for (place, degrees) in (0..200_u8).flat_map(|at| [0.7, 2.0, 5.0].map(|turn| (at, turn))) {
+            let on = Vec3::new(10.0, 8.0, f32::from(place) * 0.083 - 7.0);
+            let feet = on + out * 2.0 - Vec3::Y * 5.0;
+            let (sin, cos) = f32::to_radians(degrees).sin_cos();
+            for along in [Vec3::new(out.y, -out.x, 0.0), Vec3::Z] {
+                let step = (along * cos + out * sin) * 0.3;
+                let end = world.body_segment(feet, step, 6.0).unwrap();
+                assert!(end.distance(feet) > 0.1, "{around} {place} {degrees}");
+            }
+        }
+    }
+}

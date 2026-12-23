@@ -132,8 +132,10 @@ fn forecast(
         // too steep. There a second still step in a row is the footing: the
         // step that crosses an edge is still, the one after it falls.
         let still = trial.peak().is_none() && trial.velocity() == 0.0;
+        // A ladder that holds the body is one too, however far up it leads.
         if trial.peak().is_none()
-            && (collision.support(at).is_some()
+            && (trial.on_ladder()
+                || collision.support(at).is_some()
                 || rested && still && collision.body_probe().is_some())
         {
             return Ok(Forecast {

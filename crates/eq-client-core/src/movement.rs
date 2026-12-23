@@ -23,8 +23,10 @@ pub use headroom::{HeadroomBounds, HeadroomHit, HeadroomProbe};
 mod instances;
 mod jesus_mode;
 pub mod keys;
+mod ladder;
 pub use instances::CollisionInstance;
 use instances::Surface;
+pub use ladder::smooth as smooth_ladder;
 mod lift;
 mod liquids;
 mod navigator;
@@ -231,6 +233,8 @@ impl CollisionMesh {
 pub enum Obstacle {
     /// The zone's own geometry.
     Terrain,
+    /// A ladder of the zone's.
+    Ladder,
     /// A door, by its id.
     Door(u8),
     /// A placed obstacle that belongs to no door.
@@ -324,6 +328,8 @@ pub struct CollisionWorld {
     obstacles: Arc<[Obstruction]>,
     /// Drawbridges' colliders as they lie lowered (see [`Self::set_bridges`]).
     bridges: Arc<[(u8, Arc<CollisionMesh>)]>,
+    /// Which of the terrain's triangles are ladders' (see [`ladder`]).
+    ladders: Arc<[std::ops::Range<u32>]>,
     /// Actual model geometry of nearby received carrier spawns.
     spawn_obstacles: Arc<[(u16, CollisionInstance)]>,
     liquids: Option<Arc<dyn Liquids>>,
@@ -353,6 +359,7 @@ impl CollisionWorld {
             terrain: Some(Arc::new(CollisionMesh::new(triangles)?)),
             obstacles: Arc::new([]),
             bridges: Arc::new([]),
+            ladders: Arc::new([]),
             spawn_obstacles: Arc::new([]),
             liquids: None,
             own_liquids: None,
@@ -378,6 +385,7 @@ impl CollisionWorld {
         let mut view = self.clone();
         if let Some(terrain) = terrain {
             view.terrain.clone_from(&terrain.0);
+            view.ladders = Arc::new([]);
         }
         if self
             .obstacles
@@ -501,6 +509,7 @@ impl CollisionWorld {
                 .cloned()
                 .collect(),
             bridges: self.bridges.clone(),
+            ladders: self.ladders.clone(),
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
@@ -535,6 +544,7 @@ impl CollisionWorld {
                 .cloned()
                 .collect(),
             bridges: self.bridges.clone(),
+            ladders: self.ladders.clone(),
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
@@ -1535,10 +1545,17 @@ impl CollisionWorld {
         };
         let (pose, shape) = self.query_body(feet, height);
         let mut nearest: Option<(Obstacle, parry3d::query::ShapeCastHit)> = None;
-        for (obstacle, mesh) in self.labelled_wall_meshes_for(purpose) {
+        for (mut obstacle, mesh) in self.labelled_wall_meshes_for(purpose) {
             let velocity = Vector::from_array(delta.to_array());
             let hit = if let Some(sphere) = self.body.sphere() {
-                sphere.cast(mesh, &pose, velocity, options)
+                sphere
+                    .cast(mesh, &pose, velocity, options)
+                    .map(|(face, hit)| {
+                        if self.is_ladder(obstacle, face) {
+                            obstacle = Obstacle::Ladder;
+                        }
+                        hit
+                    })
             } else if matches!(purpose, SweepPurpose::Descending) {
                 let height = self.body.height_or(height);
                 let (_, capsule) = body_from(feet, self.body.base(), height);

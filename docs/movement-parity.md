@@ -383,6 +383,45 @@ Difference: the client's current Titanium door classification keeps their
 walls. This remains a separate gap; the carrier filter does not change
 doors or lifts.
 
+## Ladders
+
+**[R]** An object whose model's name starts with `LADDER` is a ladder
+(`eqgame.exe` 0x479295). It blocks like any solid. Its touch marks the step
+(0x42cdb1), the next step that moves clears the mark (0x48af62), and a marked
+body gets no gravity and keeps 0.625 of its speed (0x4bfe0f, 0x4c032c). Nothing
+else lifts it: a walk into a ladder that leans away slides up its face, so a run
+climbs by the sine of the lean, and a body whose keys are let go hangs there.
+One that backs off falls, and so does every way down.
+
+The program slides once in a step, off the first face it meets, which stops a
+body at a rung, between two rails, or between a rail and the wall of a shaft.
+In the original the second ladder of Ak'Anon is not climbed, and the program
+hung for some 20 seconds there. **Ours**, and the same for every ladder:
+
+- its collision is the least solid without gaps around it (`smooth_ladder`);
+- a push into it, up to 45 degrees askew, leads straight up it, with no drift to
+  the side, and on past it where the way up is shut, by a ceiling or the top's
+  floor;
+- the step then goes on along the walls it meets, over six faces at the most, so
+  a step on a ladder has a fixed bound of work;
+- a ladder is no ceiling over the body on it;
+- a fall that starts on a ladder starts there: harm counts from where it held
+  the body, and one that only brushes a ladder counts from where it began. That
+  is the counted height, which decides the harm for RoF2 alone: Titanium's and
+  the Mac client's go by the landing speed, which a ladder brakes as read above.
+
+Our own ground frames keep the mark too. Without it a walking pace, whose rise
+in one frame is less than the fall in it, never leaves the floor.
+
+A routed walk on a ladder ducks only where it stands still under a ceiling and a
+ducked step goes higher, as at the top of both ladders in Ak'Anon: a standing
+Human needs a little over 8.0 units there, and the halls are 8.0 and 7.97 high.
+The map tries every way off a ladder at a walk's stride and with the program's
+falling speed, and keeps for each size of walker one that ends where it has
+room: in Permafrost the nearest landing has room for the short alone. A walk
+that stalls is planned again for the walker's own body, which may be wider than
+the one the map was built for.
+
 ## Walls with one side
 
 [R] The Titanium wall sweep (`EQGraphicsDX9.dll` `0x10185660`, visitor

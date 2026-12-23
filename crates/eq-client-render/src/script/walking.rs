@@ -263,14 +263,12 @@ pub(super) fn prepare(
     // How far down it may step off a ledge. One that hurts would be held back
     // at the edge, so without leave for that no way takes it.
     let ledges = if falls {
-        Ledges {
-            down: if script.allow_drops {
-                eq_client_core::movement::HARMLESS_DROP
-            } else {
-                eq_client_movement::harmless_drop(client, online.world())
-            },
-            up: eq_client_movement::stride_up(client, online.world(), &body),
-        }
+        let down = if script.allow_drops {
+            eq_client_core::movement::HARMLESS_DROP
+        } else {
+            eq_client_movement::harmless_drop(client, online.world())
+        };
+        eq_client_movement::ledges(client, online.world(), &body, down)
     } else {
         Ledges::default()
     };
@@ -805,6 +803,7 @@ fn choose_exit(
             ledges,
             swims,
             ducks,
+            body: None,
             scope: SearchScope::Whole,
             goal_height: Some(range.min(eq_client_core::movement::MAX_GROUNDED_STEP)),
         });

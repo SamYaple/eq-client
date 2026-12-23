@@ -34,12 +34,19 @@ fn ledge(height: f32) -> Vec<[[f32; 3]; 3]> {
 
 /// The map of `ground`.
 fn map(ground: &[[[f32; 3]; 3]]) -> NavMesh {
-    let world = with_body(CollisionWorld::new(ground.to_vec()).unwrap());
+    mapped(
+        ground,
+        &with_body(CollisionWorld::new(ground.to_vec()).unwrap()),
+    )
+}
+
+/// The map of `ground`, of which `world` is made.
+pub(super) fn mapped(ground: &[[[f32; 3]; 3]], world: &CollisionWorld) -> NavMesh {
     let settings = Settings {
         steps_over: 1.9,
         ..Settings::walker(6.0)
     };
-    NavMesh::build_in(ground, Some(&world), &settings, 2, &AtomicBool::new(false))
+    NavMesh::build_in(ground, Some(world), &settings, 2, &AtomicBool::new(false))
         .unwrap()
         .0
 }
@@ -55,17 +62,33 @@ fn joined(ground: &[[[f32; 3]; 3]], a: Vec3, b: Vec3) -> bool {
 /// themselves.
 fn walk(ground: &[[[f32; 3]; 3]], start: Vec3, goal: Vec3) -> Result<Vec3, String> {
     let world = with_body(CollisionWorld::new(ground.to_vec()).unwrap());
-    let mesh = map(ground);
+    routed(world, map(ground), start, goal)
+}
+
+/// Where a route's walk over `mesh` in `world` ends, by the frames themselves.
+pub(super) fn routed(
+    world: CollisionWorld,
+    mesh: NavMesh,
+    start: Vec3,
+    goal: Vec3,
+) -> Result<Vec3, String> {
     let mut bench = Bench::new(world, start + Vec3::Y * 3.0, 0.0);
     bench.controls.vertical.airborne = Some(AirborneController::default());
     bench.script.walk = ScriptWalk::Routed;
-    let up = crate::stride_up(InstalledClient::Titanium, &bench.online.world, &bench.body);
+    // A script's own walk, which takes no drop that does harm.
+    bench.script.drops = Some((Arc::default(), false));
+    let down = Ledges::default().down;
     let mut route = Route::new(start, goal, 1.0, bench.body.height)
         .with_navigator(Box::new(MeshNavigator::new(Arc::new(mesh))))
         .with_exact_height()
-        .with_ledges(Ledges { down: 0.0, up });
+        .with_ledges(crate::ledges(
+            InstalledClient::Titanium,
+            &bench.online.world,
+            &bench.body,
+            down,
+        ));
     let mut now = Duration::ZERO;
-    for _ in 0..2_000 {
+    for _ in 0..4_000 {
         let feet = bench.origin() - Vec3::Y * 3.0;
         let world = crate::body_model::route_world(InstalledClient::Titanium, &bench.collision);
         match route.next(&world, feet, goal, 4096, now) {
@@ -85,6 +108,9 @@ fn walk(ground: &[[[f32; 3]; 3]], start: Vec3, goal: Vec3) -> Result<Vec3, Strin
         }
         for request in bench.frame(FRAME).into_iter().filter_map(moved) {
             bench.accept(&request);
+        }
+        if let Some((_, _, why)) = bench.controls.sample.script_drop_refused {
+            return Err(format!("{why} at {feet}"));
         }
         now += FRAME;
     }

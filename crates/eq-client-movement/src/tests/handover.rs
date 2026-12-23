@@ -1561,3 +1561,20 @@ fn a_swimmer_crosses_a_zone_line_that_marks_water_or_none() {
     }
     assert!(failed.is_empty(), "{} {failed:#?}", failed.len());
 }
+
+#[test]
+fn a_walking_pace_climbs_a_ladder_as_the_connection_allows_it() {
+    use crate::bench::ladder::{TOP, scene};
+    for (frame, delay) in [(4, 0), (16, 0), (16, 200), (50, 50)] {
+        let (_, world) = scene(10.0, false);
+        let mut play = Play::facing(0.0, world, 3.0, (frame, delay));
+        play.hold(&[Act::Forward, Act::Walk]);
+        let up = (0..80).any(|_| {
+            play.lasting(500);
+            play.shown.last().unwrap().at.y > TOP + 2.9
+        });
+        let at = play.shown.last().unwrap().at;
+        assert!(up, "{frame} ms frames, answers {delay} ms late: {at}");
+        assert!(play.refused.is_empty(), "{:?}", play.refused);
+    }
+}

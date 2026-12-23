@@ -3687,6 +3687,25 @@ pub fn stride_up(client: InstalledClient, world: &ClientWorld, body: &PlayerBody
     (physics.reach() - SPARE).max(0.0)
 }
 
+/// The ledges a route may lead the player's own body over: off those as deep as
+/// `down`, up what their stride takes ([`stride_up`]), and up ladders with the
+/// body that slides up one.
+#[must_use]
+pub fn ledges(
+    client: InstalledClient,
+    world: &ClientWorld,
+    body: &PlayerBody,
+    down: f32,
+) -> eq_client_core::movement::Ledges {
+    eq_client_core::movement::Ledges {
+        down,
+        up: stride_up(client, world, body),
+        ladders: client
+            .falls()
+            .is_some_and(|falls| falls.edge_lift.is_some()),
+    }
+}
+
 /// Says in the chat what a landing that hurt did, in the installed client's
 /// lines where its program's are read: the damage, then, on a fall the
 /// player lives through, the second line.

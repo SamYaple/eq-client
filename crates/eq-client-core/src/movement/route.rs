@@ -33,7 +33,8 @@ const PROGRESS: f32 = 1.0;
 const STALL: Duration = Duration::from_secs(3);
 /// The same for a swimmer hopping out at a bank. A hop up a high one doesn't
 /// always carry, by where in the water's swell it starts: they try for up to
-/// five seconds before one does, twice that is no luck any more.
+/// five seconds before one does, twice that is no luck any more. And for who
+/// goes up a ladder: at a walk, one that hardly leans takes seconds a rung.
 const HOPS: Duration = Duration::from_secs(10);
 /// The most steering time one call can add, so a pause or a long frame between
 /// calls is never mistaken for a stall.
@@ -458,6 +459,7 @@ impl Route {
                     ledges: Ledges::default(),
                     swims: None,
                     ducks: None,
+                    body: None,
                     scope: Scope::Whole,
                     goal_height: None,
                 },
@@ -838,6 +840,7 @@ impl Route {
             ledges: self.ledges,
             swims: None,
             ducks: self.ducks,
+            body: None,
             scope: Scope::Local,
             goal_height: None,
         };
@@ -847,6 +850,12 @@ impl Route {
 
     fn replan(&mut self, feet: Vec3, goal: Vec3) {
         self.leaf_exit = None;
+        // Where the walker stood still, the way may have been too narrow.
+        let body = self
+            .walker
+            .as_ref()
+            .filter(|_| self.replan == Replan::Spent);
+        let body = body.map(|(body, _)| *body);
         let request = SearchRequest {
             start: feet,
             goal,
@@ -858,6 +867,7 @@ impl Route {
             ledges: self.ledges,
             swims: self.swims,
             ducks: self.ducks,
+            body,
             scope: Scope::Whole,
             goal_height: self.goal_height,
         };
@@ -1029,7 +1039,8 @@ impl Route {
         let left = self.left(feet, goal);
         match self.best {
             Some((best, since)) if left > best - PROGRESS => {
-                let patience = if self.hops_out(world, feet, toward) {
+                let climbs = self.crossings.front() == Some(&Some(Passage::Ladder));
+                let patience = if climbs || self.hops_out(world, feet, toward) {
                     HOPS
                 } else {
                     STALL
@@ -1042,8 +1053,12 @@ impl Route {
                 } else if self.spend_replan() {
                     // An edge their stride didn't take them onto: the new way
                     // takes none as high.
-                    if let Some(edge) = self.waypoints.front().filter(|_| self.climbing()) {
-                        self.ledges.up = (edge.y - feet.y - MAX_GROUNDED_STEP / 4.0).max(0.0);
+                    match (self.crossings.front(), self.waypoints.front()) {
+                        (Some(Some(Passage::Climb)), Some(edge)) => {
+                            self.ledges.up = (edge.y - feet.y - MAX_GROUNDED_STEP / 4.0).max(0.0);
+                        }
+                        (Some(Some(Passage::Ladder)), _) => self.ledges.ladders = false,
+                        _ => (),
                     }
                     self.replan(feet, goal);
                     RouteStep::Searching
@@ -1097,10 +1112,13 @@ impl Route {
                 .is_none_or(|(_, hit)| hit.is_some())
     }
 
-    /// Whether the walker is on their way up onto an edge.
+    /// Whether the walker is on their way up onto an edge, or up a ladder.
     #[must_use]
     pub fn climbing(&self) -> bool {
-        self.crossings.front() == Some(&Some(Passage::Climb))
+        matches!(
+            self.crossings.front(),
+            Some(Some(Passage::Climb | Passage::Ladder))
+        )
     }
 
     /// Which waypoint ahead is the next one a pad or a lift leads to, if the
@@ -1120,7 +1138,7 @@ impl Route {
         let skipped = usize::from(self.stepping_off().is_some());
         let ahead = self.waypoints.iter().zip(&self.crossings).skip(skipped);
         for (waypoint, passage) in ahead {
-            if *passage == Some(Passage::Swim) {
+            if matches!(passage, Some(Passage::Swim | Passage::Ladder)) {
                 total += waypoint.distance(at);
             } else if !passage.is_some_and(Passage::carries) {
                 total += flat(*waypoint - at);
@@ -1421,6 +1439,11 @@ impl Route {
                     && (waypoint.y - feet.y).abs() <= FINAL_REACH
                     || self.swum_by(world, feet, waypoint)
                     || !falling && self.ashore(world, feet)
+            } else if passage == Some(Passage::Ladder)
+                && self.crossings.get(1) == Some(&Some(Passage::Ladder))
+            {
+                // As high as where they get off it, or on its floor already.
+                feet.y >= waypoint.y - 0.1
             } else if matches!(passage, Some(Passage::Ride(_))) {
                 // They have arrived wherever on it they stand.
                 (waypoint.y - feet.y).abs() <= MAX_GROUNDED_STEP
@@ -1432,6 +1455,7 @@ impl Route {
                     near(FINAL_REACH) || crossed()
                 };
                 at && self.boarded(world, feet)
+                    && (passage != Some(Passage::Ladder) || self.off_ladder(world, feet))
                     || !falling && self.swum.is_some() && self.ashore(world, feet)
             };
             if !passed {
@@ -1492,6 +1516,36 @@ impl Route {
             && (plain(wet.max(1)) && holds(wet.max(1)) || wet > 1 && holds(wet - 1))
     }
 
+    /// Whether the way holds from here, beside a ladder, to where it goes on: a
+    /// walker who turns there before is led into the ladder's side and up it.
+    fn off_ladder(&self, world: &CollisionWorld, feet: Vec3) -> bool {
+        /// Closer than this they are where they were to get off to.
+        const AT: f32 = 0.25;
+        let there = self
+            .waypoints
+            .front()
+            .is_some_and(|at| flat(*at - feet) <= AT);
+        let on = self.waypoints.get(1).is_none_or(|&next| {
+            let along = ahead(feet, next) - feet;
+            self.fits(world, feet, along)
+                && path::walk(world, feet, next.xz(), self.low_height())
+                    .is_some_and(|end| (end.y - next.y).abs() <= MAX_GROUNDED_STEP)
+        });
+        there || on
+    }
+
+    /// Whether the walker's own body, as far as it is known, goes `along` from
+    /// `feet`.
+    fn fits(&self, world: &CollisionWorld, feet: Vec3, along: Vec3) -> bool {
+        /// How far a body that slides along something may end from the way.
+        const ASIDE: f32 = 0.5;
+        self.walker.as_ref().is_none_or(|(body, _)| {
+            let world = world.clone().with_body_sphere(Some(*body));
+            let end = world.body_segment(feet, along, self.height);
+            end.is_some_and(|end| flat(feet + along - end) <= ASIDE)
+        })
+    }
+
     /// Whether the feet stand on the lift, where the next waypoint is the
     /// place on it to ride from. Past the deck's edge or short of it they
     /// don't: a stride that ends there has to be taken back.
@@ -1541,7 +1595,13 @@ impl Route {
         if stride.distance(along * STRIDE_PROBE) > path::LANDING {
             return false;
         }
-        let end = feet + stride;
+        // The stride to a ladder's foot ends there.
+        let reach = if self.crossings.get(1) == Some(&Some(Passage::Ladder)) {
+            flat(leg).min(STRIDE_PROBE)
+        } else {
+            STRIDE_PROBE
+        };
+        let end = feet + forward * reach;
         if flat_to_segment(end, feet, feet + leg) <= path::CLEARANCE {
             return true;
         }
@@ -1612,12 +1672,17 @@ impl Route {
         /// the route still holds to is above or below them.
         const AT: f32 = 0.25;
         let on_foot = |passage: &Option<Passage>| passage.is_none();
+        // Off a ladder as well: the way up it ended with the waypoint before.
+        let first = self.crossings.front();
+        let off = first == Some(&Some(Passage::Ladder)) && self.crossings.get(1) != first;
         let turns = match self.crossings.get(1) {
-            Some(next) => next.is_none() || matches!(next, Some(Passage::Door(_))),
+            Some(next) => {
+                next.is_none_or(|next| matches!(next, Passage::Door(_) | Passage::Ladder))
+            }
             None => self.done_within.is_some() && !self.partial,
         };
         if self.waypoints.front() != Some(&toward)
-            || !self.crossings.front().is_some_and(on_foot)
+            || !(off || first.is_some_and(on_foot))
             || !turns
             || flat(toward - feet) <= AT
         {
@@ -1711,21 +1776,14 @@ impl Route {
     /// A listed door that stands shut and leaves too little room beside it for
     /// the walker's own body to go `along`, where opening it makes the room.
     fn door_squeezing(&self, world: &CollisionWorld, feet: Vec3, along: Vec3) -> Option<u8> {
-        /// How far a body that slides along a leaf may end from the way.
-        const ASIDE: f32 = 0.5;
         let (body, shut) = self.walker.as_ref()?;
         let near = world.doors_between(shut, feet, feet + along, body.radius());
         let mut near = near.filter(|door| self.doors.contains(door)).peekable();
         near.peek()?;
-        let fits = |world: &CollisionWorld| {
-            let world = world.clone().with_body_sphere(Some(*body));
-            let end = world.body_segment(feet, along, self.height);
-            end.is_some_and(|end| flat(feet + along - end) <= ASIDE)
-        };
-        if fits(world) {
+        if self.fits(world, feet, along) {
             return None;
         }
-        near.find(|door| fits(&world.with_doors_open(&[*door])))
+        near.find(|door| self.fits(&world.with_doors_open(&[*door]), feet, along))
     }
 
     /// The lift that alone bars the next few units of the way, if it leaves by

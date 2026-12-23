@@ -1031,8 +1031,8 @@ mod routes {
     use crate::movement::navmesh::{Fits, MeshNavigator, NavMesh};
     use crate::movement::path::{CLEARANCE, DOOR_TOLL};
     use crate::movement::{
-        CollisionMesh, CollisionWorld, Fallback, Navigator, Passage, PathProgress, Planned,
-        Refusals, RouteSearch, Scope, SearchRequest,
+        BodySphere, CollisionMesh, CollisionWorld, Fallback, Navigator, Passage, PathProgress,
+        Planned, Refusals, RouteSearch, Scope, SearchRequest,
     };
     use glam::{Vec2, Vec3};
     use std::sync::Arc;
@@ -1059,6 +1059,7 @@ mod routes {
             ledges: crate::movement::Ledges::default(),
             swims: None,
             ducks: None,
+            body: None,
             scope: Scope::Whole,
             goal_height: None,
         }
@@ -1299,6 +1300,28 @@ mod routes {
             PathProgress::Found(path) => path,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_way_for_the_walker_s_own_body_goes_round_a_gap_too_narrow_for_it() {
+        // Two ways through a wall, the near one three wide.
+        let mut ground = floor(0.0, -30.0, 30.0);
+        ground.extend(block([-1.0, 0.0, -30.0], [1.0, 12.0, -1.5]));
+        ground.extend(block([-1.0, 0.0, 1.5], [1.0, 12.0, 14.0]));
+        let (world, mesh) = zone(&ground);
+        let (start, goal) = (Vec3::X * -9.0, Vec3::X * 9.0);
+        let widest = |body: Option<BodySphere>| {
+            let mut search = mesh.search(SearchRequest {
+                body,
+                ..request(start, goal, Vec::new())
+            });
+            let path = found(run(&mut *search, &world, 4096).0);
+            path.iter().map(|at| at.z).fold(0.0, f32::max)
+        };
+        let body = |radius: f32| BodySphere::new(radius, 3.0, 1.9);
+        assert!(widest(None) < 1.5);
+        assert!(widest(body(1.3)) < 1.5);
+        assert!(widest(body(1.8)) > 14.0);
     }
 
     fn length(start: Vec3, path: &[Vec3]) -> f32 {
@@ -2158,7 +2181,10 @@ mod routes {
         /// One whose stride takes them up edges as high as `up`.
         fn striding(start: Vec3, goal: Vec3, up: f32) -> SearchRequest {
             SearchRequest {
-                ledges: crate::movement::Ledges { down: 0.0, up },
+                ledges: crate::movement::Ledges {
+                    up,
+                    ..Default::default()
+                },
                 ..request(start, goal, Vec::new())
             }
         }
@@ -2244,7 +2270,10 @@ mod routes {
             let (world, mesh) = zone(&platform(4.0, false));
             let mut route = Route::new(start, goal, 1.0, 6.0)
                 .with_navigator(Box::new(mesh))
-                .with_ledges(crate::movement::Ledges { down: 0.0, up: 4.5 });
+                .with_ledges(crate::movement::Ledges {
+                    up: 4.5,
+                    ..Default::default()
+                });
             let (mut feet, mut climbed) = (start, false);
             for frame in 0..600 {
                 let now = Duration::from_millis(50) * frame;
@@ -2293,6 +2322,7 @@ mod routes {
                         ledges: crate::movement::Ledges {
                             down: crate::movement::HARMLESS_DROP,
                             up: 4.0,
+                            ladders: false,
                         },
                         ..request(start, goal, Vec::new())
                     });
@@ -2338,6 +2368,7 @@ mod routes {
                         ledges: crate::movement::Ledges {
                             down: crate::movement::HARMLESS_DROP,
                             up: 4.0,
+                            ladders: false,
                         },
                         ..request(start, goal, Vec::new())
                     });
@@ -2645,6 +2676,7 @@ mod sizes {
             ledges: crate::movement::Ledges::default(),
             swims: None,
             ducks: None,
+            body: None,
             scope: Scope::Whole,
             goal_height: None,
         });
@@ -2937,6 +2969,7 @@ mod headroom {
             goal_height: None,
             height: HEIGHT,
             ducks,
+            body: None,
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::default(),

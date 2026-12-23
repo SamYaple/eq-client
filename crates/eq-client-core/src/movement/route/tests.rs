@@ -1507,6 +1507,42 @@ fn sliding_back_and_forth_is_not_progress_but_slow_steady_walking_is() {
 }
 
 #[test]
+fn a_ladder_gives_a_climber_longer_than_a_floor_gives_a_walker() {
+    let world = open_field();
+    let top = Vec3::new(1.0, 30.0, 0.0);
+    let ways = [(Vec3::X * 9.0, None), (top, Some(Passage::Ladder))];
+    // Someone who gets nowhere is told so by a fresh search.
+    let waits = |way: (Vec3, Option<Passage>)| {
+        let mut route = planned(way.0, &[way]);
+        (0..20_u64)
+            .find(|half| {
+                let now = Duration::from_millis(250 * half);
+                (0..2)
+                    .any(|_| route.next(&world, Vec3::ZERO, way.0, 1, now) == RouteStep::Searching)
+            })
+            .is_some()
+    };
+    assert!(waits(ways[0]));
+    assert!(!waits(ways[1]));
+}
+
+#[test]
+fn a_walker_leaves_a_ladder_s_side_before_the_way_turns_past_it() {
+    // The ladder stands to the east, and the way goes on to the south-east.
+    let mut ground = solid([-30.0, -1.0, -30.0], [30.0, 0.0, 30.0]);
+    ground.extend(solid([1.0, 0.0, 0.5], [4.0, 9.0, 6.0]));
+    let world = CollisionWorld::new(ground).unwrap();
+    let (off, goal) = (Vec3::new(0.0, 0.0, -2.0), Vec3::new(9.0, 0.0, -3.0));
+    let heads = |feet: Vec3| {
+        let mut route = planned(goal, &[(off, Some(Passage::Ladder)), (goal, None)]);
+        route.walks_as(crate::movement::BodySphere::new(1.8, 3.0, 1.9), Vec::new());
+        route.next(&world, feet, goal, 100, Duration::ZERO)
+    };
+    assert_eq!(heads(Vec3::new(-0.6, 0.0, -0.6)), RouteStep::Toward(off));
+    assert_eq!(heads(Vec3::new(0.0, 0.0, -1.9)), RouteStep::Toward(goal));
+}
+
+#[test]
 fn time_between_calls_is_not_steering_time() {
     let world = open_field();
     for planner in planners(&world) {
@@ -1564,7 +1600,12 @@ fn a_stride_ends_at_the_corner_a_walker_turns_at() {
         )
     };
     assert_eq!(end([None, None]), Some(corner));
-    assert_eq!(end([None, Some(Passage::Door(7))]), Some(corner));
+    for passage in [Passage::Door(7), Passage::Ladder] {
+        assert_eq!(end([None, Some(passage)]), Some(corner), "{passage:?}");
+    }
+    // Off a ladder too, but not up it.
+    assert_eq!(end([Some(Passage::Ladder), None]), Some(corner));
+    assert_eq!(end([Some(Passage::Ladder); 2]), None);
     // These ways are taken by rules of their own.
     for passage in [Passage::Pad, Passage::Swim, Passage::Climb] {
         assert_eq!(end([None, Some(passage)]), None, "{passage:?}");

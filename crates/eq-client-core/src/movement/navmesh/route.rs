@@ -41,7 +41,9 @@ const LOOK: f32 = 4.0;
 /// for the wait, so a route takes none of them to save a few steps.
 pub(super) fn passage_cost(passage: Option<Passage>, start: Vec3, end: Vec3) -> f32 {
     match passage {
-        None | Some(Passage::Board(_) | Passage::Alight(_) | Passage::Climb) => start.distance(end),
+        None | Some(Passage::Board(_) | Passage::Alight(_) | Passage::Climb | Passage::Ladder) => {
+            start.distance(end)
+        }
         Some(Passage::Door(_)) => start.distance(end) + DOOR_TOLL,
         Some(Passage::Pad) => DOOR_TOLL,
         Some(Passage::Ride(_)) => start.distance(end) + LIFT_TOLL,
@@ -74,8 +76,12 @@ pub(super) enum Crossing {
     /// Across an edge two polygons share.
     Edge(Portal),
     /// Off a ledge or up one: walk to `start`, then step off or stride up and
-    /// stand at `end`.
-    Ledge { start: Vec3, end: Vec3 },
+    /// stand at `end`. Or up a ladder, by the place in it that is pressed toward.
+    Ledge {
+        start: Vec3,
+        end: Vec3,
+        rungs: Option<Vec3>,
+    },
     /// A grounded walk between islands, possibly through a listed doorway,
     /// or a step onto a pad and its arrival.
     Ground {
@@ -96,7 +102,7 @@ impl Crossing {
     pub const fn stretch(&self) -> (Vec3, Vec3) {
         match *self {
             Self::Edge(Portal { left, right }) => (left, right),
-            Self::Ground { start, end, .. } | Self::Ledge { start, end } => (start, end),
+            Self::Ground { start, end, .. } | Self::Ledge { start, end, .. } => (start, end),
             Self::Swim { from, to, .. } => (from, to),
         }
     }
@@ -462,7 +468,7 @@ impl PolygonSearch {
     /// stride takes it over no edge.
     fn takes(&self, link: &LedgeLink) -> bool {
         let raised = link.start.with_y(link.end.y);
-        self.ledges.take(link.rise())
+        link.over().within(self.ledges)
             && (!link.climbs() || self.areas.ducked(raised, link.end) <= 0.0)
     }
 
@@ -598,6 +604,7 @@ impl PolygonSearch {
                     edges.push(Crossing::Ledge {
                         start: link.start,
                         end: link.end,
+                        rungs: link.rungs,
                     });
                     continue;
                 }

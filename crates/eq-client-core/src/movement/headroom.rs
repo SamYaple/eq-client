@@ -213,10 +213,9 @@ impl CollisionWorld {
         None
     }
 
-    fn headroom_surfaces(&self) -> impl Iterator<Item = Surface<'_>> {
+    fn headroom_surfaces(&self) -> impl Iterator<Item = (Obstacle, Surface<'_>)> {
         self.labelled_wall_meshes()
             .filter(|(obstacle, _)| !matches!(obstacle, Obstacle::Door(_)))
-            .map(|(_, surface)| surface)
     }
 
     fn headroom_ceiling_contacts(
@@ -225,9 +224,10 @@ impl CollisionWorld {
         probe: HeadroomProbe,
     ) -> Result<Vec<(Vec3, f32)>, Unsupported> {
         let mut contacts = Vec::new();
-        for surface in self.headroom_surfaces() {
+        for (obstacle, surface) in self.headroom_surfaces() {
             contacts.extend(ceiling_contacts(
                 surface,
+                |face| self.is_ladder(obstacle, face),
                 origin,
                 probe.ceiling_radius,
                 probe.retreat,
@@ -295,6 +295,7 @@ pub(super) fn sphere_floor(
 
 fn ceiling_contacts(
     surface: Surface<'_>,
+    is_ladder: impl Fn(u32) -> bool,
     origin: Vec3,
     radius: f32,
     retreat: f32,
@@ -312,7 +313,7 @@ fn ceiling_contacts(
     let mut contacts = Vec::new();
     for index in surface.mesh.bvh().intersect_aabb(&bounds) {
         let triangle = surface.mesh.triangle(index);
-        if triangle.scaled_normal().dot(up) >= 0.0 {
+        if triangle.scaled_normal().dot(up) >= 0.0 || is_ladder(index) {
             continue;
         }
         let hit = cast_shapes(
@@ -443,6 +444,21 @@ mod tests {
         let expected = 0.75_f32.sqrt() - 1.0 + 0.002;
         assert!((sphere - expected).abs() < 0.001, "{sphere} != {expected}");
         assert_eq!(world.find_path_floor(Vec3::new(-2.0, 4.0, 0.0)), None);
+    }
+
+    #[test]
+    fn a_ladder_that_leans_over_a_body_is_no_ceiling() {
+        let (floor, over) = (plane(0.0, true), plane(6.0, false));
+        let first = u32::try_from(floor.len()).unwrap();
+        let last = first + u32::try_from(over.len()).unwrap();
+        let world = CollisionWorld::new(floor.into_iter().chain(over)).unwrap();
+        let ceiling = |world: &CollisionWorld| {
+            let bounds = world.probe_headroom(Vec3::Y * 3.75, probe());
+            bounds.ceiling.unwrap()
+        };
+        assert!((ceiling(&world) - 6.0).abs() < 0.01);
+        let ladder = first..last;
+        assert!(ceiling(&world.with_ladders([ladder])) > 1000.0);
     }
 
     #[test]

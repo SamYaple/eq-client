@@ -1631,7 +1631,7 @@ pub struct AutoDuckFacts {
 /// Whether a sample refused for headroom starts the automatic duck. A jump,
 /// a sample that moves nowhere, a client that does not try the step first
 /// and a player ducking already go straight on. Otherwise the same step is
-/// tried ducked (`duck_step_passes`), so a pointless duck at a wall arms
+/// tried ducked (`ducked_step`), so a pointless duck at a wall arms
 /// nothing. That trial is run only when everything else leaves it to decide.
 #[must_use]
 pub fn arms_auto_duck(facts: AutoDuckFacts, duck_step_passes: impl FnOnce() -> bool) -> bool {

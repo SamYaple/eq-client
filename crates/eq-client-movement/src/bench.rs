@@ -43,6 +43,7 @@ mod corners;
 mod duck;
 mod edge;
 pub(crate) mod follow;
+pub(crate) mod ladder;
 mod levitation;
 mod lift;
 pub(crate) mod melee_gate;

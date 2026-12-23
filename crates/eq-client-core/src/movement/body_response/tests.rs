@@ -15,6 +15,7 @@ fn walls_at_thirty_forty_five_and_sixty_degrees_keep_projected_remaining_length(
         let actual = tangent(
             delta,
             Hit {
+                ladder: false,
                 fraction: 0.25,
                 outward: Vec3::NEG_X,
             },
@@ -32,6 +33,7 @@ fn vertical_edge_response_keeps_the_three_dimensional_tangent() {
     let result = tangent(
         Vec3::X * 10.0,
         Hit {
+            ladder: false,
             fraction: 0.5,
             outward: normal,
         },
@@ -46,6 +48,7 @@ fn exact_initial_contact_threshold_skips_the_direction_adjustment() {
     let ordinary = tangent(
         Vec3::new(1.0, 0.0, 1.0),
         Hit {
+            ladder: false,
             fraction: 0.001,
             outward: Vec3::NEG_X,
         },
@@ -55,6 +58,7 @@ fn exact_initial_contact_threshold_skips_the_direction_adjustment() {
     let below = tangent(
         Vec3::new(1.0, 0.0, 1.0),
         Hit {
+            ladder: false,
             fraction: 0.001_f32.next_down(),
             outward: Vec3::NEG_X,
         },
@@ -64,6 +68,7 @@ fn exact_initial_contact_threshold_skips_the_direction_adjustment() {
     let above = tangent(
         Vec3::new(1.0, 0.0, 1.0),
         Hit {
+            ladder: false,
             fraction: 0.001_f32.next_up(),
             outward: Vec3::NEG_X,
         },
@@ -80,6 +85,7 @@ fn no_tangent_stops_and_a_positive_remainder_uses_its_own_minimum() {
         tangent(
             Vec3::X,
             Hit {
+                ladder: false,
                 fraction: 0.5,
                 outward: Vec3::NEG_X
             }
@@ -89,6 +95,7 @@ fn no_tangent_stops_and_a_positive_remainder_uses_its_own_minimum() {
     let result = tangent(
         Vec3::new(1.0, 0.0, 1.0),
         Hit {
+            ladder: false,
             fraction: 1.0,
             outward: Vec3::NEG_X,
         },
@@ -105,6 +112,7 @@ fn second_block_stops_without_a_third_cast_and_retry_starts_at_original_origin()
     let result = resolve(start, delta, |from, step| {
         calls.push((from, step));
         Ok(Some(Hit {
+            ladder: false,
             fraction: if calls.len() == 1 { 0.4 } else { 0.5 },
             outward: Vec3::NEG_X,
         }))

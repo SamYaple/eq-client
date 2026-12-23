@@ -170,6 +170,14 @@ fn object_passthrough_filters_closed_doors_while_preserving_lifts_carriers_and_t
     assert!(view.ground(Vec3::ZERO, 1.0, 1.0).is_none());
     assert_eq!(first(&view), Some(Obstacle::Carrier(3)));
     assert_eq!(first(&world), Some(Obstacle::Door(1)));
+    // A ladder is placed in the zone too: the bare ground's faces have the
+    // numbers its had, and are no ladder's.
+    let ladder = 0..2;
+    let world = world.with_ladders([ladder]);
+    let bare = ZoneTerrain::new(&floor(0.0)).unwrap();
+    let view = world.for_object_passthrough(Some(&bare), |_| false);
+    assert!(world.is_ladder(Obstacle::Terrain, 0));
+    assert!(!view.is_ladder(Obstacle::Terrain, 0));
 }
 
 #[test]

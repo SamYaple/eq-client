@@ -24,7 +24,7 @@ fn check_lower_opening(app: &App, at: eq_client_core::WorldPosition) {
 /// The rigging comes down to the deck here, so ducking gets nobody on. The
 /// program ducks at every refusal (eqgame.exe 0x48bdc7-0x48bdf8) and would
 /// hold the rider there ducked; this client ducks only where that gets them
-/// on (`duck_step_passes`), so it holds them standing.
+/// on (`ducked_step`), so it holds them standing.
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL"]
 fn the_aft_rigging_too_low_to_duck_under_holds_the_rider_standing() {

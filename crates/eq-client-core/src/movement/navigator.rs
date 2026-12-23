@@ -6,7 +6,7 @@
 //! implementation is free in how it searches, but every path it returns must
 //! be walkable by the walker's own collision steps.
 
-use super::{CollisionWorld, LiftEnd, Lifts, PadLink, PathProgress, PathSearch};
+use super::{BodySphere, CollisionWorld, LiftEnd, Lifts, PadLink, PathProgress, PathSearch};
 use glam::Vec3;
 use std::{sync::Arc, time::Duration};
 
@@ -51,6 +51,9 @@ pub enum Passage {
     /// A stride up onto an edge higher than a step, which the walker's own
     /// body takes them over.
     Climb,
+    /// A way up a ladder: to the place in it they press toward until they are
+    /// as high, or from there to the floor they get off onto.
+    Ladder,
 }
 
 impl Passage {
@@ -60,7 +63,13 @@ impl Passage {
     pub const fn whole(self) -> bool {
         matches!(
             self,
-            Self::Pad | Self::Board(_) | Self::Ride(_) | Self::Alight(_) | Self::Swim | Self::Climb
+            Self::Pad
+                | Self::Board(_)
+                | Self::Ride(_)
+                | Self::Alight(_)
+                | Self::Swim
+                | Self::Climb
+                | Self::Ladder
         )
     }
 
@@ -90,13 +99,19 @@ pub struct Ledges {
     /// How high an edge the walker's own stride takes them up onto; 0 for no
     /// more than a step.
     pub up: f32,
+    /// Whether the walker's body slides up a ladder they press into.
+    pub ladders: bool,
 }
 
 impl Ledges {
     /// Off ledges as deep as `down`, and up none.
     #[must_use]
     pub const fn off(down: f32) -> Self {
-        Self { down, up: 0.0 }
+        Self {
+            down,
+            up: 0.0,
+            ladders: false,
+        }
     }
 
     /// Whether these take a way that rises `rise`, down below zero. A step
@@ -124,6 +139,9 @@ pub struct SearchRequest {
     /// What the walker is ducked, for one who ducks where they can't pass
     /// upright.
     pub ducks: Option<Ducked>,
+    /// The walker's own body, once they stood still on a way: the next has to
+    /// let it through. A way is else one for a body narrower than most.
+    pub body: Option<BodySphere>,
     /// Closed doors the path may pass by opening them.
     pub doors: Vec<u8>,
     /// Teleporter pads the path may take.
@@ -352,6 +370,7 @@ mod tests {
                     ledges: Ledges::off(crate::movement::HARMLESS_DROP),
                     swims: None,
                     ducks: None,
+                    body: None,
                     scope,
                     goal_height: None,
                 });

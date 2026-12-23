@@ -182,6 +182,7 @@ fn way_out(
                 to,
                 start,
                 end,
+                rungs: None,
             });
         }
     }
@@ -204,6 +205,7 @@ fn back_up(
         to: off.from,
         start: off.end,
         end,
+        rungs: None,
     })
 }
 

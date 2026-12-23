@@ -1,5 +1,5 @@
 //! Explicit vertical physics for offline locomotion; no protocol tuning is assumed.
-use super::{CollisionWorld, LiquidGuard, Support};
+use super::{CollisionWorld, LiquidGuard, Support, ladder::Grip};
 use glam::Vec3;
 
 /// Explicit local tuning, separate from network motion calibration.
@@ -270,15 +270,18 @@ pub struct AirborneController {
     /// How far above the origin the first floor probe after a server's
     /// same-zone placement starts, until a step has used it.
     placed: Option<f32>,
+    pub(super) grip: Grip,
 }
 
 impl AirborneController {
     /// The body of a player on the ground, falling at `velocity` behind a
-    /// floor that goes down, for one frame of its own length.
-    pub(super) fn on_ground(body_floor: Option<BodyFloor>, velocity: f32) -> Self {
+    /// floor that goes down, for one frame of its own length; `grip` is
+    /// the last frame's.
+    pub(super) fn on_ground(body_floor: Option<BodyFloor>, velocity: f32, grip: Grip) -> Self {
         Self {
             body_floor,
             velocity,
+            grip,
             by_frame: true,
             ..Self::default()
         }
@@ -300,6 +303,18 @@ impl AirborneController {
             world.support_height(feet, 0.01, fall + physics.ground_tolerance)
         };
         floor.is_some_and(|floor| self.near(feet, floor, physics))
+    }
+
+    /// Whether the body's last step met a ladder.
+    #[must_use]
+    pub fn on_ladder(&self) -> bool {
+        self.grip == Grip::Ladder
+    }
+
+    /// Whether a ladder holds the body, so that a fall from here on starts here.
+    /// One that only brushes a ladder falls on.
+    fn held(&self, physics: VerticalPhysics) -> bool {
+        self.grip == Grip::Ladder && -self.velocity * STEP <= physics.ground_tolerance
     }
 
     fn near(&self, feet: Vec3, floor: f32, physics: VerticalPhysics) -> bool {
@@ -421,6 +436,7 @@ impl AirborneController {
             self.finish_landing(floor, (-speed).min(physics.terminal_speed));
         }
         self.velocity = physics.jump_speed;
+        self.grip = Grip::Nothing;
         self.jump_started = true;
         true
     }
@@ -783,7 +799,8 @@ impl AirborneController {
         let launches = input.jump && self.launch(world, feet, stood, physics);
         // eqgame.exe 0x48a2f4-0x48a323. Existing installed tolerance/units.
         let alighting = !grounded && floor.is_some_and(|floor| self.near(feet, floor, physics));
-        let on_ground = grounded || alighting || launches;
+        let on_ground = grounded || alighting || launches || self.grip == Grip::Ladder;
+        let physics = self.grip.physics(physics);
         let span = self.tick(input.seconds);
         let stepped = span.is_some();
         let horizontal = if on_ground || physics.steers_in_air {
@@ -854,6 +871,9 @@ impl AirborneController {
             return feet;
         }
         let position = moved.position;
+        if proposal != feet {
+            self.grip = Grip::on(moved.ladder);
+        }
         // The placement's probe is spent once a whole step has moved by it:
         // a shorter frame applies no gravity yet, so the body still owes
         // its descent.
@@ -877,6 +897,8 @@ impl AirborneController {
         }
         if let Some(floor) = landing.filter(|_| rising.is_none()) {
             self.finish_landing(floor, impact);
+        } else if self.held(physics) {
+            self.peak = None;
         } else if rising.is_none() && (!grounded || input.jump) {
             self.peak = Some(self.peak.unwrap_or(feet.y).max(feet.y).max(position.y));
         }

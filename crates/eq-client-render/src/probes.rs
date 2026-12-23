@@ -2091,6 +2091,7 @@ fn inspect_mesh_routes() {
                 ledges: eq_client_core::movement::Ledges::off(drops),
                 swims: None,
                 ducks: None,
+                body: None,
                 scope: Scope::Whole,
                 goal_height: None,
             });
@@ -2481,6 +2482,7 @@ fn inspect_mesh_sizes() {
             ledges: eq_client_core::movement::Ledges::default(),
             swims: None,
             ducks: None,
+            body: None,
             scope: Scope::Whole,
             goal_height: None,
         });
@@ -2649,6 +2651,7 @@ fn inspect_mesh_leg() {
             ledges: eq_client_core::movement::Ledges::default(),
             swims: None,
             ducks: None,
+            body: None,
             scope: Scope::Whole,
             goal_height: None,
         });
