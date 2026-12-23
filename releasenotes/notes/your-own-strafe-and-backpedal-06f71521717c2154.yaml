@@ -1,0 +1,2 @@
+fixes:
+  - "Your own character is now animated as you see other players animated: strafing alone plays the walk, backing up plays the walk backwards, and walking and running speed up and slow down with you, as in Titanium. It used to run forward whichever way you went."

@@ -2,6 +2,7 @@
 //! positions preserve the traversed arc and optionally describe frame history.
 //! Neither changes the physics, permissions or position-update schedule.
 
+use super::{DiagonalAlong, MovementMode};
 use glam::{Vec2, Vec3};
 
 /// Motion at the drawn point of an own-player sample, in units a second.
@@ -11,6 +12,44 @@ pub struct Snapshot {
     pub horizontal: Vec2,
     /// The vertical velocity, in units a second.
     pub vertical: f32,
+    /// What the player held ahead or back at that moment.
+    pub forward: Forward,
+}
+
+/// The forward input a moment was moved by, as the program keeps it beside
+/// the velocity (its spawn +0x48): the ground clip follows both, never the
+/// strafe (0x44fa8f, 0x4868ee).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Forward {
+    /// Neither: standing, strafing alone, or sliding on after a release.
+    #[default]
+    None,
+    /// The run.
+    Run,
+    /// The walk.
+    Walk,
+    /// Backing up.
+    Back,
+}
+
+impl Forward {
+    /// The forward part of a held movement.
+    pub(crate) const fn of(mode: MovementMode) -> Self {
+        match mode {
+            MovementMode::Strafe(_) => Self::None,
+            MovementMode::Walk => Self::Walk,
+            MovementMode::Backward => Self::Back,
+            MovementMode::GroundedDiagonal(diagonal) => match diagonal.along {
+                DiagonalAlong::Run => Self::Run,
+                DiagonalAlong::Walk => Self::Walk,
+                DiagonalAlong::Backward { .. } => Self::Back,
+            },
+            MovementMode::Forward
+            | MovementMode::Fall
+            | MovementMode::Swim
+            | MovementMode::Shoreline(_) => Self::Run,
+        }
+    }
 }
 
 /// The height one physics step moved the feet by, inside a sample. The
@@ -78,6 +117,23 @@ impl Path {
         self.velocities.push((seconds, snapshot));
     }
 
+    /// Notes the forward input the whole sample was moved by, and for a
+    /// step whose way there was not watched the velocity it had in all.
+    pub(crate) fn moved_by(&mut self, forward: Forward, velocity: Vec3) {
+        if self.velocities.is_empty() {
+            self.push(
+                0.0,
+                Snapshot {
+                    horizontal: Vec2::new(velocity.x, velocity.z),
+                    ..Snapshot::default()
+                },
+            );
+        }
+        for (_, snapshot) in &mut self.velocities {
+            snapshot.forward = forward;
+        }
+    }
+
     /// The velocities at `seconds` into the sample, between the snapshots
     /// around it.
     pub fn at(&self, seconds: f32) -> Option<Snapshot> {
@@ -88,6 +144,7 @@ impl Path {
                 return Some(Snapshot {
                     horizontal: snapshot.horizontal.lerp(next.horizontal, share),
                     vertical: snapshot.vertical + (next.vertical - snapshot.vertical) * share,
+                    forward: snapshot.forward,
                 });
             }
             before = after;

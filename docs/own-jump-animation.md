@@ -1,4 +1,4 @@
-# Own-player jump presentation
+# Own-player animation
 
 Titanium's per-frame picker at `0x4868ee` selects the own-player pose from
 horizontal and vertical speed and the actor's unscaled jump strength. It
@@ -25,6 +25,26 @@ minimum animation hold and changes no outgoing action. Death, held
 postures, gestures, water and carrier presentation retain precedence.
 Missing airborne clips use the existing standing fallback.
 
+## Walking, running and backing up
+
+[R] The two pickers (`0x44fa8f` for the older skeletons, `0x4868ee` for the
+newer) never ask whether the spawn is the player's own, and neither reads the
+strafe. In Titanium the player's own clip therefore follows the rule every
+other player's does, in `character/remote.rs`:
+
+- Forward input over the walk speed runs. Any other motion walks: strafing
+  alone, backing up, and the slide after a release until the whole velocity is
+  under 0.1 a step.
+- An older skeleton plays at 1 + half its horizontal speed; a newer one at its
+  speed over its scale, times 1.449 for the walk and 0.671 for the run.
+- Backing up plays the walk in reverse, or the model's own backward walk where
+  a newer skeleton has one.
+
+Each drawn velocity snapshot says what the player held ahead or back. In
+flight and in an ordinary wading step there is none, so the pace the player
+chose stands in for it. EqMac and RoF2 keep the chosen pace at an even rate:
+their pickers are unread.
+
 ## Remaining reads and observations
 
 | Gap | Current evidence and next check |
@@ -32,6 +52,13 @@ Missing airborne clips use the existing standing fallback.
 | Own jump selector on EqMac | Titanium's rule is inferred for EqMac; read the own-player picker. |
 | Own jump selector on RoF2 | Titanium's rule and unscaled strength are inferred for RoF2; read its picker and actor strength. |
 | Remote running jump | The remote picker is unchanged and still treats horizontal reports as locomotion. The historical #680 observer result is separate from this own-player change; read and validate remote selection independently. |
+
+The ground clips were compared with recordings of the original client (a human
+on the older skeleton, 30 frames a second) for forward, back, both strafes and
+both diagonals, at a run and at a walk. Every one plays the same clip the same
+way round. The six measured in both clients (five at a run, and forward at a
+walk) take the same time for a cycle to within 4 %. Held against a wall, both
+run on the spot. The newer skeleton has not been compared.
 
 The after-merge visual check is one standing and one running jump on each
 of two races, plus a walk off a dry ledge. Code tests and installed clip

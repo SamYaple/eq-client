@@ -1,11 +1,15 @@
 use super::*;
-use eq_client_movement::{Controls, pose::Snapshot};
+use eq_client_movement::{
+    Controls,
+    pose::{Forward, Snapshot},
+};
 use std::time::Duration;
 
 fn motion(horizontal: f32, vertical: f32) -> Snapshot {
     Snapshot {
         horizontal: Vec2::new(horizontal, 0.0),
         vertical,
+        forward: Forward::Run,
     }
 }
 
@@ -39,6 +43,7 @@ fn own_jump_uses_exact_moving_and_standing_thresholds() {
     let y_boundary = Snapshot {
         horizontal: Vec2::new(0.0, -horizontal_boundary),
         vertical: 20.0,
+        ..Default::default()
     };
     assert_eq!(own_air_clip(("L02", false), y_boundary, |_| true).0, "L02");
     assert_eq!(
@@ -226,4 +231,127 @@ fn own_jump_clip_outlasts_the_rise_and_a_second_jump_does_not_restart_it() {
         last = elapsed;
     }
     assert!(left && last + step >= length - 1e-4, "{last} of {length}");
+}
+
+fn own(asset: CharacterAsset) -> (App, Entity) {
+    use crate::online::OnlineState;
+    use eq_client_state::online::testing as session;
+    let mut app = crate::testing::app();
+    testing::stores(app.world_mut());
+    app.init_resource::<Controls>().add_systems(Update, animate);
+    let mut player = session::player(7);
+    (player.walk_speed, player.run_speed) = (0.46, 0.7);
+    session::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        11,
+        player,
+    );
+    let prepared = testing::prepared_from(app.world_mut(), asset);
+    let root = testing::drawn(app.world_mut(), &prepared);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(crate::scene::Player);
+    (app, root)
+}
+
+/// Draws the player going at this speed with this input: the clip and its
+/// rate.
+fn going(app: &mut App, root: Entity, speed: f32, forward: Forward) -> (&'static str, f32) {
+    app.world_mut()
+        .resource_mut::<Controls>()
+        .set_test_pose(Some(Snapshot {
+            forward,
+            ..motion(speed, 0.0)
+        }));
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_millis(100));
+    app.update();
+    let character = app.world().get::<AnimatedCharacter>(root).unwrap();
+    (character.clip.0, character.rate)
+}
+
+/// The rule every other player follows (`remote_tests`): 0x44fa8f for the
+/// older skeletons and 0x4868ee for the newer.
+#[test]
+fn the_players_own_ground_clip_follows_velocity_and_forward_input() {
+    let walk = f32::from_bits(0x3fb9_81db);
+    let run = f32::from_bits(0x3f2b_cfe4);
+    let clips = ["L01", "L02"];
+    let older = CharacterAsset::testing_animations(&clips);
+    let newer = CharacterAsset::testing_animations(&clips).testing_root_bone();
+    let authored = CharacterAsset::testing_animations(&["L01", "L02", "BWLK"]).testing_root_bone();
+    for (asset, rows) in [
+        (
+            older,
+            [
+                (Forward::Run, 30.0, "L02", 1.75),
+                (Forward::Walk, 20.0, "L01", 1.5),
+                // Strafing alone, at a run and at a walk.
+                (Forward::None, 30.0, "L01", 1.75),
+                (Forward::None, 20.0, "L01", 1.5),
+                (Forward::Back, 20.0, "L01", -1.5),
+                // Sliding on after a release, and its end.
+                (Forward::None, 4.0, "L01", 1.1),
+                (Forward::None, 1.9, STANDING_CLIP, 1.0),
+            ],
+        ),
+        (
+            newer,
+            [
+                (Forward::Run, 30.0, "L02", 1.5 * run),
+                (Forward::Walk, 20.0, "L01", walk),
+                (Forward::None, 30.0, "L01", 1.5 * walk),
+                (Forward::None, 20.0, "L01", walk),
+                (Forward::Back, 20.0, "L01", -walk),
+                (Forward::None, 4.0, "L01", 0.2 * walk),
+                (Forward::None, 1.9, STANDING_CLIP, 1.0),
+            ],
+        ),
+        (
+            authored,
+            [
+                (Forward::Run, 30.0, "L02", 1.5 * run),
+                (Forward::Walk, 20.0, "L01", walk),
+                (Forward::None, 30.0, "L01", 1.5 * walk),
+                (Forward::None, 20.0, "L01", walk),
+                (Forward::Back, 20.0, "BWLK", walk),
+                (Forward::None, 4.0, "L01", 0.2 * walk),
+                (Forward::None, 1.9, STANDING_CLIP, 1.0),
+            ],
+        ),
+    ] {
+        let (mut app, root) = own(asset);
+        for (row, (forward, speed, clip, rate)) in rows.into_iter().enumerate() {
+            let shown = going(&mut app, root, speed, forward);
+            assert_eq!(shown.0, clip, "row {row}");
+            assert!((shown.1 - rate).abs() < 0.0001, "row {row}: {shown:?}");
+        }
+    }
+}
+
+/// Afloat, in flight and before the first step nothing drawn says how the
+/// player goes, so the pace they chose does.
+#[test]
+fn without_a_drawn_step_the_players_clip_follows_the_chosen_pace() {
+    let (mut app, root) = own(CharacterAsset::testing_animations(&["L01", "L02"]));
+    let mut walks = |walking: bool| {
+        app.world_mut().resource_mut::<Controls>().choices.walking = walking;
+        for _ in 0..3 {
+            app.world_mut()
+                .get_mut::<Transform>(root)
+                .unwrap()
+                .translation
+                .x += 2.0;
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(100));
+            app.update();
+        }
+        let character = app.world().get::<AnimatedCharacter>(root).unwrap();
+        (character.clip.0, character.rate)
+    };
+    let (run, walk) = (walks(false), walks(true));
+    assert_eq!((run.0, walk.0), ("L02", "L01"));
+    assert!(run.1 > walk.1 && walk.1 > 1.0, "{run:?} {walk:?}");
 }

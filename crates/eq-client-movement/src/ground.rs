@@ -116,6 +116,7 @@ impl Frame {
             pose: pose::Snapshot {
                 horizontal: Vec2::new(motion.velocity().x, motion.velocity().z),
                 vertical: 0.,
+                forward: held.map_or(pose::Forward::None, pose::Forward::of),
             },
             follows,
             heading: update,

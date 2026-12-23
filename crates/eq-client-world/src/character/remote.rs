@@ -1,18 +1,58 @@
-//! Titanium's remote locomotion. Clip selection has no movement or network authority.
+//! Titanium's ground clips, by one rule for every spawn: its pickers never
+//! ask whether the spawn is the player's own (0x44fa8f, 0x4868ee). Clip
+//! selection has no movement or network authority.
 
 use super::{Reported, TICKS_PER_SECOND, Water, reported_motion};
 use eq_client_core::{SpawnState, world::ClientWorld};
+use eq_client_movement::{Controls, pose::Forward};
 use std::time::Instant;
 
-pub struct Motion<'a> {
-    state: &'a SpawnState,
+pub struct Motion {
+    race: u32,
+    /// The signed forward input, its spawn +0x48: only its sign is read here.
+    forward: f32,
     velocity: [f32; 3],
     vertical: Option<f32>,
 }
 
-impl<'a> Motion<'a> {
+impl Motion {
+    /// The player's own motion as it is drawn, or as the pace they chose
+    /// where no drawn velocity says: in flight, and ordinary wading.
+    pub fn own(
+        world: &ClientWorld,
+        controls: &Controls,
+        asked: impl FnOnce() -> f32,
+    ) -> Option<Self> {
+        if !eq_client_state::generations::dialect(world.generation()).remote_motion_read {
+            return None;
+        }
+        let drawn = controls
+            .drawn_stride()
+            .filter(|drawn| drawn.horizontal.is_finite() && drawn.vertical.is_finite());
+        let (velocity, forward) = drawn.map_or_else(
+            || ([asked(), 0.0, 0.0], 1.0),
+            |drawn| {
+                (
+                    [drawn.horizontal.x, drawn.horizontal.y, drawn.vertical],
+                    match drawn.forward {
+                        Forward::None => 0.0,
+                        Forward::Run | Forward::Walk => 1.0,
+                        Forward::Back => -1.0,
+                    },
+                )
+            },
+        );
+        Some(Self {
+            race: world.player()?.race,
+            forward,
+            velocity,
+            vertical: None,
+        })
+    }
+
+    /// Another player's motion, carried on from its latest report.
     pub fn of(
-        world: &'a ClientWorld,
+        world: &ClientWorld,
         remote: &crate::entities::RemoteEntity,
         now: Instant,
     ) -> Option<Self> {
@@ -33,7 +73,8 @@ impl<'a> Motion<'a> {
             .velocity
         });
         Some(Self {
-            state: &spawn.state,
+            race: spawn.state.race,
+            forward: spawn.state.forward,
             velocity,
             vertical: carried.and(remote.carried_vertical()),
         })
@@ -43,7 +84,7 @@ impl<'a> Motion<'a> {
         // The pickers read live velocity, not input as a separate moving
         // gate (eqgame.exe 0x44fa8f, 0x488ecd). Carry has already applied
         // input since the report, including servers sending zero deltas.
-        reported_motion(self.velocity, 0.0, self.state.race, self.vertical)
+        reported_motion(self.velocity, 0.0, self.race, self.vertical)
     }
 
     pub fn clip(
@@ -54,7 +95,7 @@ impl<'a> Motion<'a> {
         // 0x4868ee requests BWLK; 0x48960d reverses WALK only when the
         // authored backward track is absent and lookup falls back to WALK.
         if selected.0 == "L01"
-            && self.state.forward < 0.0
+            && self.forward < 0.0
             && asset.has_root_bone()
             && asset.clip_seconds("BWLK").is_some()
         {
@@ -92,7 +133,7 @@ impl<'a> Motion<'a> {
         } else {
             1.0 + 0.5 * x.hypot(y)
         };
-        Some(if self.state.forward < 0.0 && clip != "BWLK" {
+        Some(if self.forward < 0.0 && clip != "BWLK" {
             -rate
         } else {
             rate

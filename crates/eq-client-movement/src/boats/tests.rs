@@ -298,7 +298,21 @@ fn accepted_walking_interpolates_in_the_boat_frame_before_world_carry() {
             ..WorldPosition::default()
         },
     )));
+    let walked = crate::pose::Snapshot {
+        horizontal: glam::Vec2::X * 20.0,
+        forward: crate::pose::Forward::Back,
+        ..Default::default()
+    };
+    let mut path = crate::pose::Path::default();
+    path.push(0.0, walked);
+    path.position(0.0, Vec3::ZERO, true);
+    controls.display.sample_pose = Some(path);
     controls.display_carrier_sample(from, riding.position, &carriers);
+    // The rider's own velocity is drawn over the boat's, and picks no fall.
+    controls.advance_display(0.0, &mut crate::Drawn::default());
+    controls.carrier.visual_boat.unwrap();
+    assert_eq!(controls.drawn_stride(), Some(walked));
+    assert_eq!(controls.drawn_pose(), None);
     let mut shown = crate::Drawn::default();
     controls
         .display

@@ -895,7 +895,8 @@ pub fn animate(
                     .and_then(eq_client_movement::Controls::drawn_pose)
             })
             .flatten();
-        let stopped = (own_pose == Some(eq_client_movement::pose::Snapshot::default())
+        let stopped = (own_pose
+            .is_some_and(|pose| pose.horizontal == Vec2::ZERO && pose.vertical == 0.0)
             || (remote_motion.is_some() && reported == Some(Reported::Still)))
             && matches!(character.clip.0, "L01" | "L02" | "BWLK");
         let distance = remote
@@ -1004,7 +1005,11 @@ pub fn animate(
         let selected = held_jump(character.clip, character.elapsed, selected, |clip| {
             character.asset.clip_seconds(clip)
         });
-        let selected = remote_motion
+        let ground_motion = remote_motion.or_else(|| {
+            let controls = controls.as_deref().filter(|_| own)?;
+            remote::Motion::own(world, controls, || pace(world, id, own, Some(controls)).0)
+        });
+        let selected = ground_motion
             .as_ref()
             .map_or(selected, |motion| motion.clip(selected, &character.asset));
         let changed = selected != character.clip;
@@ -1020,7 +1025,7 @@ pub fn animate(
             character.clip = selected;
             character.elapsed = 0.0;
         }
-        character.rate = if let Some(rate) = remote_motion.as_ref().and_then(|motion| {
+        character.rate = if let Some(rate) = ground_motion.as_ref().and_then(|motion| {
             motion.rate(
                 selected.0,
                 &character.asset,
@@ -1652,7 +1657,11 @@ fn own_air_clip(
     {
         return selected;
     }
-    let moving = pose.horizontal.abs().max_element() >= 0.001 * TICKS_PER_SECOND;
+    // As another spawn's: this slow in all, it stands (0x488ecd), so the end
+    // of a slide after a release does.
+    let slow = pose.horizontal.length_squared() + pose.vertical * pose.vertical
+        < 0.01 * TICKS_PER_SECOND * TICKS_PER_SECOND;
+    let moving = !slow && pose.horizontal.abs().max_element() >= 0.001 * TICKS_PER_SECOND;
     let strength = eq_client_assets::falls::JUMP_STRENGTH;
     let clip = if moving {
         if pose.vertical >= strength {
@@ -1741,10 +1750,18 @@ fn paced(
         movement::{record_speed, runs},
     };
     let (speed, walk_speed, run_speed) = pace(world, id, own, controls);
-    // The player moves at the pace it chose: its run, or its walk while
-    // the walk toggle is on.
+    // The player runs where the drawn step was a run held ahead, and strafing
+    // alone, backing up and sliding on after a release walk (0x4868ee). Where
+    // no step says, it moves at the pace it chose.
     let runs = if own {
-        !controls.is_some_and(|controls| controls.choices.walking)
+        let titanium = eq_client_state::generations::dialect(world.generation()).remote_motion_read;
+        controls
+            .and_then(eq_client_movement::Controls::drawn_stride)
+            .filter(|_| titanium)
+            .map_or_else(
+                || !controls.is_some_and(|controls| controls.choices.walking),
+                |drawn| drawn.forward == eq_client_movement::pose::Forward::Run,
+            )
     } else if eq_client_state::generations::dialect(world.generation()).remote_motion_read
         && let Some(spawn) = id.and_then(|id| world.spawn(id))
         && matches!(spawn.state.kind, SpawnKind::Player | SpawnKind::Npc)

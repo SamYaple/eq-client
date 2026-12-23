@@ -670,14 +670,16 @@ fn surface(controls: &mut Controls, found: &Found, sent: &Sent, surface_plan: Op
 }
 
 /// Keeps the sample's span, poses, carriers and the yaw it sent.
-fn remember(controls: &mut Controls, found: &Found, sent: &Sent, poses: pose::Path) {
+fn remember(controls: &mut Controls, found: &Found, sent: &Sent, mut poses: pose::Path) {
     let Ready {
         heading_snapshots,
         mouse_aim,
         ..
     } = *found.before.settled;
     let Placed {
-        placement_blocked, ..
+        placement_blocked,
+        carry: Carry { origin, .. },
+        ..
     } = *found.before.placed;
     let Aim {
         span,
@@ -698,12 +700,20 @@ fn remember(controls: &mut Controls, found: &Found, sent: &Sent, poses: pose::Pa
         under,
         boat_under,
         boat_sample,
+        sample,
         dry_pose,
         ..
     } = sent.built;
     let Sent { created, .. } = *sent;
     controls.sample.sent_span = span;
-    controls.display.sample_pose = (dry_pose || controls.stride.is_some()).then_some(poses);
+    // On a lift or a deck only the velocities are left of the path.
+    let carried = sample.boat || sample.lift;
+    poses.moved_by(
+        found.swum.moved.forward(),
+        (position - origin) / span.max(f32::EPSILON),
+    );
+    controls.display.sample_pose =
+        (dry_pose || carried || controls.stride.is_some()).then_some(poses);
     controls.carrier.riding = under.map(|door| (door, created, position.y));
     if controls.stride.is_none() {
         controls.carrier.boat_pending = Some((

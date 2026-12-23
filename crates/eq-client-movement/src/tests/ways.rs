@@ -3,7 +3,7 @@
 use super::handover::{Play, over_water};
 use super::physics::stretch;
 use super::*;
-use crate::{Look, Pointer};
+use crate::{Look, Pointer, pose::Forward};
 use eq_client_core::movement::physics::Physics;
 use eq_client_core::movement::{Liquid, Liquids};
 use glam::Vec2;
@@ -68,6 +68,19 @@ fn led(acts: &[Act], (walking, ducked): (bool, bool), turned: bool) -> (f64, f64
         (true, _) => (0.0, right * half),
         (false, false) => (ahead, right * 0.5),
         (false, true) => (ahead, 0.0),
+    }
+}
+
+/// The forward input the player is drawn by: the strafe is none.
+fn forward(acts: &[Act], walking: bool) -> Forward {
+    if acts.contains(&Act::Back) {
+        Forward::Back
+    } else if !acts.contains(&Act::Forward) {
+        Forward::None
+    } else if walking {
+        Forward::Walk
+    } else {
+        Forward::Run
     }
 }
 
@@ -208,6 +221,7 @@ fn follow(frames: u32, turning: Turning, ducked: bool, walks: impl Fn(usize) -> 
                 off([place.x, place.z], program.place) < 0.01,
                 "{note}: {place} {program:?}"
             );
+            assert_eq!(shown.pose.forward, forward(acts, walking), "{note}");
         }
     }
     play.settled(&format!("{frames} a second, {turning:?}"));
@@ -247,6 +261,34 @@ fn autorun_goes_straight_on_through_a_turn_with_a_strafe_held() {
     }
     play.bench.controls.set_autorun(false);
     play.settled("autorun");
+}
+
+/// The path between the ground frames, which a jump starts, says it too.
+/// Backing up cancels a jump, so only the frames of the press are off them.
+#[test]
+fn a_jump_is_drawn_with_the_forward_input_it_goes_by() {
+    for acts in DIRECTIONS {
+        let mut play = Play::new(plain(), 13.0, 16, 30);
+        play.hold(acts).frames(30);
+        let mut jump = acts.to_vec();
+        jump.push(Act::Jump);
+        play.hold(&jump).frames(1);
+        play.hold(acts);
+        let mut away = 0;
+        for frame in 0..60 {
+            play.frames(1);
+            if play.physics() != Some(Physics::Ground) {
+                let drawn = play.bench.controls.drawn_stride().unwrap();
+                assert_eq!(drawn.forward, forward(acts, false), "{acts:?} {frame}");
+                assert!(drawn.horizontal.length() > 5.0, "{acts:?} {frame}");
+                away += 1;
+            }
+        }
+        let jumps = usize::from(!acts.contains(&B));
+        assert_eq!(play.jumps, jumps, "{acts:?}");
+        assert!(away > 20 * jumps, "{acts:?}: {away}");
+        play.settled(&format!("{acts:?}"));
+    }
 }
 
 /// The program asks a jump only for forward input (0x4aca17), so out of a

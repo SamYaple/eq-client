@@ -219,6 +219,7 @@ fn own_jump_snapshots_clear_on_paused_prediction_and_flight() {
     let snapshot = Snapshot {
         horizontal: Vec2::X * 30.0,
         vertical: 44.55,
+        ..Default::default()
     };
     let mut path = Path::default();
     path.push(0.0, snapshot);
@@ -264,6 +265,7 @@ fn own_jump_retry_does_not_inherit_an_old_refusal_in_its_display() {
         Snapshot {
             horizontal: Vec2::X * 30.0,
             vertical: 44.55,
+            ..Default::default()
         },
     );
     let mut controls = Controls {

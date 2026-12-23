@@ -9,7 +9,7 @@
 | [Detachable chat tabs](chat-tabs.md) | Reordering, detaching and docking chat tabs, and where each character's arrangement is kept |
 | [Gameplay](gameplay.md) | Movement/zoning, inventory, banking, spells, combat and interaction |
 | [Movement readiness](movement-input-readiness.md) | When movement may start, what stops it, and the live checks still to run |
-| [Own jump animation](own-jump-animation.md) | When the player's own jump clip starts and ends |
+| [Own-player animation](own-jump-animation.md) | When the player's own jump clip starts and ends, and which clip walks, runs and backs up |
 | [Surface swimming parity](movement-parity.md) | Clear-water continuation, evidence, fallback scope and validation gates |
 | [EqMac levels](eqmac-levels.md) | Character level for gates and the own spawn's displayed level |
 | [EqMac abilities](eqmac-abilities.md) | Skill ranks, ability menus and recovery |

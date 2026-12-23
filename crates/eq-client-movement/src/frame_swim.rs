@@ -541,6 +541,18 @@ pub(crate) fn input(
                 super::pose::Snapshot {
                     horizontal: super::Vec2::new(x, z),
                     vertical: y,
+                    forward: match frame.input {
+                        SwimInput::Forward(super::Pace::Run)
+                        | SwimInput::ForwardStrafe(_, super::Pace::Run) => {
+                            super::pose::Forward::Run
+                        }
+                        SwimInput::Forward(super::Pace::Walk)
+                        | SwimInput::ForwardStrafe(_, super::Pace::Walk) => {
+                            super::pose::Forward::Walk
+                        }
+                        SwimInput::Backward => super::pose::Forward::Back,
+                        _ => super::pose::Forward::None,
+                    },
                 },
             );
             poses.completed_position(
