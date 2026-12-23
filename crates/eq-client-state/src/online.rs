@@ -502,6 +502,19 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.close_trade();
     }
 
+    /// The world a script started now would be for. A transfer withdraws it at
+    /// once, even before a new admission.
+    pub fn script_world(&self) -> Option<eq_client_script::ExpectedWorld> {
+        let world = self.world();
+        let admission_id = world
+            .session_id()
+            .filter(|_| self.enabled && world.connected() && world.pending_transfer().is_none())?;
+        Some(eq_client_script::ExpectedWorld {
+            admission_id,
+            zone: world.zone().to_owned(),
+        })
+    }
+
     /// Whether an admitted character can act now: connected, alive and not zoning.
     #[must_use]
     pub fn in_world(&self) -> bool {

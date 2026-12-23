@@ -219,8 +219,10 @@ fn right_click_on_a_boat_asks_piloting_and_considers_nothing_where_boats_are_off
     test.update();
     assert!(rx.try_recv().is_err());
     unchanged_target(&test);
-    let chat = test.world().resource::<crate::chat::ChatState>();
-    assert_eq!(chat.boat_interacted, Some(8));
+    assert_eq!(
+        crate::chat::commands::testing::waiting(&test),
+        Some(&crate::piloting::Asked::Touched(8))
+    );
     // Not offered (P99, EQMac): as before, a consider.
     let (mut test, rx) = app(boat(), Some(Capability::BoatControl));
     queue(&mut test);
@@ -232,8 +234,10 @@ fn right_click_on_a_boat_asks_piloting_and_considers_nothing_where_boats_are_off
             ..
         }))
     ));
-    let chat = test.world().resource::<crate::chat::ChatState>();
-    assert_eq!(chat.boat_interacted, None);
+    assert_eq!(
+        crate::chat::commands::testing::waiting::<crate::piloting::Asked>(&test),
+        None
+    );
     // Race 502 is not the program's boat branch.
     let mut other = boat();
     other.race = 502;

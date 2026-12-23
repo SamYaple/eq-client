@@ -221,8 +221,11 @@ fn charinfo_sends_nothing() {
         .insert_resource(crate::outbox::Outbox::new(Some(queue)))
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
-    app.world_mut().resource_mut::<ChatState>().asked = Some(Asked::CharInfo);
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(Asked::CharInfo);
     app.update();
     let chat = app.world().resource::<ChatState>();
     let lines = chat.history.lines(eq_client_core::chat::ChatTab::System);

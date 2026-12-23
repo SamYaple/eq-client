@@ -39,6 +39,7 @@ impl Host {
             .init_resource::<crate::hud::messages::Messages>()
             .init_resource::<crate::motion::Controls>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .init_resource::<crate::notices::Lines>()
             .init_resource::<TradeState>()
             .init_resource::<crate::items::ItemState>()

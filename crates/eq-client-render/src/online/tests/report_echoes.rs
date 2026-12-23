@@ -18,9 +18,9 @@ fn typed(
     outbox: &crate::outbox::Outbox,
     line: &str,
 ) {
-    crate::chat::submit_typed_line(
+    crate::chat::commands::testing::typed(
         line,
-        chat,
+        (chat, &mut Asks::default()),
         online,
         outbox,
         &eq_client_core::qol::Settings::default(),
@@ -82,13 +82,12 @@ fn a_received_new_admission_clears_old_report_attribution_and_ticket_actions() {
             Some(crate::reports::PendingEcho::bug()),
         );
     assert_eq!(app.world().resource::<ChatState>().report_echo.len(), 1);
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .petition_window
-        .extend([
-            crate::help::PetitionAction::View,
-            crate::help::PetitionAction::PetitionEntry,
-        ]);
+    for asked in [
+        crate::help::PetitionAction::View,
+        crate::help::PetitionAction::PetitionEntry,
+    ] {
+        crate::chat::commands::testing::ask(&mut app, asked);
+    }
     sender.send(held_entry(2)).unwrap();
     app.update();
     assert_eq!(
@@ -97,8 +96,8 @@ fn a_received_new_admission_clears_old_report_attribution_and_ticket_actions() {
     );
     assert_eq!(app.world().resource::<ChatState>().report_echo.len(), 0);
     assert_eq!(
-        app.world().resource::<ChatState>().petition_window,
-        Vec::<crate::help::PetitionAction>::new()
+        crate::chat::commands::testing::waiting::<crate::help::PetitionAction>(&app),
+        None
     );
 }
 

@@ -115,6 +115,7 @@ fn entering(stories: Stories, level: u8) -> (App, OnlineState) {
         .init_resource::<Shown>()
         .init_resource::<Stack>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, arrive);
     app.update();
     let mut online = OnlineState::new(true);

@@ -82,6 +82,8 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<skinned::option_lists::Selection>()
         .init_resource::<crate::viewport::State>()
         .init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<chat::ChatLook>()
         .init_resource::<profile_files::Profile>()
         .init_resource::<crate::dialogs::note::Notes>()

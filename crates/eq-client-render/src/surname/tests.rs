@@ -40,6 +40,7 @@ fn app_queued(level: u8, room: usize) -> (App, Receiver<ClientCommand>, [Entity;
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<Asked>()
         .init_resource::<Pending>()
         .insert_resource(Messages::parse(STRINGS))
@@ -68,8 +69,10 @@ fn app_queued(level: u8, room: usize) -> (App, Receiver<ClientCommand>, [Entity;
 }
 
 fn ask(app: &mut App, typed: &str) {
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
-    assert_eq!(crate::chat::client_request(typed, &mut chat), Some(Ok(())));
+    assert_eq!(
+        crate::chat::commands::testing::request_in(app, typed),
+        Some(Ok(()))
+    );
     app.update();
 }
 
@@ -89,6 +92,7 @@ fn question(app: &App) -> Option<Question> {
 
 #[test]
 fn only_surname_is_the_command() {
+    let typed = |line| crate::chat::commands::testing::asked(line).map(|Wanted(words)| words);
     assert_eq!(typed("/surname Exemplum"), Some("Exemplum".into()));
     assert_eq!(typed("/SURNAME   Two words "), Some("Two words ".into()));
     assert_eq!(typed("/surname"), Some(String::new()));

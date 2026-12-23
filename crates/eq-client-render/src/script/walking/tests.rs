@@ -855,8 +855,7 @@ fn an_exit_walk_ends_well_in_a_run_for_the_zone_it_leaves() {
         let source = format!("walk_exit(3, 1, 20000)\n{more}");
         let program = crate::script::Program::parse(&source, std::path::Path::new(".")).unwrap();
         let mut script = Script::from_program(program).offline_preview(true);
-        script.progress.expected_world =
-            crate::script::scope::current(app.world().resource::<OnlineState>());
+        script.progress.expected_world = app.world().resource::<OnlineState>().script_world();
         assert!(script.progress.expected_world.is_some());
         app.insert_resource(script);
         finish_lookup(&mut app, false);

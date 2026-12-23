@@ -5,11 +5,13 @@
 //! Shift+S stops casting. Each runs its line exactly as the chat line runs a
 //! typed one, so it meets the same rules and prints the same lines.
 use crate::chat::ChatState;
+use crate::chat::commands::{Runner, SlashCommands};
 use crate::keys::{Act, Keys};
 use crate::online::OnlineState;
 use crate::options::OptionsState;
 use crate::outbox::Outbox;
 use bevy::prelude::*;
+use eq_client_state::asks::Asks;
 
 /// A key command that runs a slash command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,7 +75,8 @@ impl KeyLine {
 /// Runs the line of each key command pressed this frame.
 pub(crate) fn run(
     keys: Keys,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
+    commands: Res<SlashCommands>,
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
     options: Res<OptionsState>,
@@ -82,13 +85,16 @@ pub(crate) fn run(
         if !keys.pressed(Act::Line(line)) {
             continue;
         }
-        if let Err(error) = crate::chat::submit_typed_line(
-            line.line(),
-            &mut chat,
-            &mut online,
-            &outbox,
-            &options.options.qol,
-        ) {
+        if let Err(error) = (Runner {
+            chat: &mut chat,
+            asks: &mut asks,
+            commands: &commands,
+            online: &mut online,
+            outbox: &outbox,
+            qol: &options.options.qol,
+        })
+        .typed(line.line())
+        {
             chat.refuse(error);
         }
     }

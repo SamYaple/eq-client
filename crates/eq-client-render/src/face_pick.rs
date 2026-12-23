@@ -20,9 +20,11 @@
 //! On P99, whose list gives Kunark and Velious only (0x3), a character who
 //! is not a game master gets nothing at all, as there.
 
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::player_models::{self, Generation, LuclinModels};
 use eq_client_core::rules::Expansions;
+use eq_client_state::{ask, asks::Asks};
 
 /// eqstr 12377.
 const PRE_LUCLIN: u32 = 12377;
@@ -47,13 +49,11 @@ pub(crate) enum Answer {
     Window,
 }
 
-/// Whether a typed line, spelled out, is `/facepick`; words after it are
-/// not read.
-pub(crate) fn typed(input: &str) -> bool {
-    input
-        .strip_prefix('/')
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|word| word.eq_ignore_ascii_case("facepick"))
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/facepick`; words after it are not read.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.words("facepick").map(|_| line.ask(Asked))
 }
 
 /// What `/facepick` does for a player whose account has `expansions`, who
@@ -89,12 +89,12 @@ fn answer_for(world: &eq_client_core::world::ClientWorld, keys: LuclinModels) ->
 
 /// Answers a typed `/facepick`.
 fn answers(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     online: Res<crate::online::OnlineState>,
     options: Option<Res<crate::options::OptionsState>>,
     messages: Option<Res<crate::hud::messages::Messages>>,
 ) {
-    if chat.face_pick_asked.take().is_none() {
+    if asks.take::<Asked>().is_none() {
         return;
     }
     let world = online.world();

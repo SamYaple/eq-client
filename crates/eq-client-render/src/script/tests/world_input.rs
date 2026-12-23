@@ -539,7 +539,7 @@ fn a_stale_expected_world_refuses_before_gesture_activation() {
         let mut online = app.world_mut().resource_mut::<crate::online::OnlineState>();
         online.enabled = true;
         crate::online::testing::admit(&mut online, 7, crate::online::testing::player(9));
-        let mut expected = crate::script::scope::current(&online).unwrap();
+        let mut expected = online.script_world().unwrap();
         expected.admission_id += 1;
         expected
     };

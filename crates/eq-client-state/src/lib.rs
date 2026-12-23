@@ -9,6 +9,7 @@
     clippy::needless_pass_by_value,
     reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
 )]
+pub mod asks;
 pub mod background;
 pub mod book_holds;
 pub mod character_delete;

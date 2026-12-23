@@ -445,6 +445,22 @@ pub(crate) fn unknown(line: &str, world: &eq_client_core::world::ClientWorld) ->
     titanium && line.starts_with('/') && !(gm && game_masters(line))
 }
 
+/// Says the program's line for a slash word with no command for this player
+/// (read R49-33 a, 0x498b78, checklist 6.634), where the program says it.
+pub(crate) fn say_unknown(
+    line: &str,
+    world: &eq_client_core::world::ClientWorld,
+    asks: &mut eq_client_state::asks::Asks,
+) {
+    if unknown(line, world) {
+        asks.ask(crate::reports::ReportLine::new(
+            UNKNOWN_LINE,
+            UNKNOWN_COLOUR,
+            UNKNOWN_WORDS,
+        ));
+    }
+}
+
 /// Whether `word` starts `name`, letter case aside.
 fn starts(name: &str, word: &str) -> bool {
     name.len() >= word.len()

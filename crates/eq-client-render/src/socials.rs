@@ -5,8 +5,10 @@ pub(crate) mod editor;
 mod import_tests;
 pub(crate) mod page;
 
+use crate::chat::commands::{self, Handled, Ran, Runner, SlashCommands};
 pub(crate) use definition::Request;
 use definition::{Catalog, HotButton, HotButtonRefusal, Line};
+use eq_client_state::{ask, asks::Asks};
 
 /// `/hotbutton`'s lines (0x4735cc, read R45): written, all 120 taken, and
 /// the four help lines with no name.
@@ -44,11 +46,35 @@ pub(crate) struct Queued {
     pub(crate) owner: Option<Arc<()>>,
 }
 
-#[derive(Default)]
-pub(super) struct Inbox {
-    pub(super) request: Option<Queued>,
-    /// A departure supersedes a pending social command or active sequence.
-    pub(super) stop: bool,
+ask!(Queued, Replaces, WorldResets, AnyWorld);
+
+/// Stops the social that runs, and one asked for: the player departs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stop;
+ask!(Stop, Replaces, WorldResets, AnyWorld);
+
+/// Asks for a social request, typed, pressed or a script's. A cancel can
+/// supersede a pending activation, even before it starts.
+pub(crate) fn queue(
+    asks: &mut Asks,
+    request: Request,
+    owner: Option<Arc<()>>,
+) -> Result<(), String> {
+    if asks.waiting::<Queued>().is_some() && !matches!(request, Request::Cancel) {
+        return Err("A social request is already pending".into());
+    }
+    asks.ask(Queued { request, owner });
+    Ok(())
+}
+
+/// `/social` and `/hotbutton`.
+pub(crate) fn command_line(line: &mut commands::Line) -> Option<Handled> {
+    Some(
+        Request::parse(line.text)?
+            .and_then(|request| queue(line.asks, request, None))
+            .map(|()| Ran::Done)
+            .map_err(Into::into),
+    )
 }
 
 #[derive(Resource, Default)]
@@ -459,7 +485,8 @@ pub(super) fn update(
     mut state: ResMut<State>,
     mut bindings: ResMut<Bindings>,
     mut online: ResMut<OnlineState>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
+    commands: Res<SlashCommands>,
     keys: crate::keys::Keys,
     clicks: crate::clicks::Clicks<Slot>,
     (outbox, options): (ResMut<Outbox>, Res<crate::options::OptionsState>),
@@ -478,19 +505,19 @@ pub(super) fn update(
         .world()
         .session_id()
         .filter(|_| online.in_world() && online.world().camp().is_none());
-    if std::mem::take(&mut chat.socials.stop) {
+    if asks.take::<Stop>().is_some() {
         state.cancel("departure requested");
-        chat.socials.request = None;
+        asks.withdraw::<Queued>();
         return;
     }
     let mut stepped_play = false;
     if let Some(Queued {
         request: Request::HotButton(asked),
         ..
-    }) = chat.socials.request.as_ref()
+    }) = asks.waiting::<Queued>()
     {
         let asked = asked.clone();
-        chat.socials.request = None;
+        asks.withdraw::<Queued>();
         let empty = crate::hud::messages::Messages::default();
         let messages = messages.as_deref().unwrap_or(&empty);
         hot_button(
@@ -502,7 +529,7 @@ pub(super) fn update(
             carry.as_deref_mut(),
         );
     }
-    if let Some(request) = chat.socials.request.take() {
+    if let Some(request) = asks.take::<Queued>() {
         let dispatch = request
             .owner
             .as_ref()
@@ -546,13 +573,15 @@ pub(super) fn update(
         });
     let dispatch = outbox.for_script(chat_admission);
     if let Some(error) = state.tick(admission, now, |command| {
-        crate::chat::submit_typed_line(
-            command,
-            &mut chat,
-            &mut online,
-            &dispatch,
-            &options.options.qol,
-        )
+        Runner {
+            chat: &mut chat,
+            asks: &mut asks,
+            commands: &commands,
+            online: &mut online,
+            outbox: &dispatch,
+            qol: &options.options.qol,
+        }
+        .typed(command)
     }) {
         chat.refuse(error);
     }
@@ -649,6 +678,7 @@ mod tests {
         let mut online = OnlineState::new(true);
         crate::online::testing::admit(&mut online, 1, crate::online::testing::player(1));
         let mut chat = ChatState::default();
+        let mut asks = eq_client_state::asks::Asks::default();
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
         let outbox = Outbox::new(Some(tx));
         state.start(id, 1, now, None).unwrap();
@@ -657,9 +687,9 @@ mod tests {
             assert!(
                 state
                     .tick(Some(1), step, |command| {
-                        crate::chat::submit_typed_line(
+                        crate::chat::commands::testing::typed(
                             command,
-                            &mut chat,
+                            (&mut chat, &mut asks),
                             &mut online,
                             &outbox,
                             &eq_client_core::qol::Settings::default(),

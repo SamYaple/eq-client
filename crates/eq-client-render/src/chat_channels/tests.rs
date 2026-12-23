@@ -157,11 +157,9 @@ fn a_command_goes_only_where_the_session_offers_channels() {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .channel_asked
-        .push(Asked::Send("/join general".into()));
+    crate::chat::commands::testing::ask(&mut app, Asked::Send("/join general".into()));
     app.update();
     match received.try_recv().unwrap() {
         ClientCommand::Chat(Stamped {
@@ -177,10 +175,7 @@ fn a_command_goes_only_where_the_session_offers_channels() {
 
     // A zone whose world opened no link: refused, nothing sent.
     app.insert_resource(admitted(Vec::new()));
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .channel_asked
-        .push(Asked::Send(";1 hello".into()));
+    crate::chat::commands::testing::ask(&mut app, Asked::Send(";1 hello".into()));
     app.update();
     assert!(received.try_recv().is_err());
     // The program says nothing here; this line is
@@ -218,6 +213,7 @@ fn channel_app() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     app.insert_resource(admitted(vec![Capability::ChatChannels]))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::profile_files::Profile>()
         .insert_resource(crate::options::OptionsState::default())
         .add_systems(Update, (answers, autojoin).chain());
@@ -227,10 +223,7 @@ fn channel_app() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
 #[test]
 fn autojoin_keeps_the_list_in_our_options_and_sends_nothing_now() {
     let (mut app, received) = channel_app();
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .channel_asked
-        .push(Asked::AutoJoin("general, trade:secret".into()));
+    crate::chat::commands::testing::ask(&mut app, Asked::AutoJoin("general, trade:secret".into()));
     app.update();
     assert!(received.try_recv().is_err());
     assert_eq!(
@@ -257,6 +250,7 @@ fn a_login_taken_while_entering_the_world_joins_once_the_character_is_in() {
     app.insert_resource(OnlineState::new(true))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(crate::options::OptionsState::default())
         .add_systems(Update, (answers, autojoin).chain());
     let up = WorldEvent::ChannelLink(eq_network_game::chat_server::ChannelLink::Up);
@@ -314,10 +308,7 @@ fn with_no_link_up_a_command_says_not_connected_and_sends_nothing() {
             app.update();
             while received.try_recv().is_ok() {}
         }
-        app.world_mut()
-            .resource_mut::<ChatState>()
-            .channel_asked
-            .push(Asked::Send(";1 x".into()));
+        crate::chat::commands::testing::ask(&mut app, Asked::Send(";1 x".into()));
         app.update();
         assert!(received.try_recv().is_err());
         assert_eq!(
@@ -330,10 +321,7 @@ fn with_no_link_up_a_command_says_not_connected_and_sends_nothing() {
 #[test]
 fn an_autojoin_of_none_says_no_channels() {
     let (mut app, _received) = channel_app();
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .channel_asked
-        .push(Asked::AutoJoin("NONE".into()));
+    crate::chat::commands::testing::ask(&mut app, Asked::AutoJoin("NONE".into()));
     app.update();
     assert_eq!(
         app.world().resource::<ChatState>().newest(),

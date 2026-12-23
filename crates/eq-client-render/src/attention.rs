@@ -133,6 +133,7 @@ mod tests {
     fn a_tell_asks_for_attention_only_while_the_client_is_not_focused() {
         let mut app = App::new();
         app.init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .init_resource::<crate::options::OptionsState>()
             .init_resource::<Attention>()
             .add_systems(Update, watch);
@@ -203,6 +204,7 @@ mod tests {
     fn a_map_watch_alert_requests_attention_without_repeating() {
         let mut app = App::new();
         app.init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .init_resource::<crate::options::OptionsState>()
             .init_resource::<crate::map::WatchState>()
             .init_resource::<Attention>()

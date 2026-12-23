@@ -12,6 +12,7 @@ fn app() -> (App, Entity, Entity, Entity) {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<options::OptionsState>()
         .init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
         .init_resource::<windows::pointer::Wheel>()

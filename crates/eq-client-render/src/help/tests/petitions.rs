@@ -92,11 +92,12 @@ fn typed(app: &mut App, line: &str) {
     app.world_mut()
         .run_system_once(
             move |mut chat: ResMut<crate::chat::ChatState>,
+                  mut asks: ResMut<Asks>,
                   mut online: ResMut<crate::online::OnlineState>,
                   outbox: ResMut<crate::outbox::Outbox>| {
-                crate::chat::submit_typed_line(
+                crate::chat::commands::testing::typed(
                     &line,
-                    &mut chat,
+                    (&mut chat, &mut asks),
                     &mut online,
                     &outbox,
                     &eq_client_core::qol::Settings::default(),
@@ -160,11 +161,8 @@ fn toggles(app: &mut App, rx: &mpsc::Receiver<ClientCommand>) {
     assert!(selected(app, TicketTab::Help));
     assert!(rx.try_recv().is_err());
     assert_eq!(
-        app.world()
-            .resource::<crate::chat::ChatState>()
-            .report_lines
-            .len(),
-        0
+        crate::chat::commands::testing::waiting::<crate::reports::ReportLine>(app),
+        None
     );
     assert_eq!(
         app.world()
@@ -408,7 +406,10 @@ fn text_mode_petition_keeps_words_empty_prompt_and_guidehelp_independent() {
         }
         let chat = app.world().resource::<crate::chat::ChatState>();
         assert_eq!(chat.report_echo.len(), if mode { 1 } else { 2 });
-        assert_eq!(chat.report_lines.len(), usize::from(!mode));
+        assert_eq!(
+            crate::chat::commands::testing::waiting::<crate::reports::ReportLine>(&app).is_some(),
+            !mode
+        );
     }
 }
 
@@ -419,28 +420,28 @@ fn queued_petition_entry_is_discarded_at_the_admission_boundary_before_help_foll
     app.world_mut()
         .run_system_once(
             |mut chat: ResMut<crate::chat::ChatState>,
+             mut asks: ResMut<Asks>,
              mut online: ResMut<crate::online::OnlineState>,
              outbox: ResMut<crate::outbox::Outbox>| {
-                crate::chat::submit_typed_line(
+                crate::chat::commands::testing::typed(
                     "/petition ignored",
-                    &mut chat,
+                    (&mut chat, &mut asks),
                     &mut online,
                     &outbox,
                     &eq_client_core::qol::Settings::default(),
                 )
                 .unwrap();
-                assert_eq!(chat.petition_window, [PetitionAction::PetitionEntry]);
+                assert_eq!(asks.waiting(), Some(&PetitionAction::PetitionEntry));
                 chat.forget_admission();
+                asks.forget(eq_client_state::asks::Moment::SessionEnded);
             },
         )
         .unwrap();
     app.update();
     assert!(!app.world().resource::<Shown>().displayed(WINDOW));
     assert_eq!(
-        app.world()
-            .resource::<crate::chat::ChatState>()
-            .petition_window,
-        Vec::<PetitionAction>::new()
+        crate::chat::commands::testing::waiting::<PetitionAction>(&app),
+        None
     );
     assert!(rx.try_recv().is_err());
 }

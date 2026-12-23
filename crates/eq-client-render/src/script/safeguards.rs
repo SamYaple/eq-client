@@ -1,5 +1,5 @@
 //! Admission-bound script operations and continuing observations.
-use super::{ExpectedWorld, parse::AbortGuard, scope};
+use super::{ExpectedWorld, parse::AbortGuard};
 use crate::online::OnlineState;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -34,7 +34,9 @@ impl Crossing {
             .world()
             .player()
             .ok_or("cross_zone needs an admitted player")?;
-        let source = scope::current(online).ok_or("cross_zone needs an admitted player")?;
+        let source = online
+            .script_world()
+            .ok_or("cross_zone needs an admitted player")?;
         if destination.is_some_and(|zone| source.zone.eq_ignore_ascii_case(zone)) {
             return Err("cross_zone needs a destination different from the source zone");
         }
@@ -87,7 +89,7 @@ impl Crossing {
         {
             return Err("cross_zone lost its original character");
         }
-        match scope::current(online) {
+        match online.script_world() {
             None => Ok(Stage::Transfer),
             Some(world) if world == self.source && self.departed => {
                 Err("cross_zone returned to the source admission")
@@ -185,7 +187,9 @@ impl Guards {
         online: &OnlineState,
         now: Instant,
     ) -> Result<(), &'static str> {
-        let scope = scope::current(online).ok_or("abort_if needs an admitted player")?;
+        let scope = online
+            .script_world()
+            .ok_or("abort_if needs an admitted player")?;
         online
             .world()
             .player()

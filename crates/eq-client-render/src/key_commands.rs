@@ -20,6 +20,7 @@ use crate::keys::{Act, Keys};
 use crate::online::OnlineState;
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::prelude::*;
+use eq_client_state::asks::Asks;
 
 /// A key command that opens the chat line with words in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,7 +87,7 @@ pub(crate) fn chat_words(key: ChatKey, last_teller: Option<&str>) -> Option<Stri
 /// Runs the key commands pressed this frame.
 pub(crate) fn run(
     keys: Keys,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     (mut shown, mut stack, mut tabs): (ResMut<Shown>, ResMut<Stack>, ResMut<crate::skinned::Tabs>),
     skin_tabs: Query<&crate::skinned::SkinTab>,
@@ -123,7 +124,7 @@ pub(crate) fn run(
                 .get(usize::from(slot))
                 .copied()
         {
-            chat.disciplines.push(crate::disciplines::Asked::Use(spell));
+            asks.ask(crate::disciplines::Asked::Use(spell));
         }
     }
 }

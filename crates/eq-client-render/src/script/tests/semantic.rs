@@ -18,6 +18,7 @@ use eq_client_core::merchant::MerchantCommand;
 use eq_client_core::{ClientCommand, ItemLink, SpawnKind, WorldEvent, chat::Source};
 use eq_client_core::{guild::GuildCommand, stamp::Stamp};
 use eq_client_core::{loot::LootCommand, stamp::Stamped};
+use eq_client_state::asks::Asks;
 use std::{path::Path, sync::mpsc};
 
 const ADMISSION: u64 = 9;
@@ -25,31 +26,43 @@ const TARGET: u16 = 42;
 
 #[test]
 fn bazaar_script_slash_is_the_same_open_only_route_as_typed_input() {
+    let titanium = |online: &mut OnlineState| {
+        session::generation(online, eq_client_core::GameDialect::Titanium);
+    };
     for line in ["bazaar", "BAZAAR ignored words"] {
         let (app, sent) = slash_step(line, |app| {
-            app.world_mut().resource_mut::<ChatState>().bazaar.titanium = true;
+            titanium(&mut app.world_mut().resource_mut::<OnlineState>());
         });
         assert_eq!(sent, []);
-        assert!(app.world().resource::<ChatState>().bazaar.pending);
+        assert!(crate::chat::commands::testing::waiting::<crate::bazaar::Open>(&app).is_some());
         assert_eq!(
             app.world().resource::<RunStatus>().phase(),
             Phase::Completed
         );
-        let mut typed = ChatState::default();
-        typed.bazaar.titanium = true;
-        assert!(
-            crate::chat::client_request_in_scope(&format!("/{line}"), &mut typed, None)
-                .unwrap()
-                .is_ok()
-        );
-        assert_eq!(
-            typed.bazaar.pending,
-            app.world().resource::<ChatState>().bazaar.pending
-        );
+        let mut asks = Asks::default();
+        let mut online = OnlineState::new(true);
+        titanium(&mut online);
+        crate::chat::commands::testing::typed(
+            &format!("/{line}"),
+            (&mut ChatState::default(), &mut asks),
+            &mut online,
+            &Outbox::new(None),
+            &eq_client_core::qol::Settings::default(),
+        )
+        .unwrap();
+        assert!(asks.waiting::<crate::bazaar::Open>().is_some());
     }
-    let mut unsupported = ChatState::default();
-    assert!(crate::chat::client_request_in_scope("/bazaar", &mut unsupported, None).is_none());
-    assert!(!unsupported.bazaar.pending);
+    let mut asks = Asks::default();
+    let mut unsupported = OnlineState::new(true);
+    session::generation(&mut unsupported, eq_client_core::GameDialect::EqMac);
+    let _ = crate::chat::commands::testing::typed(
+        "/bazaar",
+        (&mut ChatState::default(), &mut asks),
+        &mut unsupported,
+        &Outbox::new(None),
+        &eq_client_core::qol::Settings::default(),
+    );
+    assert_eq!(asks.waiting::<crate::bazaar::Open>(), None);
 }
 
 #[test]
@@ -503,7 +516,7 @@ fn a_named_social_script_control_runs_on_any_session() {
         frame_at(&mut app, 0);
         frame_at(&mut app, 10);
         assert!(matches!(
-            &app.world().resource::<ChatState>().socials.request,
+            crate::chat::commands::testing::waiting(&app),
             Some(crate::socials::Queued { request: crate::socials::Request::Play(name), owner: Some(_) }) if name == "Test"
         ));
         assert_eq!(
@@ -545,10 +558,7 @@ pub(super) fn install_socials(app: &mut App) {
 
 fn queue_social(app: &mut App, text: &str) {
     let request = crate::socials::Request::parse(text).unwrap().unwrap();
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .queue_social(request, None)
-        .unwrap();
+    crate::socials::queue(&mut app.world_mut().resource_mut::<Asks>(), request, None).unwrap();
 }
 
 fn control_at(app: &mut App, request: crate::script::Request, ms: u64) {
@@ -690,9 +700,9 @@ fn native_takeover_cancels_a_background_scripts_social() {
 fn a_refused_social_definition_never_queues_its_lines() {
     let (mut app, rx) = socials_app();
     let _ = select_service(&mut app, SpawnKind::Npc, 41, 10.0);
-    let result = crate::chat::client_request(
+    let result = crate::chat::commands::testing::request_in(
+        &mut app,
         "/social set Unsafe | /exit | /ranged",
-        &mut app.world_mut().resource_mut::<ChatState>(),
     )
     .unwrap();
     assert!(result.is_err());
@@ -951,7 +961,12 @@ fn guild_slash_steps_dispatch_typed_guild_commands_without_sending_chat() {
         start(&mut app, source);
         frame_at(&mut app, 0);
         frame_at(&mut app, 10);
-        assert!(app.world().resource::<ChatState>().guild_asked.is_some());
+        assert!(
+            app.world()
+                .resource::<eq_client_state::asks::Asks>()
+                .waiting::<crate::guild::Command>()
+                .is_some()
+        );
         assert!(
             rx.try_recv().is_err(),
             "the slash step must defer to the typed handler"
@@ -1052,8 +1067,8 @@ fn a_slash_step_runs_its_line_as_typing_would() {
     let (app, sent) = slash_step("surname Exemplum", |_| ());
     assert_eq!(sent, []);
     assert_eq!(
-        app.world().resource::<ChatState>().surname_asked.as_deref(),
-        Some("Exemplum")
+        crate::chat::commands::testing::waiting(&app),
+        Some(&crate::surname::Wanted("Exemplum".into()))
     );
     // The friends list is the typed command's to change.
     let (app, sent) = slash_step("friend Example", |_| ());
@@ -1071,8 +1086,8 @@ fn a_slash_step_runs_its_line_as_typing_would() {
         Phase::Completed
     );
     assert_eq!(
-        app.world().resource::<ChatState>().toggled,
-        Some(crate::windows::WindowId::Raid)
+        crate::chat::commands::testing::waiting(&app),
+        Some(&crate::windows::Toggled(WindowId::Raid))
     );
     // A word that resolves to nothing is passed over without a line, as
     // typing passes it over.
@@ -1116,12 +1131,12 @@ fn fixed_qol_slash_reports_take_the_typed_route_and_its_pace() {
             "{line}"
         );
         let (sender, typed_rx) = std::sync::mpsc::sync_channel(4);
-        let mut typed = ChatState::default();
+        let (mut typed, mut asks) = (ChatState::default(), Asks::default());
         let mut online = OnlineState::new(true);
         session::admit(&mut online, ADMISSION, session::player(7));
-        crate::chat::submit_typed_line(
+        crate::chat::commands::testing::typed(
             &format!("/{line}"),
-            &mut typed,
+            (&mut typed, &mut asks),
             &mut online,
             &Outbox::new(Some(sender)),
             &qol,
@@ -1157,8 +1172,8 @@ fn fixed_qol_slash_reports_take_the_typed_route_and_its_pace() {
         let (app, sent) = slash_step(line, report_options);
         assert_eq!(sent, [], "{line}");
         assert_eq!(
-            app.world().resource::<ChatState>().report_window,
-            Some(report),
+            crate::chat::commands::testing::waiting(&app),
+            Some(&crate::report_windows::Open(report)),
             "{line}"
         );
     }
@@ -1233,7 +1248,10 @@ fn normal_script_petition_view_delete_uses_three_ordered_stamped_commands_once()
             ReportCommand::DeletePetition
         ]
     );
-    assert_eq!(app.world().resource::<ChatState>().report_lines.len(), 0);
+    assert_eq!(
+        crate::chat::commands::testing::waiting::<crate::reports::ReportLine>(&app),
+        None
+    );
     frame_at(&mut app, 180_000);
     assert_eq!(rx.try_iter().count(), 0);
     assert_eq!(app.world().resource::<ChatState>().report_echo.len(), 1);
@@ -1334,7 +1352,10 @@ fn normal_script_petition_window_entry_ignores_words_without_a_packet_or_echo() 
                     assert_eq!(app.world().resource::<ChatState>().report_echo.len(), 0);
                 }
                 if on {
-                    assert_eq!(app.world().resource::<ChatState>().report_lines.len(), 0);
+                    assert_eq!(
+                        crate::chat::commands::testing::waiting::<crate::reports::ReportLine>(&app),
+                        None
+                    );
                 }
                 frame_at(&mut app, 180_000);
                 assert_eq!(
@@ -1366,21 +1387,28 @@ fn a_slash_departure_takes_the_typed_route_and_never_leaves_sooner() {
         // departure a typed line asks for is left for the frame's
         // `login::depart`, and the socials stop as they do when typed.
         assert_eq!(sent, [], "{line}");
-        let chat = app.world().resource::<ChatState>();
-        assert_eq!(chat.departure, Some(departure), "{line}");
-        let mut typed = ChatState::default();
+        assert_eq!(
+            crate::chat::commands::testing::waiting(&app),
+            Some(&departure),
+            "{line}"
+        );
+        let (mut typed, mut asks) = (ChatState::default(), Asks::default());
         let mut online = OnlineState::new(true);
         session::admit(&mut online, ADMISSION, session::player(7));
-        crate::chat::submit_typed_line(
+        crate::chat::commands::testing::typed(
             &format!("/{line}"),
-            &mut typed,
+            (&mut typed, &mut asks),
             &mut online,
             &Outbox::new(None),
             &eq_client_core::qol::Settings::default(),
         )
         .unwrap();
-        assert_eq!(typed.departure, chat.departure, "{line}");
-        assert_eq!(typed.socials.stop, chat.socials.stop, "{line}");
+        assert_eq!(asks.waiting(), Some(&departure), "{line}");
+        assert_eq!(
+            asks.waiting::<crate::socials::Stop>(),
+            crate::chat::commands::testing::waiting(&app),
+            "{line}"
+        );
     }
 }
 
@@ -1499,43 +1527,25 @@ fn a_language_script_target_matches_only_the_offered_language_bank() {
 fn the_titanium_social_forms_reach_the_chat_as_their_typed_lines_do() {
     // A script's step leaves the request the typed line leaves, for the
     // command's own handler to answer or refuse (checklist 6.505).
-    for (source, line) in [
-        ("slash(\"doability 11\")", "/doability 11"),
-        ("slash(\"memspellset nothing\")", "/memspellset nothing"),
-        ("slash(\"lootnodrop always\")", "/lootnodrop always"),
-        ("slash(\"hidecorpses looted\")", "/hidecorpses looted"),
-        ("slash(\"autoinventory\")", "/autoinventory"),
-        ("slash(\"stopcast\")", "/stopcast"),
-    ] {
-        let mut typed = ChatState::default();
-        assert_eq!(
-            crate::chat::client_request_in_scope(line, &mut typed, None),
-            Some(Ok(())),
-            "{line}"
-        );
+    fn left<T: eq_client_state::asks::Ask + PartialEq + std::fmt::Debug>(asks: &Asks, line: &str) {
+        let typed = crate::chat::commands::testing::asked::<T>(line);
+        assert!(typed.is_some(), "{line}");
+        assert_eq!(asks.waiting(), typed.as_ref(), "{line}");
+    }
+    type Left = fn(&Asks, &str);
+    let forms: [(&str, Left); 6] = [
+        ("doability 11", left::<crate::abilities::Numbered>),
+        ("memspellset nothing", left::<crate::spellbook::sets::Asked>),
+        ("lootnodrop always", left::<crate::trade::no_drop::Wanted>),
+        ("hidecorpses looted", left::<crate::corpses::Hide>),
+        ("autoinventory", left::<crate::inventory::auto::Asked>),
+        ("stopcast", left::<crate::slash::Asked>),
+    ];
+    for (source, left) in forms {
         let (mut app, rx) = app();
-        start(&mut app, source);
+        start(&mut app, &format!("slash(\"{source}\")"));
         frame_at(&mut app, 0);
-        let chat = app.world().resource::<ChatState>();
-        assert_eq!(
-            (
-                &chat.doability,
-                &chat.spell_set_asked,
-                &chat.loot_no_drop,
-                &chat.hide_corpses,
-                chat.autoinventory.is_some(),
-                chat.slash,
-            ),
-            (
-                &typed.doability,
-                &typed.spell_set_asked,
-                &typed.loot_no_drop,
-                &typed.hide_corpses,
-                typed.autoinventory.is_some(),
-                typed.slash,
-            ),
-            "{source}"
-        );
+        left(app.world().resource::<Asks>(), &format!("/{source}"));
         assert!(
             app.world()
                 .get_resource::<RunStatus>()

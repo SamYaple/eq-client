@@ -36,14 +36,17 @@ fn app() -> (App, Receiver<ClientCommand>) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(Messages::parse(STRINGS))
         .add_systems(Update, (command, speak, away).chain());
     (app, receiver)
 }
 
 fn ask(app: &mut App, typed: &str) {
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
-    assert_eq!(crate::chat::client_request(typed, &mut chat), Some(Ok(())));
+    assert_eq!(
+        crate::chat::commands::testing::request_in(app, typed),
+        Some(Ok(()))
+    );
     app.update();
 }
 

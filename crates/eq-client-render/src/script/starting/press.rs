@@ -10,7 +10,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
         keys,
         mouse,
         online,
-        chat,
+        asks,
         observed,
         players,
         cameras,
@@ -24,7 +24,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
             let window = crate::windows::WindowId::named(name)
                 .filter(|window| window.describe().toggle != crate::windows::Toggle::Never);
             if let Some(window) = window.filter(|_| online.world().in_world()) {
-                chat.toggled = Some(window);
+                asks.ask(crate::windows::Toggled(window));
             } else {
                 script.stop(
                     &mut *keys,
@@ -108,7 +108,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                 .flatten();
             if (preview_wheel && preview_key.is_none())
                 || (!preview_wheel
-                    && ((online.enabled && scope::current(&*online).is_none())
+                    && ((online.enabled && online.script_world().is_none())
                         || online.selection.is_some()
                         || online.world().is_dead()
                         || online.world().is_unconscious()))

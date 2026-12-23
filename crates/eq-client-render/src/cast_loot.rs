@@ -1,4 +1,5 @@
 //! Normal gem presses and targeted corpse opening from any slash input origin.
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::ChatState,
     online::OnlineState,
@@ -6,6 +7,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use eq_client_core::world::ClientWorld;
+use eq_client_state::{ask, asks::Asks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
@@ -69,31 +71,31 @@ fn parse(input: &str, world: &ClientWorld) -> Option<Result<Action, String>> {
     }
 }
 
-/// Called by the ordinary typed, social, button and script slash dispatcher.
-pub(super) fn request(
-    input: &str,
-    chat: &mut ChatState,
-    world: &ClientWorld,
-    outbox: &Outbox,
-) -> Option<Result<(), String>> {
-    Some(parse(input, world)?.and_then(|action| {
-        if outbox
+ask!(Asked, Waits, SessionEnds, AnyWorld);
+
+/// `/cast` and `/loot`, typed or on a button.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let world = line.online.world();
+    let asked = parse(line.text, world)?.and_then(|action| {
+        if line
+            .outbox
             .script_world(world)
             .is_some_and(|expected| Some(expected.admission_id) != world.session_id())
         {
             return Err(crate::outbox::Refusal::Away.text().into());
         }
-        let stamp = outbox
+        let stamp = line
+            .outbox
             .stamp(world)
             .map_err(|reason| reason.text().to_owned())?;
-        chat.cast_loot.push(Asked { stamp, action });
-        Ok(())
-    }))
+        Ok(Asked { stamp, action })
+    });
+    Some(asked.map_err(Into::into).and_then(|asked| line.ask(asked)))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
     mut trade: ResMut<crate::trade::TradeState>,
@@ -105,7 +107,7 @@ pub(super) fn run(
     real: crate::real_clock::RealClock,
 ) {
     let mut sent_cast = false;
-    for Asked { stamp, action } in std::mem::take(&mut chat.cast_loot) {
+    for Asked { stamp, action } in asks.take_all::<Asked>() {
         let world = online.world();
         if world.session_id() != Some(stamp.session_id) || !world.in_world() || world.is_dead() {
             continue;

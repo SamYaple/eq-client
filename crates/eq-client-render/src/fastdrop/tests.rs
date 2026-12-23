@@ -1,20 +1,19 @@
 use super::*;
-use crate::chat::submit_typed_line;
 use crate::online::{OnlineState, testing};
 use eq_client_core::options::{NoSafeDrop, Options};
 
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::options::OptionsState>()
         .add_systems(Update, answers);
     app
 }
 
 fn ask(app: &mut App, command: &str) -> Option<String> {
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
     assert_eq!(
-        crate::chat::client_request_in_scope(command, &mut chat, None),
+        crate::chat::commands::testing::request_in(app, command),
         Some(Ok(()))
     );
     app.update();
@@ -79,15 +78,16 @@ fn a_social_or_script_line_turns_it_over_as_typing_does() {
     testing::admit(&mut online, 1, testing::player(7));
     let outbox = crate::outbox::Outbox::new(None);
     let mut chat = ChatState::default();
-    submit_typed_line(
+    let mut asks = eq_client_state::asks::Asks::default();
+    crate::chat::commands::testing::typed(
         "/fastdrop never",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &eq_client_core::qol::Settings::default(),
     )
     .unwrap();
-    assert!(chat.fastdrop_asked.is_some());
+    assert!(asks.waiting::<crate::fastdrop::Asked>().is_some());
 }
 
 #[test]

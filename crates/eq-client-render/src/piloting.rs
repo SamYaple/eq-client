@@ -1,5 +1,6 @@
 //! Explicit boat acquire/release, using the existing accepted passenger link.
 //! Steering remains unavailable until its native dynamics are established.
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::{
     ClientCommand,
@@ -7,12 +8,13 @@ use eq_client_core::{
     movement::{CarrierSample, CollisionWorld},
 };
 use eq_client_core::{boats::BoatCommand, stamp::Stamp};
+use eq_client_state::{ask, asks::Asks};
 use std::time::{Duration, Instant};
 
 /// Retry unanswered withdrawals locally; queue acceptance is not settlement.
 const WITHDRAW_RETRY: Duration = Duration::from_millis(250);
 
-pub(super) fn typed(input: &str) -> Option<Result<Intent, String>> {
+fn typed(input: &str) -> Option<Result<Intent, String>> {
     let mut words = input.split_ascii_whitespace();
     if !words.next()?.eq_ignore_ascii_case("/boat") {
         return None;
@@ -21,6 +23,26 @@ pub(super) fn typed(input: &str) -> Option<Result<Intent, String>> {
         (Some(word), None) if word.eq_ignore_ascii_case("acquire") => Ok(Intent::Acquire),
         (Some(word), None) if word.eq_ignore_ascii_case("release") => Ok(Intent::Release),
         _ => Err("Use /boat acquire or /boat release; steering is not available".into()),
+    })
+}
+
+/// What was asked of a boat, waiting for [`update`]. A script's right-click
+/// and the player's share it, so the last ask stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// `/boat acquire` or `/boat release`.
+    Typed(Intent),
+    /// This boat was interacted with: the player takes it or lets it go if
+    /// they stand on it (read R35).
+    Touched(u16),
+}
+ask!(Asked, Replaces, SessionEnds, TheirWorld);
+
+/// `/boat`, typed or on a button.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match typed(line.text)? {
+        Ok(intent) => line.ask(Asked::Typed(intent)),
+        Err(usage) => Err(usage.into()),
     })
 }
 
@@ -90,7 +112,7 @@ pub(super) fn update(
     controls: Res<crate::motion::Controls>,
     collision: Option<Res<crate::Collision>>,
     bodies: Query<&crate::PlayerBody>,
-    mut chat: Option<ResMut<crate::chat::ChatState>>,
+    (mut chat, mut asks): (Option<ResMut<crate::chat::ChatState>>, ResMut<Asks>),
     outbox: ResMut<crate::outbox::Outbox>,
     (mut last, real): (Local<LastSupport>, crate::real_clock::RealClock),
 ) {
@@ -99,10 +121,9 @@ pub(super) fn update(
     };
     let world = online.world();
     if !world.can(eq_client_core::Capability::BoatControl) || !world.in_world() {
-        if chat.boat_asked.take().is_some() {
+        if let Some(Asked::Typed(_)) = asks.take() {
             chat.refuse("Boat acquire/release is not offered on this session");
         }
-        chat.boat_interacted = None;
         *last = LastSupport::default();
         return;
     }
@@ -117,37 +138,32 @@ pub(super) fn update(
             .and_then(|collision| collision.0.as_ref()),
         bodies.single().ok(),
     );
-    if let Some(intent) = chat.boat_asked.take() {
-        let request = match intent {
-            Intent::Acquire => {
-                let Some((support, position)) = support else {
-                    chat.refuse("Boat acquisition needs a current accepted floor link");
-                    return;
-                };
-                Request::Acquire { support, position }
+    let request = match asks.take() {
+        Some(Asked::Typed(Intent::Acquire)) => {
+            let Some((support, position)) = support else {
+                chat.refuse("Boat acquisition needs a current accepted floor link");
+                return;
+            };
+            Some(Request::Acquire { support, position })
+        }
+        Some(Asked::Typed(Intent::Release)) => Some(Request::Release),
+        Some(Asked::Touched(boat)) => {
+            let held = held(world.boat_control());
+            match interaction(boat, support.map(|(sample, _)| sample.spawn_id), held) {
+                Some(Intent::Release) => Some(Request::Release),
+                Some(Intent::Acquire) => {
+                    support.map(|(support, position)| Request::Acquire { support, position })
+                }
+                None => None,
             }
-            Intent::Release => Request::Release,
-        };
+        }
+        None => None,
+    };
+    if let Some(request) = request {
         let _ = outbox.send(
             world,
             ClientCommand::Boat(stamp.on(BoatCommand::Control { request })),
         );
-    }
-    if let Some(boat) = chat.boat_interacted.take() {
-        let held = held(world.boat_control());
-        let request = match interaction(boat, support.map(|(sample, _)| sample.spawn_id), held) {
-            Some(Intent::Release) => Some(Request::Release),
-            Some(Intent::Acquire) => {
-                support.map(|(support, position)| Request::Acquire { support, position })
-            }
-            None => None,
-        };
-        if let Some(request) = request {
-            let _ = outbox.send(
-                world,
-                ClientCommand::Boat(stamp.on(BoatCommand::Control { request })),
-            );
-        }
     }
     let selected = match world.boat_control() {
         ControlState::Acquiring { vessel } | ControlState::Acquired(vessel) => Some(vessel),
@@ -248,14 +264,12 @@ mod tests {
             .insert_resource(crate::outbox::Outbox::new(Some(sender)))
             .init_resource::<crate::motion::Controls>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, update);
-        app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .interact_with_boat(8, None);
+        crate::chat::commands::testing::ask(&mut app, Asked::Touched(8));
         app.update();
         assert!(receiver.try_recv().is_err());
-        let chat = app.world().resource::<crate::chat::ChatState>();
-        assert!(chat.boat_interacted.is_none());
+        assert_eq!(crate::chat::commands::testing::waiting::<Asked>(&app), None);
     }
 
     #[test]
@@ -281,6 +295,7 @@ mod tests {
             .insert_resource(crate::outbox::Outbox::new(Some(sender)))
             .init_resource::<crate::motion::Controls>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, update);
         app.update();
         let first = receiver.try_recv().unwrap();

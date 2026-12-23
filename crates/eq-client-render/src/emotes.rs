@@ -4,6 +4,7 @@
 //! and the player's own line, and the animation, sent and played at once
 //! while the player stands still. The table and the wording are
 //! [`eq_client_core::emotes`].
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
@@ -17,6 +18,7 @@ use eq_client_core::{
     emotes::{self, Emote, Refusal, Spoken, Strings, Target},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// The emote chat colour (Options colour row 7, 0x107), which the local
 /// line prints in (0x4982c6, read R47c 3).
@@ -155,21 +157,18 @@ pub(crate) fn decide(
 /// plays the animation. The Mac-era client keeps this client's earlier
 /// answer.
 pub(crate) fn run(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
     messages: Option<Res<Messages>>,
     settings: Option<Res<crate::ViewerSettings>>,
     controls: Option<Res<crate::motion::Controls>>,
 ) {
-    if chat.emotes.is_empty() {
-        return;
-    }
     let client = settings.map_or_else(Default::default, |settings| settings.0.installed_client);
     let empty = Messages::default();
     let messages = messages.as_deref().unwrap_or(&empty);
     let moving = controls.is_some_and(|controls| controls.moving());
-    for (case, words) in std::mem::take(&mut chat.emotes) {
+    for Asked { case, words } in asks.take_all() {
         let Some(emote) = emotes::EMOTES.get(usize::from(case)) else {
             continue;
         };
@@ -229,6 +228,27 @@ fn say(
     {
         online.play_motion(own, u16::from(animation));
     }
+}
+
+/// A social emote, by its case number, with the words after its command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked {
+    pub(crate) case: u8,
+    pub(crate) words: String,
+}
+ask!(Asked, Waits, SessionEnds, AnyWorld);
+
+/// A social emote, by its command's name as the command table spells it.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let command = line.text.strip_prefix('/')?;
+    let (typed, words) = command
+        .split_once(char::is_whitespace)
+        .unwrap_or((command, ""));
+    let emote = emotes::named(&typed.to_ascii_lowercase())?;
+    Some(line.ask(Asked {
+        case: emote.case,
+        words: words.to_owned(),
+    }))
 }
 
 /// Registers the social emote commands, between the No Drop command and the

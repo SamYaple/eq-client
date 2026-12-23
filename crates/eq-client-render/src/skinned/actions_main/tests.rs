@@ -1,6 +1,8 @@
 use super::*;
+use crate::chat::{ChatState, commands::Runner};
 use crate::controls_base::Interaction;
 use crate::online::testing;
+use crate::outbox::Outbox;
 use eq_client_core::{
     ClientCommand, PostureState, WorldEvent,
     group::{GroupCommand, GroupUpdate, InvitationId, InvitationKind},
@@ -120,6 +122,8 @@ fn ungrouped_window_keeps_both_controls_and_applies_the_actions_gate_on_release(
     app.insert_resource(admitted())
         .insert_resource(Outbox::new(Some(tx)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<Shown>()
         .add_systems(Update, (show, super::super::slash).chain());
     let invite = group_control(&mut app, "InviteButton");
@@ -190,21 +194,29 @@ fn a_waiting_invitation_selects_follow_and_binds_both_answers_to_the_inviter() {
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     let outbox = Outbox::new(Some(tx));
     let mut chat = ChatState::default();
-    let qol = eq_client_core::qol::Settings::default();
+    let mut asks = eq_client_state::asks::Asks::default();
+    let mut runner = Runner {
+        chat: &mut chat,
+        asks: &mut asks,
+        commands: &crate::slash_commands::all(),
+        online: &mut online,
+        outbox: &outbox,
+        qol: &eq_client_core::qol::Settings::default(),
+    };
     for target in [None, Some(2), Some(3)] {
-        online.select_target(target);
-        assert!(!Button::Invite.shown(online.world(), false, false));
-        assert!(!Button::Invite.enabled(online.world(), None, false));
-        assert!(Button::Follow.shown(online.world(), false, false));
-        assert!(Button::Follow.enabled(online.world(), None, false));
-        assert!(Button::Disband.enabled(online.world(), None, false));
+        runner.online.select_target(target);
+        assert!(!Button::Invite.shown(runner.online.world(), false, false));
+        assert!(!Button::Invite.enabled(runner.online.world(), None, false));
+        assert!(Button::Follow.shown(runner.online.world(), false, false));
+        assert!(Button::Follow.enabled(runner.online.world(), None, false));
+        assert!(Button::Disband.enabled(runner.online.world(), None, false));
     }
     assert_eq!(
         crate::hud::hotbar::command(eq_client_core::hotbar::Binding::Follow),
         Some("/follow")
     );
     for button in [Button::Invite, Button::Follow, Button::Disband] {
-        activate(button, &mut online, &outbox, &mut chat, &qol, (None, None));
+        activate(button, &mut runner, (None, None));
     }
     let ClientCommand::Group(follow) = rx.try_recv().unwrap() else {
         panic!("expected a group acceptance");
@@ -249,22 +261,26 @@ fn the_actions_window_changes_the_existing_pace_while_seated_without_a_send() {
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     let outbox = Outbox::new(Some(tx));
     let mut chat = ChatState::default();
-    let qol = eq_client_core::qol::Settings::default();
+    let mut asks = eq_client_state::asks::Asks::default();
+    let mut runner = Runner {
+        chat: &mut chat,
+        asks: &mut asks,
+        commands: &crate::slash_commands::all(),
+        online: &mut online,
+        outbox: &outbox,
+        qol: &eq_client_core::qol::Settings::default(),
+    };
     for walking in [true, false] {
         let pace = Button::Pace { walking };
-        assert!(pace.shown(online.world(), controls.choices.walking, false));
-        assert!(pace.enabled(online.world(), Some(&controls), false));
-        activate(
-            pace,
-            &mut online,
-            &outbox,
-            &mut chat,
-            &qol,
-            (Some(&mut controls), None),
-        );
+        assert!(pace.shown(runner.online.world(), controls.choices.walking, false));
+        assert!(pace.enabled(runner.online.world(), Some(&controls), false));
+        activate(pace, &mut runner, (Some(&mut controls), None));
         assert_eq!(controls.choices.walking, walking);
-        assert!(!pace.shown(online.world(), controls.choices.walking, false));
-        assert_eq!(online.world().posture(1), Some(PostureState::Sitting));
+        assert!(!pace.shown(runner.online.world(), controls.choices.walking, false));
+        assert_eq!(
+            runner.online.world().posture(1),
+            Some(PostureState::Sitting)
+        );
     }
     assert_eq!(
         rx.try_recv().err(),
@@ -280,6 +296,8 @@ fn an_actions_invite_click_uses_the_ordinary_command_and_ineligible_clicks_send_
     app.insert_resource(admitted())
         .insert_resource(Outbox::new(Some(tx)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .add_systems(Update, (show, super::super::slash).chain());
     let invite = app
         .world_mut()

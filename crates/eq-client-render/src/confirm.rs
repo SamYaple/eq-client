@@ -756,6 +756,7 @@ mod tests {
         app.insert_resource(Outbox::new(Some(tx)))
             .init_resource::<Asked>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, (buttons, window, show).chain());
         let yes = app
             .world_mut()
@@ -803,6 +804,7 @@ mod tests {
             .insert_resource(OnlineState::new(true))
             .init_resource::<Asked>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, (buttons, window, show, faces).chain());
         let yes = app
             .world_mut()
@@ -853,6 +855,7 @@ mod tests {
         app.insert_resource(Outbox::new(Some(tx)))
             .init_resource::<Asked>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, (buttons, window, show).chain());
         let yes = app
             .world_mut()
@@ -911,6 +914,7 @@ mod tests {
         let mut app = crate::testing::app();
         app.init_resource::<Asked>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, (buttons, window, show).chain());
         let text = app.world_mut().spawn((QuestionText, Text::default())).id();
         let question = Question::DeleteSpell { slot: 3, spell: 0 };

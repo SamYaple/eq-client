@@ -22,6 +22,7 @@
 //! command's syntax, is shown as text.
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::prelude::*;
+use eq_client_state::{ask, asks::Asks};
 use std::path::Path;
 
 const WINDOW: WindowId = WindowId::Help;
@@ -29,6 +30,8 @@ const WINDOW: WindowId = WindowId::Help;
 const CONTENTS: &str = "help.html";
 /// The page text's colour where no `<c>` sets one, as an STML box starts.
 const INK: [u8; 3] = [255, 255, 255];
+
+ask!(PetitionAction, Waits, ZoneEntered, AnyWorld);
 
 /// Petition commands share a window, with different opening pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,10 +87,7 @@ pub(crate) fn frame_mode(
     })
 }
 
-type TicketInputs<'w> = (
-    Option<ResMut<'w, crate::chat::ChatState>>,
-    ResMut<'w, crate::skinned::Tabs>,
-);
+type TicketInputs<'w> = (ResMut<'w, Asks>, ResMut<'w, crate::skinned::Tabs>);
 
 /// Adds text to the last run when it has the same look, else as a run.
 fn push(runs: &mut Vec<Run>, text: &str, color: [u8; 3], link: Option<&String>) {
@@ -398,7 +398,7 @@ fn follow(
         Local<Option<String>>,
         Local<Option<bool>>,
     ),
-    (mut chat, mut chosen): TicketInputs,
+    (mut asks, mut chosen): TicketInputs,
 ) {
     if online.world().player().is_none() && (help.page.is_some() || help.home.is_some()) {
         *help = Help::default();
@@ -413,19 +413,17 @@ fn follow(
         *ticket_mode = Some(mode);
     }
     let mut ticket_opened = false;
-    if let Some(chat) = chat.as_deref_mut() {
-        for action in std::mem::take(&mut chat.petition_window) {
-            if shown.displayed(WINDOW) {
-                shown.close(WINDOW);
-            } else {
-                shown.open(WINDOW);
-                stack.raise(WINDOW);
-                ticket_opened = true;
-                match action {
-                    PetitionAction::PetitionEntry => choose(TicketTab::KnowledgeBase),
-                    PetitionAction::View => choose(TicketTab::OpenTickets),
-                    PetitionAction::Delete => {}
-                }
+    for action in asks.take_all::<PetitionAction>() {
+        if shown.displayed(WINDOW) {
+            shown.close(WINDOW);
+        } else {
+            shown.open(WINDOW);
+            stack.raise(WINDOW);
+            ticket_opened = true;
+            match action {
+                PetitionAction::PetitionEntry => choose(TicketTab::KnowledgeBase),
+                PetitionAction::View => choose(TicketTab::OpenTickets),
+                PetitionAction::Delete => {}
             }
         }
     }

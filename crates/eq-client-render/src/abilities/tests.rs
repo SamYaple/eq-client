@@ -23,6 +23,7 @@ fn bandage_app(class: u32) -> (App, Entity, std::sync::mpsc::Receiver<ClientComm
         .insert_resource(choices)
         .init_resource::<picker::Picker>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(crate::hud::messages::Messages::parse(
             "EQST0002\n0 0\n12938 Cast active\n",
         ))
@@ -35,21 +36,7 @@ fn bandage_app(class: u32) -> (App, Entity, std::sync::mpsc::Receiver<ClientComm
 }
 
 fn bandage_line(app: &mut App, line: &str) {
-    let world = app.world_mut();
-    let mut online = world.remove_resource::<OnlineState>().unwrap();
-    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
-    let outbox = world.remove_resource::<Outbox>().unwrap();
-    crate::chat::submit_typed_line(
-        line,
-        &mut chat,
-        &mut online,
-        &outbox,
-        &eq_client_core::qol::Settings::default(),
-    )
-    .unwrap();
-    world.insert_resource(online);
-    world.insert_resource(chat);
-    world.insert_resource(outbox);
+    crate::chat::commands::testing::typed_in(app, line).unwrap();
     app.update();
 }
 
@@ -319,11 +306,12 @@ fn doability_presses_the_button_and_is_silent_on_an_empty_one() {
         .init_resource::<Choices>()
         .init_resource::<picker::Picker>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, input);
     let run = |app: &mut App, words: &str| {
         app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .doability = Some(words.into());
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(crate::abilities::Numbered(words.into()));
         app.update();
     };
     // 7: the Combat page's first button, Kick for a monk.

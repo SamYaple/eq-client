@@ -18,6 +18,7 @@ fn fixture() -> (App, std::sync::mpsc::Sender<WorldUpdate>, Binding) {
         .init_resource::<hud::HudState>()
         .init_resource::<crate::motion::Controls>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::notices::Lines>()
         .init_resource::<crate::trade::TradeState>()
         .init_resource::<crate::items::ItemState>()

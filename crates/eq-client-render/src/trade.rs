@@ -484,7 +484,11 @@ pub(super) fn input(
     mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     mut trade: ResMut<TradeState>,
-    (mut chat, mut shown): (ResMut<super::chat::ChatState>, ResMut<windows::Shown>),
+    (mut chat, mut asks, mut shown): (
+        ResMut<super::chat::ChatState>,
+        ResMut<eq_client_state::asks::Asks>,
+        ResMut<windows::Shown>,
+    ),
     (buttons, mut loot_buttons, wares): (
         crate::clicks::Clicks<Action>,
         loot_clicks::Buttons,
@@ -540,7 +544,7 @@ pub(super) fn input(
     match right_clicked {
         // A right-click on a boat goes to the piloting request, which sends
         // nothing unless the player stands on it (read R35).
-        Some(spawn_use::Use::Boat(boat)) => chat.interact_with_boat(boat, None),
+        Some(spawn_use::Use::Boat(boat)) => asks.ask(crate::piloting::Asked::Touched(boat)),
         // A player too far to inspect: the program names them by line
         // 0x305a (read R49-16).
         Some(spawn_use::Use::TooFarToInspect(id)) => {

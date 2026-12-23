@@ -120,8 +120,8 @@ fn script_walk_6721_typed_who_ui_click_and_camera_activity_continue_to_reported_
     assert!(!app.world().resource::<crate::keys::Typing>().composing);
     assert!(
         app.world()
-            .resource::<crate::chat::ChatState>()
-            .zone_who
+            .resource::<eq_client_state::asks::Asks>()
+            .waiting::<crate::who::Zone>()
             .is_some()
     );
     assert!(

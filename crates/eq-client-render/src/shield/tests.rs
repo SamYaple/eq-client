@@ -64,6 +64,7 @@ fn decided(online: &OnlineState, words: &str) -> Result<u16, Vec<String>> {
 
 #[test]
 fn the_words_after_shield_are_kept_whole() {
+    let typed = |line| crate::chat::commands::testing::asked(line).map(|Asked(words)| words);
     assert_eq!(typed("/shield"), Some(String::new()));
     assert_eq!(typed("/SHIELD  Friend  Two "), Some("Friend  Two".into()));
     assert_eq!(typed("/shieldx"), None);
@@ -150,15 +151,18 @@ fn app(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answer);
     (app, received)
 }
 
 fn shield_with(app: &mut App, words: &str) -> usize {
-    app.world_mut().resource_mut::<ChatState>().shield_words = Some(words.into());
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::shield::Asked(words.into()));
     app.update();
     let chat = app.world().resource::<ChatState>();
-    assert!(chat.shield_words.is_none());
+    assert_eq!(crate::chat::commands::testing::waiting::<Asked>(app), None);
     chat.history.lines(eq_client_core::chat::ChatTab::All).len()
 }
 
@@ -197,9 +201,10 @@ fn a_server_that_takes_no_shields_refuses_only_the_send() {
 #[test]
 fn a_typed_line_reaches_the_answer_through_the_chat() {
     let mut chat = ChatState::default();
+    let mut asks = eq_client_state::asks::Asks::default();
     assert_eq!(
-        crate::chat::client_request("/shield Friend", &mut chat),
+        crate::chat::commands::testing::request("/shield Friend", (&mut chat, &mut asks)),
         Some(Ok(()))
     );
-    assert_eq!(chat.shield_words.as_deref(), Some("Friend"));
+    assert_eq!(asks.waiting(), Some(&Asked("Friend".into())));
 }

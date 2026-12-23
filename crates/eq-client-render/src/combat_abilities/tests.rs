@@ -62,7 +62,8 @@ fn a_row_shows_the_time_left_while_its_timer_runs() {
 fn a_clicked_row_uses_its_discipline_through_the_one_path() {
     let mut app = App::new();
     app.insert_resource(warrior(&[4499, 4503]))
-        .init_resource::<ChatState>()
+        .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, (fill, input).chain());
     crate::clicks::testing::install(&mut app);
     app.world_mut().spawn(Rows::default());
@@ -87,7 +88,7 @@ fn a_clicked_row_uses_its_discipline_through_the_one_path() {
     ));
     crate::clicks::testing::click(&mut app, row);
     assert_eq!(
-        app.world().resource::<ChatState>().disciplines,
-        [crate::disciplines::Asked::Use(spell)]
+        crate::chat::commands::testing::waiting(&app),
+        Some(&crate::disciplines::Asked::Use(spell))
     );
 }

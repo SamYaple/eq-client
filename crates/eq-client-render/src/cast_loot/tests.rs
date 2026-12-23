@@ -23,6 +23,7 @@ fn app(capacity: usize) -> (App, mpsc::Receiver<ClientCommand>) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(tx)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::trade::TradeState>()
         .init_resource::<crate::spellbook::SpellNames>()
         .init_resource::<crate::hud::messages::Messages>()
@@ -34,21 +35,12 @@ fn app(capacity: usize) -> (App, mpsc::Receiver<ClientCommand>) {
 }
 
 fn line(app: &mut App, text: &str, button: bool) -> Result<(), String> {
-    let world = app.world_mut();
-    let mut online = world.remove_resource::<OnlineState>().unwrap();
-    let mut chat = world.remove_resource::<ChatState>().unwrap();
-    let outbox = world.remove_resource::<Outbox>().unwrap();
-    let qol = eq_client_core::qol::Settings::default();
-    let result = if button {
-        crate::chat::run_game_command(text, &mut online, &outbox, &mut chat, &qol);
+    if button {
+        crate::chat::commands::testing::button_in(app, text);
         Ok(())
     } else {
-        crate::chat::submit_typed_line(text, &mut chat, &mut online, &outbox, &qol)
-    };
-    world.insert_resource(online);
-    world.insert_resource(chat);
-    world.insert_resource(outbox);
-    result
+        crate::chat::commands::testing::typed_in(app, text)
+    }
 }
 
 fn target(app: &mut App, kind: SpawnKind) {
@@ -288,8 +280,8 @@ fn deferred_cast_and_loot_are_consumed_on_reset_reselection_and_replaced_admissi
             line(&mut app, command, false).unwrap();
             if forget {
                 app.world_mut()
-                    .resource_mut::<ChatState>()
-                    .forget_admission();
+                    .resource_mut::<eq_client_state::asks::Asks>()
+                    .forget(eq_client_state::asks::Moment::SessionEnded);
             } else {
                 testing::admit(
                     &mut app.world_mut().resource_mut::<OnlineState>(),

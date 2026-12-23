@@ -1,4 +1,5 @@
 use super::*;
+use crate::commands::help::Asked;
 use crate::{commands::help, hud::messages::Messages as InstalledMessages};
 use eq_client_core::GameDialect;
 
@@ -54,10 +55,7 @@ fn typed_help_reaches_history_with_separator_and_colour_for_both_roles() {
             );
         }
         assert!(receiver.try_recv().is_err());
-        assert_eq!(
-            app.world().resource::<ChatState>().help_asked,
-            Vec::<String>::new()
-        );
+        assert_eq!(commands::testing::waiting::<Asked>(&app), None);
         let revision = app.world().resource::<ChatState>().history.revision();
         app.update();
         assert_eq!(
@@ -131,18 +129,20 @@ fn typed_help_usage_is_local_and_admission_reset_discards_a_deferred_listing() {
     app.world_mut()
         .run_system_once(
             |mut chat: ResMut<ChatState>,
+             mut asks: ResMut<Asks>,
              mut online: ResMut<OnlineState>,
              outbox: ResMut<crate::outbox::Outbox>| {
-                submit_typed_line(
+                crate::chat::commands::testing::typed(
                     "/help normal",
-                    &mut chat,
+                    (&mut chat, &mut asks),
                     &mut online,
                     &outbox,
                     &Settings::default(),
                 )
                 .unwrap();
-                assert_eq!(chat.help_asked.len(), 1);
+                assert_eq!(asks.waiting(), Some(&Asked("normal".into())));
                 chat.forget_admission();
+                asks.forget(eq_client_state::asks::Moment::SessionEnded);
             },
         )
         .unwrap();
@@ -168,10 +168,7 @@ fn other_generations_keep_their_existing_unsupported_help_route() {
             generation,
         );
         send_typed(&mut app, "/help normal");
-        assert_eq!(
-            app.world().resource::<ChatState>().help_asked,
-            Vec::<String>::new()
-        );
+        assert_eq!(commands::testing::waiting::<Asked>(&app), None);
         assert_eq!(history(&app).len(), 1);
         assert!(history(&app)[0].0.contains("does not take /help"));
         assert!(receiver.try_recv().is_err());
@@ -214,11 +211,18 @@ fn deferred_help_keeps_request_order_and_discards_a_changed_generation() {
     app.world_mut()
         .run_system_once(
             |mut chat: ResMut<ChatState>,
+             mut asks: ResMut<Asks>,
              mut online: ResMut<OnlineState>,
              outbox: ResMut<crate::outbox::Outbox>| {
                 for line in ["/help voice", "/help guild"] {
-                    submit_typed_line(line, &mut chat, &mut online, &outbox, &Settings::default())
-                        .unwrap();
+                    crate::chat::commands::testing::typed(
+                        line,
+                        (&mut chat, &mut asks),
+                        &mut online,
+                        &outbox,
+                        &Settings::default(),
+                    )
+                    .unwrap();
                 }
             },
         )
@@ -228,20 +232,14 @@ fn deferred_help_keeps_request_order_and_discards_a_changed_generation() {
     assert_eq!(rows.len(), 18);
     assert_eq!(rows[2].0, "  /vplay");
     assert_eq!(rows[8].0, "  /guildsay");
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .help_asked
-        .push("normal".into());
+    commands::testing::ask(&mut app, Asked("normal".into()));
     crate::online::testing::generation(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         GameDialect::EqMac,
     );
     app.update();
     assert_eq!(history(&app).len(), 18);
-    assert_eq!(
-        app.world().resource::<ChatState>().help_asked,
-        Vec::<String>::new()
-    );
+    assert_eq!(commands::testing::waiting::<Asked>(&app), None);
     assert!(receiver.try_recv().is_err());
 }
 

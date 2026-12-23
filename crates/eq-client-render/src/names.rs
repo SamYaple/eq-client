@@ -6,8 +6,10 @@
 //! and the camera is hidden with the body behind it (inferred, item 6.234).
 //! Each is drawn in the installed client's colour for it
 //! ([`eq_client_assets::names::NameColours`]), the target's pulsing.
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::names::{ShowNames, is_pc, label};
+use eq_client_state::{ask, asks::Asks};
 use std::collections::BTreeMap;
 
 /// How far above the head a name sits, in world units.
@@ -37,7 +39,7 @@ pub(crate) struct NameTags(BTreeMap<Entity, Entity>);
 /// so as the official client does: in its words where the installation has
 /// them.
 pub(crate) fn request(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     mut options: ResMut<crate::options::OptionsState>,
     messages: Option<Res<crate::hud::messages::Messages>>,
 ) {
@@ -47,16 +49,17 @@ pub(crate) fn request(
             |messages| messages.said_text(id, fallback),
         )
     };
-    if let Some(level) = chat.show_names.take() {
+    let Some(Asked(level)) = asks.take() else {
+        return;
+    };
+    let line = if let Some(level) = level {
         options.options.show_names = level;
-        let line = say(level.announcement());
-        chat.history.push(crate::chat::system_line(line));
-    }
-    if std::mem::take(&mut chat.show_names_usage) {
+        say(level.announcement())
+    } else {
         use eq_client_core::names::{SHOW_NAMES_USAGE, SHOW_NAMES_USAGE_TEXT};
-        let line = say((SHOW_NAMES_USAGE, SHOW_NAMES_USAGE_TEXT));
-        chat.history.push(crate::chat::system_line(line));
-    }
+        say((SHOW_NAMES_USAGE, SHOW_NAMES_USAGE_TEXT))
+    };
+    chat.history.push(crate::chat::system_line(line));
 }
 
 type Heads<'w, 's> = Query<
@@ -309,6 +312,20 @@ fn spawn_tag(commands: &mut Commands, words: String, colour: Color) -> Entity {
             Visibility::Hidden,
         ))
         .id()
+}
+
+/// A `/shownames`, waiting to set how much of players' names shows; None for
+/// one the client could not read, answered with the usage line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) Option<ShowNames>);
+ask!(Asked, Replaces, Taken, AnyWorld);
+
+/// `/shownames`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let (command, word) = line.text.split_once(' ').unwrap_or((line.text, ""));
+    command
+        .eq_ignore_ascii_case("/shownames")
+        .then(|| line.ask(Asked(ShowNames::parse(word))))
 }
 
 /// Registers the name tags, between the target's marker and the combat text

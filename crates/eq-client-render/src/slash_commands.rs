@@ -1,0 +1,86 @@
+//! Every slash command, in the orders they are tried. This is the one place
+//! that names them all: the chat takes the lists as they are
+//! ([`crate::chat::commands`]).
+use crate::chat::commands::SlashCommands;
+use crate::{
+    abilities, bazaar, cast_loot, chat_channels, combat, commands, contacts, corpses,
+    device_pixels, disciplines, emotes, face_pick, fastdrop, game_commands, guild, hud, inventory,
+    languages, local_settings, login, logs, map, motd, motion, music_player, names, net_stats,
+    output_file, pet, piloting, player_notes, raid, reports, safe_lock, sharing, shield, skin,
+    skinned, slash, socials, spellbook, surname, target, targeted, tracking, trade, view_words,
+    whereabouts, who,
+};
+
+/// The commands of the app.
+pub(crate) const fn all() -> SlashCommands {
+    SlashCommands {
+        unspelled: &[map::find::command_line],
+        typed: &[
+            commands::help::command_line,
+            // The lock goes before every command it holds.
+            safe_lock::command_line,
+            safe_lock::hold_line,
+            view_words::command_line,
+            net_stats::command_line,
+            combat::command_line,
+            cast_loot::command_line,
+            reports::command_line,
+            targeted::command_line,
+            contacts::command_line,
+            sharing::command_line,
+            motion::command_line,
+            tracking::command_line,
+            login::command_line,
+            local_settings::command_line,
+            socials::command_line,
+            piloting::command_line,
+            target::command_line,
+            raid::details::command_line,
+            guild::command_line,
+            surname::command_line,
+            languages::command_line,
+            fastdrop::command_line,
+            motd::command_line,
+            music_player::command_line,
+            face_pick::command_line,
+            output_file::command_line,
+            player_notes::command_line,
+            whereabouts::command_line,
+            slash::command_line,
+            slash::assist_line,
+            chat_channels::command_line,
+            shield::command_line,
+            abilities::command_line,
+            corpses::command_line,
+            inventory::auto::command_line,
+            spellbook::sets::command_line,
+            hud::melody::command_line,
+            trade::no_drop::command_line,
+            disciplines::command_line,
+            emotes::command_line,
+            who::command_line,
+            bazaar::command_line,
+            skinned::command_line,
+            logs::command_line,
+            skin::command_line,
+            raid::command_line,
+            device_pixels::command_line,
+            names::command_line,
+            pet::command_line,
+            // The words a command above leaves may be a game command's.
+            game_commands::command_line,
+        ],
+        linked: &[targeted::command_line],
+        buttons: &[
+            sharing::autosplit_line,
+            combat::command_line,
+            cast_loot::command_line,
+            piloting::command_line,
+            motion::command_line,
+            tracking::command_line,
+            pet::command_line,
+            chat_channels::command_line,
+            game_commands::command_line,
+        ],
+    }
+}

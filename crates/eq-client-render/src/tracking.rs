@@ -14,6 +14,7 @@
 //! Another class's sort or filter gets the program's Rangers-only line. The
 //! skin's controls for them stay greyed until the skin's control names are
 //! read (6.446).
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::{Button, Interaction};
 use crate::{
     Slot,
@@ -30,6 +31,15 @@ use eq_client_core::{
     tracking::TrackAction,
     world::{ClientWorld, track_color},
 };
+use eq_client_state::{ask, asks::Asks};
+
+ask!(TrackOption, Replaces, SessionEnds, AnyWorld);
+
+/// The tracking window's options.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = TrackOption::typed(line.text)?;
+    Some(line.ask(asked))
+}
 
 /// Registers the track window: the server's list opens it, typed options
 /// are answered, its buttons act, and its frame and list are kept.
@@ -98,7 +108,7 @@ fn ranger(world: &ClientWorld) -> Option<bool> {
 /// sort and the players choice in the character's options, which saves
 /// them; the filter for the session only.
 pub(crate) fn answer_option(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     options: Option<ResMut<crate::options::OptionsState>>,
     messages: Option<Res<crate::hud::messages::Messages>>,
@@ -107,7 +117,7 @@ pub(crate) fn answer_option(
         FILTER_CLEARED, FILTER_COLOURS, FILTER_SET, PLAYERS_UNKNOWN, SORT_UNKNOWN, TrackPlayers,
         TrackSort,
     };
-    let Some(option) = chat.track_option.take() else {
+    let Some(option) = asks.take::<TrackOption>() else {
         return;
     };
     let empty = crate::hud::messages::Messages::default();

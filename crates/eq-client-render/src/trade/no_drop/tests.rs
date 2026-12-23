@@ -105,6 +105,7 @@ fn app(loot: InventoryItem, choice: LootNoDrop) -> (App, Receiver<ClientCommand>
     .init_resource::<crate::windows::Shown>()
     .init_resource::<crate::notices::Lines>()
     .init_resource::<ChatState>()
+    .init_resource::<eq_client_state::asks::Asks>()
     .init_resource::<crate::ViewerSettings>()
     .init_resource::<crate::inventory::InventoryState>()
     .init_resource::<Messages>()
@@ -317,9 +318,8 @@ fn the_mac_era_client_answers_lootnodrop_as_before() {
         .resource_mut::<crate::ViewerSettings>()
         .0
         .installed_client = eq_client_assets::ui::InstalledClient::EqMac;
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
     assert_eq!(
-        crate::chat::client_request("/lootnodrop always", &mut chat),
+        crate::chat::commands::testing::request_in(&mut app, "/lootnodrop always"),
         Some(Ok(()))
     );
     app.update();
@@ -368,8 +368,10 @@ fn lines(app: &App) -> Vec<String> {
 fn lootnodrop_sets_the_choice_its_word_names_and_lists_them_otherwise() {
     let (mut app, _sent) = app(item(false, true), LootNoDrop::Ask);
     let ask = |app: &mut App, typed: &str| {
-        let mut chat = app.world_mut().resource_mut::<ChatState>();
-        assert_eq!(crate::chat::client_request(typed, &mut chat), Some(Ok(())));
+        assert_eq!(
+            crate::chat::commands::testing::request_in(app, typed),
+            Some(Ok(()))
+        );
         app.update();
     };
     ask(&mut app, "/lootnodrop never");

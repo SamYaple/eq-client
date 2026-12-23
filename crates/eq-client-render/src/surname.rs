@@ -25,6 +25,7 @@
 //! program's `/surname` isn't read (R49-10d); its servers' handlers say the
 //! client refuses under 20 and cuts to 19, as the Titanium read does, so the
 //! same flow runs there (inferred).
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, Said, system_line},
     confirm::{Answer, Asked, Question},
@@ -35,6 +36,7 @@ use crate::{
 use bevy::prelude::*;
 use eq_client_core::{Capability, ClientCommand};
 use eq_client_core::{names::NameCommand, stamp::Stamp};
+use eq_client_state::{ask, asks::Asks};
 
 /// The level under which the program refuses.
 const LEVEL: u8 = 20;
@@ -59,14 +61,15 @@ const REFUSED: u32 = 0x55e;
 /// The server took it: %1 the player, %2 the surname.
 const TAKEN: u32 = 0x55f;
 
-/// The words of a typed `/surname`, if it is one.
-pub(crate) fn typed(input: &str) -> Option<String> {
-    let command = input.strip_prefix('/')?;
-    let (name, words) = command
-        .split_once(char::is_whitespace)
-        .unwrap_or((command, ""));
-    name.eq_ignore_ascii_case("surname")
-        .then(|| words.trim_start().to_owned())
+/// A `/surname` with the words after it, waiting for [`command`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Wanted(pub(crate) String);
+ask!(Wanted, Replaces, SessionEnds, TheirWorld);
+
+/// `/surname`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("surname")?.trim_start().to_owned();
+    Some(line.ask(Wanted(words)))
 }
 
 /// The first word as the program's word reader takes it: a quoted run
@@ -142,7 +145,8 @@ fn outcome(words: &str, level: u8, surname_set: bool) -> Outcome {
 
 /// Answers a `/surname`: a line, or the question.
 pub(crate) fn command(
-    (mut chat, online, messages): (ResMut<ChatState>, Res<OnlineState>, Option<Res<Messages>>),
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
+    (online, messages): (Res<OnlineState>, Option<Res<Messages>>),
     (outbox, mut dialog, mut pending): (ResMut<Outbox>, ResMut<Asked>, ResMut<Pending>),
     real: crate::real_clock::RealClock,
 ) {
@@ -165,7 +169,7 @@ pub(crate) fn command(
             messages,
         )));
     }
-    let Some(words) = chat.surname_asked.take() else {
+    let Some(Wanted(words)) = asks.take() else {
         return;
     };
     let Some(player) = world.player() else {

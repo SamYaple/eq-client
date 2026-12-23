@@ -31,6 +31,7 @@ fn app(rank: Option<GuildRank>) -> (App, Receiver<ClientCommand>, [Entity; 3]) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<Dialog>()
         .insert_resource(Messages::parse(STRINGS))
         .add_systems(
@@ -57,8 +58,10 @@ fn app(rank: Option<GuildRank>) -> (App, Receiver<ClientCommand>, [Entity; 3]) {
 }
 
 fn typed(app: &mut App, line: &str) {
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
-    assert_eq!(crate::chat::client_request(line, &mut chat), Some(Ok(())));
+    assert_eq!(
+        crate::chat::commands::testing::request_in(app, line),
+        Some(Ok(()))
+    );
     app.update();
 }
 

@@ -432,6 +432,7 @@ fn binding_and_clearing_requires_non_chat_input() {
         .init_resource::<crate::abilities::Choices>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(online)
         .add_systems(Update, update);
     app.world_mut()

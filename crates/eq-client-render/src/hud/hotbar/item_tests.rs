@@ -78,6 +78,7 @@ fn item_binding_uses_current_inventory_and_never_activates_replacement_items() {
         .init_resource::<crate::abilities::Choices>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::hud::HudState>()
         .init_resource::<crate::inventory::InventoryState>()
         .init_resource::<crate::options::OptionsState>()

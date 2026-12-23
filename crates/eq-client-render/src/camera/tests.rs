@@ -59,6 +59,7 @@ fn free_app() -> (App, Entity, Entity) {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<MouseLook>()
         .init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
         .init_resource::<options::OptionsState>()
@@ -614,6 +615,7 @@ fn a_look_turns_the_view_round_a_seated_player_and_aims_nothing() {
     let mut state = online::OnlineState::new(true);
     online::testing::admit(&mut state, 7, online::testing::player(1));
     app.init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
         .init_resource::<options::OptionsState>()

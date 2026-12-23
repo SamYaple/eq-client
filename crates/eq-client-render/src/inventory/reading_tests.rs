@@ -107,6 +107,7 @@ fn reading_post_refusals_reach_chat_once_without_a_second_window_notice() {
         let mut app = App::new();
         app.insert_resource(sender)
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, crate::outbox::show);
         app.update();
         let history = &app.world().resource::<crate::chat::ChatState>().history;

@@ -1,5 +1,4 @@
 use super::*;
-use bevy::ecs::system::RunSystemOnce;
 
 struct Directory(std::path::PathBuf);
 impl Directory {
@@ -103,22 +102,7 @@ fn typed_commands_load_before_drain_and_query_invalid_and_minimize_do_not_save()
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     app.insert_resource(crate::outbox::Outbox::new(Some(tx)));
     for line in ["/viewport", "/viewport invalid"] {
-        app.world_mut()
-            .run_system_once(
-                move |mut chat: ResMut<crate::chat::ChatState>,
-                      mut online: ResMut<crate::online::OnlineState>,
-                      outbox: ResMut<crate::outbox::Outbox>| {
-                    crate::chat::submit_typed_line(
-                        line,
-                        &mut chat,
-                        &mut online,
-                        &outbox,
-                        &eq_client_core::qol::Settings::default(),
-                    )
-                    .unwrap();
-                },
-            )
-            .unwrap();
+        crate::chat::commands::testing::typed_in(&mut app, line).unwrap();
     }
     app.update();
     assert_eq!(
@@ -126,9 +110,9 @@ fn typed_commands_load_before_drain_and_query_invalid_and_minimize_do_not_save()
         100
     );
     assert_eq!(
-        app.world()
-            .resource::<crate::chat::ChatState>()
-            .report_lines
+        app.world_mut()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .take_all::<crate::reports::ReportLine>()
             .len(),
         2
     );
@@ -150,7 +134,9 @@ fn typed_commands_load_before_drain_and_query_invalid_and_minimize_do_not_save()
 #[test]
 fn ended_session_withdraws_deferred_viewport_edits() {
     let mut chat = crate::chat::ChatState::default();
-    assert!(crate::view_words::run("/viewport 1 2 3 4", &mut chat));
-    chat.forget_admission();
-    assert_eq!(chat.viewport_asked, Vec::<String>::new());
+    let mut asks = eq_client_state::asks::Asks::default();
+    crate::chat::commands::testing::request("/viewport 1 2 3 4", (&mut chat, &mut asks));
+    assert!(asks.waiting::<crate::view_words::Viewport>().is_some());
+    asks.forget(eq_client_state::asks::Moment::SessionEnded);
+    assert_eq!(asks.waiting::<crate::view_words::Viewport>(), None);
 }

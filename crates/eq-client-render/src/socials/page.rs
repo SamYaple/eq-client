@@ -77,7 +77,10 @@ pub(crate) fn press(
     clicks: Clicks<Control>,
     state: Res<State>,
     online: Res<OnlineState>,
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (
+        ResMut<crate::chat::ChatState>,
+        ResMut<eq_client_state::asks::Asks>,
+    ),
     script: Option<Res<crate::script::Script>>,
     outbox: ResMut<crate::outbox::Outbox>,
 ) {
@@ -99,7 +102,7 @@ pub(crate) fn press(
     } else {
         None
     };
-    if let Err(error) = chat.queue_social(Request::PlayId(id), owner) {
+    if let Err(error) = super::queue(&mut asks, Request::PlayId(id), owner) {
         chat.refuse(error);
     }
 }

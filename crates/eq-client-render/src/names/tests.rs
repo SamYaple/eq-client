@@ -473,10 +473,7 @@ fn show_names_and_new_last_names_reword_players() {
     );
     app.update();
     assert_eq!(shown(&mut app)[0], "Examplar Exemplum\n<Example Guild>");
-    let ask = |app: &mut App, input: &str| {
-        let mut chat = app.world_mut().resource_mut::<crate::chat::ChatState>();
-        crate::chat::client_request(input, &mut chat)
-    };
+    let ask = |app: &mut App, input: &str| crate::chat::commands::testing::request_in(app, input);
     assert_eq!(ask(&mut app, "/shownames 1"), Some(Ok(())));
     app.update();
     assert_eq!(

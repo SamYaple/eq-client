@@ -2,6 +2,7 @@
 //!
 //! The server decides every outcome; this module only sends explicit requests for
 //! the current target and prints what the server reports.
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::chat::ChatCommand;
 use eq_client_core::combat::CombatCommand;
@@ -10,6 +11,7 @@ use eq_client_core::{
     combat::{ConColor, Damage, DamageOutcome, SPELL_DAMAGE_KIND},
     entities::display_name,
 };
+use eq_client_state::{ask, asks::Asks};
 
 use super::hud::messages::Messages;
 
@@ -40,29 +42,39 @@ fn attack_request(input: &str) -> Option<Result<AttackChoice, String>> {
     })
 }
 
-/// Queue a typed, social or button request for the combat owner. Never mint
-/// a new admission when that owner consumes it on a later frame.
-pub(super) fn request(
-    input: &str,
-    chat: &mut super::chat::ChatState,
-    world: &eq_client_core::world::ClientWorld,
-    outbox: &crate::outbox::Outbox,
-) -> Option<Result<(), String>> {
+/// An `/attack`, with the admission and time it was asked in: the system that
+/// takes it on a later frame never mints a new one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Attack(pub(crate) crate::outbox::Stamp, pub(crate) AttackChoice);
+ask!(Attack, Waits, SessionEnds, AnyWorld);
+
+/// A plain `/consider`, with its admission and time, and the target then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Consider(pub(crate) crate::outbox::Stamp, pub(crate) Option<u16>);
+ask!(Consider, Waits, SessionEnds, AnyWorld);
+
+/// `/attack` and a plain `/consider`, typed or on a button.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let world = line.online.world();
     // The argument-free native /consider uses the current target, or its
     // local 0x3307 line when there is none (eqgame.exe 0x466a73). Keep
     // the request ahead of native-key focus, as the typed attack forms are.
-    if input.trim().eq_ignore_ascii_case("/consider")
+    if line.text.trim().eq_ignore_ascii_case("/consider")
         && crate::generations::dialect(world.generation()).plain_consider
     {
-        return Some(request_stamp(world, outbox).map(|stamp| {
-            chat.consider_asked.push((stamp, world.target().selected));
-        }));
+        let target = world.target().selected;
+        return Some(
+            request_stamp(world, line.outbox)
+                .map_err(Into::into)
+                .and_then(|stamp| line.ask(Consider(stamp, target))),
+        );
     }
-    Some(attack_request(input)?.and_then(|choice| {
-        let stamp = request_stamp(world, outbox)?;
-        chat.attack_asked.push((stamp, choice));
-        Ok(())
-    }))
+    Some(
+        attack_request(line.text)?
+            .and_then(|choice| Ok(Attack(request_stamp(world, line.outbox)?, choice)))
+            .map_err(Into::into)
+            .and_then(|attack| line.ask(attack)),
+    )
 }
 
 fn request_stamp(
@@ -113,7 +125,7 @@ pub(super) fn input(
     mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     messages: Res<Messages>,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     settings: Res<crate::ViewerSettings>,
     (attack_button, bar_clicks, bindings, options): (
         crate::clicks::Clicks<super::skinned::AttackButton>,
@@ -124,8 +136,8 @@ pub(super) fn input(
     real: crate::real_clock::RealClock,
 ) {
     use super::keys::Act;
-    let requests = std::mem::take(&mut chat.attack_asked);
-    let considerations = std::mem::take(&mut chat.consider_asked);
+    let requests = asks.take_all::<Attack>();
+    let considerations = asks.take_all::<Consider>();
     // AttackOnAssist, on a client that runs R46's forms (read R49-8 d).
     let on = options
         .as_ref()
@@ -168,7 +180,7 @@ pub(super) fn input(
         chat.history.push(toggle_line(toggle, true, &messages));
     }
     if live {
-        for (stamp, choice) in requests {
+        for Attack(stamp, choice) in requests {
             if Some(stamp.session_id) == online.world().session_id() {
                 let enabled = match choice {
                     AttackChoice::Toggle => !online.world().attack().on(),
@@ -193,7 +205,7 @@ pub(super) fn input(
         .filter(|id| *id != own_id)
         .and_then(|id| world.spawn(id).map(|spawn| (id, &spawn.state)));
     if live {
-        for (stamp, target_id) in considerations {
+        for Consider(stamp, target_id) in considerations {
             if Some(stamp.session_id) != world.session_id() {
                 continue;
             }

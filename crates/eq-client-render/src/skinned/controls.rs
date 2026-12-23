@@ -673,7 +673,7 @@ fn refresh_choices(
 
 type ChoiceInput<'w> = (
     ResMut<'w, KeyFilter>,
-    Option<ResMut<'w, crate::chat::ChatState>>,
+    ResMut<'w, eq_client_state::asks::Asks>,
     Option<Res<'w, crate::hud::messages::Messages>>,
     Option<ResMut<'w, crate::bazaar::Form>>,
 );
@@ -860,7 +860,7 @@ pub(crate) fn drop_downs(
     mut drop_downs: Query<(Entity, Ref<Interaction>, &mut DropDown, &ComputedNode)>,
     choices: Query<(&Interaction, &DropDownChoice), Changed<Interaction>>,
     (mut options, selected, online): super::option_lists::ChoiceData,
-    (mut filter, mut chat, messages, mut bazaar): ChoiceInput,
+    (mut filter, mut asks, messages, mut bazaar): ChoiceInput,
     (mut reports, mut fonts, mut playlist, mut files): ChoiceLists,
 ) {
     for (interaction, choice) in &choices {
@@ -905,17 +905,14 @@ pub(crate) fn drop_downs(
                 if online
                     .as_deref()
                     .is_some_and(|o| select.available(o.world()))
-                    && let Some(chat) = chat.as_deref_mut()
+                    && let Some(option) = select.action(choice.index, messages.as_deref())
                 {
-                    chat.track_option = select.action(choice.index, messages.as_deref());
+                    asks.ask(option);
                 }
             }
             Choosing::RaidLoot => {
-                if let (Some(chat), Some(choice)) = (
-                    chat.as_deref_mut(),
-                    crate::raid::details::loot_choice(choice.index),
-                ) {
-                    chat.queue_raid(crate::raid::details::Asked::Loot(choice), None);
+                if let Some(choice) = crate::raid::details::loot_choice(choice.index) {
+                    asks.ask(crate::raid::details::Asked::Loot(choice));
                 }
             }
             Choosing::KeyFilter => filter.0 = Some(choice.choice.clone()),

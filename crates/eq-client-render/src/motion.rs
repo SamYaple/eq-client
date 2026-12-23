@@ -4,6 +4,15 @@
 //! module holds the engine's side of it ([`engine`]) and the tests that run
 //! the decision through the engine. The tests of a helper that need the
 //! engine sit in a module of the helper's name here, beside its names.
+/// `/follow`, typed or pressed, waiting for [`input`] to start it.
+pub(crate) struct Follow;
+eq_client_state::ask!(Follow, Replaces, SessionEnds, TheirWorld);
+
+/// `/follow`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    FollowAsked::typed(line.text).then(|| line.ask(Follow))
+}
+
 #[cfg(test)]
 mod belongings_tests;
 #[cfg(test)]
@@ -99,6 +108,7 @@ use super::{
     camera::{MouseAim, MouseLook},
     online,
 };
+use crate::chat::commands::{Handled, Line};
 #[cfg(test)]
 use bevy::prelude::*;
 #[cfg(test)]

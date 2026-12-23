@@ -1,5 +1,6 @@
 //! Native Raid details: requests remain separate from received server state.
 use super::{RaidAction, RaidChoice};
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::Interaction;
 use crate::keys::{Holder, Keyboard};
 use crate::{
@@ -17,6 +18,7 @@ use eq_client_core::{
     raid::{LootType, RaidCommand},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asked {
@@ -253,11 +255,11 @@ fn buttons(
     shown: Res<Shown>,
     actions: crate::clicks::Clicks<EditAction>,
     editors: Query<(&Field, &Identity, &EditableText)>,
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     messages: Option<Res<super::Messages>>,
 ) {
     let world = online.world();
-    if let Some(asked) = chat.raid_asked.take()
+    if let Some(asked) = asks.take::<Asked>()
         && world.raid().is_some()
     {
         match asked {
@@ -423,6 +425,14 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(Update, (show, motd_surface).in_set(crate::Slot::Fill));
 }
 
+ask!(Asked, Replaces, SessionEnds, TheirWorld);
+
+/// The raid loot commands.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +469,7 @@ mod tests {
             .insert_resource(Outbox::new(Some(send)))
             .init_resource::<Shown>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .insert_resource(RaidChoice(Some("Friend".into()), Some((Some(1), revision))))
             .add_systems(Update, (buttons, follow).chain());
         app.world_mut().resource_mut::<Shown>().open(WindowId::Raid);
@@ -520,12 +531,9 @@ mod tests {
             ));
         }
         let (mut app, recv, _) = setup();
-        crate::chat::client_request(
-            "/addraidlooter Other",
-            &mut app.world_mut().resource_mut::<crate::chat::ChatState>(),
-        )
-        .unwrap()
-        .unwrap();
+        crate::chat::commands::testing::request_in(&mut app, "/addraidlooter Other")
+            .unwrap()
+            .unwrap();
         app.update();
         assert!(
             matches!(recv.try_recv(), Ok(ClientCommand::Raid(s)) if s.command == RaidCommand::SetLooter { name: "Friend".into(), allowed: true })
@@ -577,7 +585,7 @@ mod tests {
         ));
         app.world_mut().resource_mut::<RaidChoice>().0 = None;
         let ask = |app: &mut App, line: &str| {
-            crate::chat::client_request(line, &mut app.world_mut().resource_mut::<ChatState>())
+            crate::chat::commands::testing::request_in(app, line)
                 .unwrap()
                 .unwrap();
             app.update();

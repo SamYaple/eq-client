@@ -5,7 +5,9 @@
 //! message is said again as it came, and without one the line is this
 //! client's.
 use super::chat::{ChatState, Said};
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
+use eq_client_state::{ask, asks::Asks};
 
 /// The Titanium program's `/motd` line, with the kept message (read
 /// R49-6j).
@@ -15,22 +17,21 @@ const MOTD_AGAIN: u32 = 0x32a5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Asked;
 
-/// Whether a typed line, spelled out, is `/motd`.
-pub(crate) fn typed(input: &str) -> bool {
-    input
-        .strip_prefix('/')
-        .and_then(|command| command.split_whitespace().next())
-        .is_some_and(|name| name.eq_ignore_ascii_case("motd"))
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/motd`; words after it are not read.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.words("motd").map(|_| line.ask(Asked))
 }
 
 /// Answers a `/motd` the chat noted: the message as it came, or this
 /// client's line when none came on this connection.
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     messages: Option<Res<super::hud::messages::Messages>>,
 ) {
-    if chat.motd_asked.take().is_none() {
+    if asks.take::<Asked>().is_none() {
         return;
     }
     if super::slash::reads_r49_6(online.world().generation()) {

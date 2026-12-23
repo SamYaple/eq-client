@@ -1,9 +1,6 @@
 //! Argument-free Consider and native pet-silence controls through normal routes.
 use super::*;
-use crate::{
-    chat::ChatState,
-    online::{OnlineState, testing},
-};
+use crate::online::{OnlineState, testing};
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
     WorldEvent,
@@ -27,7 +24,9 @@ fn consider_feedback_typed_and_button_routes_keep_the_target_and_request_stamp()
     for (line, button) in [("/consider", false), ("/Co", false), ("/consider", true)] {
         let (mut app, rx) = setup();
         attack_line(&mut app, line, button).unwrap();
-        let asked = app.world().resource::<ChatState>().consider_asked[0].0;
+        let asked = crate::chat::commands::testing::waiting::<Consider>(&app)
+            .unwrap()
+            .0;
         // A command already submitted by text/UI does not need native key focus.
         app.world_mut()
             .resource_mut::<crate::keys::Typing>()
@@ -264,11 +263,11 @@ fn consider_feedback_captures_the_selected_target_and_expires_with_its_admission
     assert_eq!(lines(&app), [] as [(String, Option<u32>); 0]);
     attack_line(&mut app, "/consider", false).unwrap();
     app.world_mut()
-        .resource_mut::<ChatState>()
-        .forget_admission();
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .forget(eq_client_state::asks::Moment::SessionEnded);
     assert_eq!(
-        app.world().resource::<ChatState>().consider_asked,
-        [] as [(crate::outbox::Stamp, Option<u16>); 0]
+        crate::chat::commands::testing::waiting::<Consider>(&app),
+        None
     );
     app.update();
     assert!(rx.try_recv().is_err());
@@ -369,8 +368,8 @@ fn consider_feedback_other_dialects_keep_their_existing_command_route() {
         );
         assert!(attack_line(&mut app, "/consider", false).is_err());
         assert_eq!(
-            app.world().resource::<ChatState>().consider_asked,
-            [] as [(crate::outbox::Stamp, Option<u16>); 0]
+            crate::chat::commands::testing::waiting::<Consider>(&app),
+            None
         );
         app.update();
         assert!(rx.try_recv().is_err());

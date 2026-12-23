@@ -2,12 +2,14 @@
 mod apply;
 pub(crate) mod ui;
 
+use crate::chat::commands::{Handled, Line};
 use crate::profile_files::{self, CharacterProfile, Store};
 use bevy::prelude::*;
 use eq_client_core::{
     Capability,
     world::{ClientWorld, Reset},
 };
+use eq_client_state::ask;
 use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
 
 type Gems = [Option<u32>; 8];
@@ -183,4 +185,14 @@ fn eligible(world: &ClientWorld, client: eq_client_assets::ui::InstalledClient) 
                 .class
                 .is_none_or(|class| client.spellbook_class(class))
         })
+}
+/// A `/memspellset` with the words after it, waiting for the panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) String);
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/memspellset`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("memspellset")?.to_owned();
+    Some(line.ask(Asked(words)))
 }

@@ -18,6 +18,7 @@
 //! files are only read.
 pub(crate) mod window;
 
+use crate::chat::commands::{Handled, Line, Ran};
 use crate::chat::{ChatState, Said, system_line};
 use crate::hud::messages::Messages;
 use crate::profile_files::{FileKind, Found, Store};
@@ -26,6 +27,7 @@ use eq_client_core::contacts::{
     Contacts, ENTRY_LIMIT, FRIEND_NAME_LIMIT, LIST_LIMIT, NameList, Toggled, strings,
 };
 use eq_client_core::world::ClientWorld;
+use eq_client_core::{ClientCommand, who::WhoCommand};
 
 /// A contacts command the chat runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,6 +82,48 @@ fn is_all_friends(words: &str) -> bool {
         (Some(all), Some(friends), None)
             if all.eq_ignore_ascii_case("all") && friends.eq_ignore_ascii_case("friends")
     )
+}
+
+/// `/reply` as a tell to the latest teller, `/rtarget` as a `/target` of them,
+/// the lists' toggles and listings for their answer, and `/who all friends` to
+/// the world.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let command = Command::typed(line.text)?;
+    let latest = line.chat.contacts.lists.replies.latest().map(str::to_owned);
+    line.chat.contacts.asked = Some(match (command, latest) {
+        (Command::Reply(words), Some(name)) => {
+            return Some(Ok(Ran::Instead(format!("/tell {name} {words}"))));
+        }
+        (Command::ReplyTarget, Some(name)) => {
+            return Some(line.ask(crate::target::Named(name)));
+        }
+        (Command::WhoFriends, _) => return Some(who_friends(line)),
+        (Command::Reply(_), None) => Asked::NoReply,
+        (Command::ReplyTarget, None) => Asked::NoReplyTarget,
+        (Command::Friends(name), _) => Asked::Friends(name),
+        (Command::Ignore(name), _) => Asked::Ignore(name),
+    });
+    Some(Ok(Ran::Done))
+}
+
+fn who_friends(line: &mut Line) -> Handled {
+    let world = line.online.world();
+    let stamp = line.outbox.stamp(world)?;
+    let names = line.chat.contacts.lists.friends.names();
+    // The request cannot carry an empty list, and what the official client
+    // says then is not read (recording checklist 6.412).
+    if names.is_empty() {
+        line.chat
+            .history
+            .push(system_line(Said::own("Your friends list is empty.")));
+        return Ok(Ran::Done);
+    }
+    let names = names.to_vec();
+    line.outbox.send(
+        world,
+        ClientCommand::Who(stamp.on(WhoCommand::Friends { names })),
+    )?;
+    Ok(Ran::Done)
 }
 
 /// The lists the chat keeps, whether they changed since they were saved,
@@ -382,6 +426,7 @@ mod tests {
             testing::admit(&mut online, 1, player);
             app.insert_resource(online)
                 .init_resource::<ChatState>()
+                .init_resource::<eq_client_state::asks::Asks>()
                 .init_resource::<Files>()
                 .add_systems(Update, (profile_files::follow, persist).chain());
             app.update();

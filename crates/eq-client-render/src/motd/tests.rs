@@ -36,6 +36,7 @@ fn app() -> (
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
     (app, received)
 }
@@ -48,9 +49,8 @@ fn hear(app: &mut App, line: ChatLine) {
 }
 
 fn ask(app: &mut App) {
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
     assert_eq!(
-        crate::chat::client_request_in_scope("/motd", &mut chat, None),
+        crate::chat::commands::testing::request_in(app, "/motd"),
         Some(Ok(()))
     );
     app.update();
@@ -80,10 +80,11 @@ fn system_texts(app: &App) -> Vec<String> {
 
 #[test]
 fn the_words_are_motd_spelled_out_and_ignore_what_follows() {
-    assert!(typed("/motd"));
-    assert!(typed("/MOTD again please"));
-    assert!(!typed("/motdx"));
-    assert!(!typed("motd"));
+    let asked = crate::chat::commands::testing::asked::<Asked>;
+    assert!(asked("/motd").is_some());
+    assert!(asked("/MOTD again please").is_some());
+    assert!(asked("/motdx").is_none());
+    assert!(asked("motd").is_none());
     // A typed abbreviation reaches here spelled out.
     assert_eq!(crate::commands::spelled("/mo").as_deref(), Some("/motd"));
 }

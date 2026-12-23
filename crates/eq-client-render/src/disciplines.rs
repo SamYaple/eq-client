@@ -14,6 +14,7 @@
 //! `/discipline` with no word lists the known disciplines whose timers run.
 //! With a word, it uses the first known discipline whose name the word
 //! begins.
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
@@ -24,6 +25,7 @@ use crate::{
 use bevy::prelude::*;
 use eq_client_core::{CastCommand, stamp::Stamp};
 use eq_client_core::{ClientCommand, disciplines::Active, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 use std::time::{Duration, Instant};
 
 /// What asks for a discipline.
@@ -247,7 +249,7 @@ fn time_line(messages: &Messages, name: &str, left: Duration) -> Said {
 /// Mac-era client keeps this client's earlier answer, as it has no
 /// disciplines to read.
 pub(crate) fn run(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
     names: Res<SpellNames>,
@@ -258,14 +260,11 @@ pub(crate) fn run(
     ),
     real: crate::real_clock::RealClock,
 ) {
-    if chat.disciplines.is_empty() {
-        return;
-    }
     let client = settings.map_or_else(Default::default, |settings| settings.0.installed_client);
     let empty = Messages::default();
     let messages = messages.as_deref().unwrap_or(&empty);
     let now = real.now();
-    for asked in std::mem::take(&mut chat.disciplines) {
+    for asked in asks.take_all::<Asked>() {
         if !client.runs_disciplines() {
             chat.refuse(Said::own("This client does not take disciplines yet."));
             continue;
@@ -363,6 +362,14 @@ pub(crate) fn detail(world: &ClientWorld, names: &SpellNames, spell: u32, now: I
         },
     };
     format!("{name}\n{status}")
+}
+
+ask!(Asked, Waits, SessionEnds, AnyWorld);
+
+/// `/discipline`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("discipline")?.to_owned();
+    Some(line.ask(Asked::Typed(words)))
 }
 
 /// Registers the use of a discipline, between the emotes and the run speed

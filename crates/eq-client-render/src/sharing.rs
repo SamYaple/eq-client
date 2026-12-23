@@ -9,6 +9,7 @@
 //! the session then says where it was left. Whether the official compare
 //! minds letter case was not read; this one does not (recording checklist
 //! 6.412).
+use crate::chat::commands::{Handled, Line};
 use crate::chat::{ChatState, Said, system_line};
 use crate::contacts::abbreviates;
 use crate::hud::messages::Messages;
@@ -17,6 +18,7 @@ use crate::outbox::Outbox;
 use bevy::prelude::*;
 use eq_client_core::money::CoinCommand;
 use eq_client_core::{ClientCommand, Coins};
+use eq_client_state::{ask, asks::Asks};
 
 /// The installed client's words that turn `/autosplit` off and on.
 pub(crate) mod words {
@@ -110,10 +112,10 @@ fn auto_split(typed: &str, now: Option<bool>, messages: &Messages) -> Option<boo
 pub(crate) fn commands(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     messages: Option<Res<Messages>>,
 ) {
-    let Some(asked) = chat.sharing_asked.take() else {
+    let Some(asked) = asks.take::<Command>() else {
         return;
     };
     let empty = Messages::default();
@@ -138,6 +140,20 @@ pub(crate) fn commands(
                 .push(system_line(Said::own("Your character is not ready yet."))),
         },
     }
+}
+
+ask!(Command, Replaces, SessionEnds, TheirWorld);
+
+/// `/split` and `/autosplit`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let sharing = Command::typed(line.text)?;
+    Some(line.ask(sharing))
+}
+
+/// `/autosplit` alone, for a button.
+pub(crate) fn autosplit_line(line: &mut Line) -> Option<Handled> {
+    let sharing = Command::typed(line.text)?;
+    matches!(sharing, Command::AutoSplit(_)).then(|| line.ask(sharing))
 }
 
 /// Registers the sharing commands the chat notes.
@@ -188,6 +204,8 @@ mod tests {
         app.insert_resource(online)
             .insert_resource(Outbox::new(Some(tx)))
             .init_resource::<ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
+            .insert_resource(crate::slash_commands::all())
             .add_systems(Update, (crate::skinned::slash, commands).chain());
         let button = app
             .world_mut()
@@ -223,15 +241,15 @@ mod tests {
         let mut online = OnlineState::new(true);
         crate::online::testing::admit(&mut online, 7, crate::online::testing::player(19));
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        let mut chat = ChatState::default();
-        crate::chat::run_game_command(
+        let mut asks = Asks::default();
+        crate::chat::commands::testing::button(
             "/autosplit on",
+            (&mut ChatState::default(), &mut asks),
             &mut online,
             &Outbox::new(Some(tx)).for_script(Some(6)),
-            &mut chat,
             &eq_client_core::qol::Settings::default(),
         );
-        assert!(chat.sharing_asked.is_none());
+        assert!(asks.waiting::<crate::sharing::Command>().is_none());
         assert!(rx.try_recv().is_err());
     }
 
@@ -246,9 +264,11 @@ mod tests {
         app.insert_resource(online)
             .insert_resource(Outbox::new(Some(tx)))
             .init_resource::<ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
+            .insert_resource(crate::slash_commands::all())
             .add_systems(Update, commands);
         let ask = |app: &mut App, text| {
-            app.world_mut().resource_mut::<ChatState>().sharing_asked = Command::typed(text);
+            crate::chat::commands::testing::ask(app, Command::typed(text).unwrap());
             app.update();
         };
         ask(&mut app, "/split 1");

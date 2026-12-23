@@ -1573,9 +1573,11 @@ impl Scene {
             .unwrap();
         self.app
             .world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .attack_asked
-            .push((stamp, crate::combat::AttackChoice::Set(true)));
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(crate::combat::Attack(
+                stamp,
+                crate::combat::AttackChoice::Set(true),
+            ));
         self.step(false);
     }
 
@@ -2444,7 +2446,7 @@ fn native_ground_sit_drops_autorun_and_owned_release_velocity_before_the_answer(
             .app
             .world_mut()
             .resource_scope(|world, mut online: Mut<online::OnlineState>| {
-                crate::chat::submit_game_command(
+                crate::chat::commands::testing::game(
                     "/sit",
                     &mut online,
                     world.resource::<crate::outbox::Outbox>(),

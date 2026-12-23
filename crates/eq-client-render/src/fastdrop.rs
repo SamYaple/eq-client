@@ -1,7 +1,9 @@
 //! The original Titanium `/fastdrop on|off|never` preference.
+use crate::chat::commands::{Handled, Line};
 use crate::chat::{ChatState, Said};
 use bevy::prelude::*;
 use eq_client_core::options::NoSafeDrop;
+use eq_client_state::{ask, asks::Asks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Asked(Option<NoSafeDrop>);
@@ -36,11 +38,11 @@ fn response(mode: Option<NoSafeDrop>) -> (u32, &'static str) {
 }
 
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut options: ResMut<crate::options::OptionsState>,
     messages: Option<Res<crate::hud::messages::Messages>>,
 ) {
-    let Some(Asked(mode)) = chat.fastdrop_asked.take() else {
+    let Some(Asked(mode)) = asks.take::<Asked>() else {
         return;
     };
     if let Some(mode) = mode {
@@ -53,6 +55,14 @@ pub(super) fn answers(
     );
     chat.history
         .push(crate::chat::system_line(said.typed(0x111)));
+}
+
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/fastdrop`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// Registers the answer to `/fastdrop`, ahead of the ground drop it rules.

@@ -102,6 +102,7 @@ pub(crate) use items::{
 };
 
 use super::{hud::hotbar, windows::WindowId};
+use crate::chat::commands::{Handled, Line, Runner, SlashCommands};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_assets::{
@@ -115,6 +116,7 @@ use eq_client_core::{
     money::{Coin, CoinPlace},
     qol::Fix,
 };
+use eq_client_state::{ask, asks::Asks};
 use std::collections::HashMap;
 
 /// The skin's file for a window the client draws from the skin, and the
@@ -1188,16 +1190,27 @@ pub(crate) fn frame_tab(
     });
 }
 
+/// A `/filter`, waiting for [`open_filters`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FilterPage;
+ask!(FilterPage, Replaces, Taken, AnyWorld);
+
+/// `/filter`, which reads no words and sends nothing (eqgame.exe 0x46a245,
+/// read R49-2a).
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.words("filter").map(|_| line.ask(FilterPage))
+}
+
 /// Shows the Options window on its Filters page when `/filter` asks, as the
 /// original's `/filter` shows the window and chooses its filter page
 /// (eqgame.exe 0x46a245).
 pub(crate) fn open_filters(
-    mut chat: ResMut<crate::chat::ChatState>,
+    mut asks: ResMut<Asks>,
     (mut shown, mut stack): (ResMut<crate::windows::Shown>, ResMut<crate::windows::Stack>),
     mut chosen: ResMut<Tabs>,
     pages: Query<&SkinPage, With<filters::FiltersPage>>,
 ) {
-    if chat.filter_page.take().is_none() {
+    if asks.take::<FilterPage>().is_none() {
         return;
     }
     shown.open(WindowId::Options);
@@ -1647,7 +1660,11 @@ pub(crate) struct SlashButton(pub(crate) &'static str);
 pub(crate) fn slash(
     mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks, commands): (
+        ResMut<super::chat::ChatState>,
+        ResMut<Asks>,
+        Res<SlashCommands>,
+    ),
     (buttons, actions): (
         crate::clicks::Clicks<SlashButton>,
         crate::clicks::Clicks<actions_main::Button>,
@@ -1666,25 +1683,29 @@ pub(crate) fn slash(
     let qol = options
         .as_ref()
         .map_or_else(Default::default, |options| options.options.qol);
+    let mut runner = Runner {
+        chat: &mut chat,
+        asks: &mut asks,
+        commands: &commands,
+        online: &mut online,
+        outbox: &outbox,
+        qol: &qol,
+    };
     for SlashButton(command) in buttons {
         if crate::tracking::skin::filter_bit(command).is_some()
-            && !crate::tracking::skin::Select::Sort.available(online.world())
+            && !crate::tracking::skin::Select::Sort.available(runner.online.world())
         {
             continue;
         }
-
-        super::chat::run_game_command(command, &mut online, &outbox, &mut chat, &qol);
+        runner.button(command);
     }
     for action in actions {
-        if !outbox.current(online.world()) {
+        if !runner.outbox.current(runner.online.world()) {
             break;
         }
         actions_main::activate(
             *action,
-            &mut online,
-            &outbox,
-            &mut chat,
-            &qol,
+            &mut runner,
             (controls.as_deref_mut(), guide.as_deref_mut()),
         );
     }

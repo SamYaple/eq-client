@@ -76,6 +76,7 @@ use eq_client_core::{
     reports::{BugCategory, BugPlace, BugReport, BugTarget},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// The Titanium program's line when its bug report window is cancelled.
 const BUG_CANCELLED: u32 = 0x22af;
@@ -90,6 +91,11 @@ const BUG_LONGEST: usize = 1024;
 const FEEDBACK_LONGEST: usize = eq_client_core::reports::FEEDBACK_LONGEST;
 
 pub use crate::script::ReportWindow as Report;
+
+/// The report window a typed command asked to open, waiting for [`open`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Open(pub(crate) Report);
+ask!(Open, Replaces, SessionEnds, AnyWorld);
 
 /// The window a report is written in.
 pub(crate) const fn window_of(report: Report) -> WindowId {
@@ -480,7 +486,7 @@ fn target(world: &ClientWorld) -> Option<BugTarget> {
 /// window has no frame until it opens, so the skin's file is asked, not
 /// what has been drawn.
 pub(crate) fn open(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     (online, settings, skin): (
         Res<OnlineState>,
         Res<crate::ViewerSettings>,
@@ -490,7 +496,7 @@ pub(crate) fn open(
     mut shown: ResMut<Shown>,
     mut windows: ResMut<ReportWindows>,
 ) {
-    let Some(report) = chat.report_window.take() else {
+    let Some(report) = asks.take::<Open>().map(|Open(report)| report) else {
         return;
     };
     let drawn = settings
@@ -519,7 +525,7 @@ pub(crate) fn buttons(
     (online, outbox, settings): (Res<OnlineState>, ResMut<Outbox>, Res<crate::ViewerSettings>),
     mut asked: ResMut<Asked>,
     mut shown: ResMut<Shown>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut windows: ResMut<ReportWindows>,
     real: crate::real_clock::RealClock,
 ) {
@@ -542,7 +548,7 @@ pub(crate) fn buttons(
         }
         // Sent without asking: the program would add the machine's details.
         let note = *button == ReportButton::Send(Report::Bug);
-        deliver(pressed, note, world, &outbox, &mut chat);
+        deliver(pressed, note, world, &outbox, (&mut chat, &mut asks));
     }
 }
 
@@ -561,11 +567,11 @@ fn deliver(
     note: bool,
     world: &ClientWorld,
     outbox: &Outbox,
-    chat: &mut ChatState,
+    (chat, asks): (&mut ChatState, &mut Asks),
 ) {
     match pressed {
         Pressed::Done | Pressed::Ask => {}
-        Pressed::Say(line) => chat.report_lines.push(line),
+        Pressed::Say(line) => asks.ask(line),
         Pressed::Send(command, echo) => {
             let kind = crate::reports::echo_kind(&command);
             match outbox.send(world, *command) {
@@ -600,7 +606,7 @@ pub(crate) fn question(
     (online, outbox): (Res<OnlineState>, ResMut<Outbox>),
     mut asked: ResMut<Asked>,
     mut shown: ResMut<Shown>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut windows: ResMut<ReportWindows>,
 ) {
     let yes = match asked.answer(Question::BugReport) {
@@ -614,7 +620,7 @@ pub(crate) fn question(
     let world = online.world();
     let stamp = outbox.stamp(world).ok();
     let (pressed, note) = windows.answered(yes, world, stamp, &mut shown);
-    deliver(pressed, note, world, &outbox, &mut chat);
+    deliver(pressed, note, world, &outbox, (&mut chat, &mut asks));
 }
 
 /// Gives a window's box the keyboard when it is clicked, and takes it back

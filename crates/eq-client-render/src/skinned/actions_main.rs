@@ -1,8 +1,6 @@
 //! Actions main-page buttons. Titanium's installed alternatives occupy the
 //! same slots and are selected before painting or accepting a click.
-use crate::{
-    chat::ChatState, map::find::Guide, motion::Controls, online::OnlineState, outbox::Outbox,
-};
+use crate::{chat::commands::Runner, map::find::Guide, motion::Controls, online::OnlineState};
 use bevy::prelude::*;
 use eq_client_core::{Capability, SpawnKind, world::ClientWorld};
 
@@ -77,23 +75,20 @@ fn invites_target(world: &ClientWorld) -> bool {
 
 pub(super) fn activate(
     button: Button,
-    online: &mut OnlineState,
-    outbox: &Outbox,
-    chat: &mut ChatState,
-    qol: &eq_client_core::qol::Settings,
+    runner: &mut Runner,
     (controls, guide): (Option<&mut Controls>, Option<&mut Guide>),
 ) {
     if !button.enabled(
-        online.world(),
+        runner.online.world(),
         controls.as_deref(),
         guide.as_deref().is_some_and(Guide::active),
     ) {
         return;
     }
     match button {
-        Button::Invite => crate::chat::run_game_command("/invite", online, outbox, chat, qol),
-        Button::Disband => crate::chat::run_game_command("/disband", online, outbox, chat, qol),
-        Button::Follow => crate::group::accept(online.world(), outbox),
+        Button::Invite => runner.button("/invite"),
+        Button::Disband => runner.button("/disband"),
+        Button::Follow => crate::group::accept(runner.online.world(), runner.outbox),
         Button::Pace { walking } => {
             if let Some(controls) = controls {
                 controls.choices.walking = walking;
@@ -102,7 +97,7 @@ pub(super) fn activate(
         Button::Find => {}
         Button::EndFind => {
             if let Some(guide) = guide {
-                guide.end(chat);
+                guide.end(runner.chat);
             }
         }
     }

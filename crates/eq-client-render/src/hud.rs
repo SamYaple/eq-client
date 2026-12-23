@@ -12,10 +12,12 @@ pub(crate) mod requests;
 #[cfg(test)]
 mod tests;
 
+use crate::chat::commands::{Runner, SlashCommands};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_core::PostureCommand;
 use eq_client_core::world::PressedGem;
+use eq_client_state::asks::Asks;
 
 /// What the HUD shows besides the world and the lines: estimated maxima.
 #[derive(Resource, Default)]
@@ -656,7 +658,11 @@ fn song_target(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn actions(
     keys: super::keys::Keys,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks, commands): (
+        ResMut<super::chat::ChatState>,
+        ResMut<Asks>,
+        Res<SlashCommands>,
+    ),
     mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     clicks: crate::clicks::Clicks<SpellGem>,
@@ -677,11 +683,12 @@ pub(super) fn actions(
     real: crate::real_clock::RealClock,
 ) {
     use super::keys::Act;
-    if !online.world().connected() || online.world().is_dead() || !keys.has_keyboard() {
-        right_click.pressed.cancel();
-        return;
-    }
-    let Some(player_id) = online.world().player().map(|player| player.spawn_id) else {
+    let player_id = online
+        .world()
+        .player()
+        .filter(|_| online.world().connected() && !online.world().is_dead() && keys.has_keyboard())
+        .map(|player| player.spawn_id);
+    let Some(player_id) = player_id else {
         right_click.pressed.cancel();
         return;
     };
@@ -723,15 +730,8 @@ pub(super) fn actions(
         .or(clicked)
         .or_else(|| (0..8).find(|gem| keys.pressed(Act::Gem(*gem))));
     let bar_action = hotbar::requested(online.world(), &keys, &bindings, &bar_clicks);
-    if online.world().ability_reply_pending()
-        && hotbar::requested_slot(&keys, &bar_clicks).is_some()
-    {
-        let said = definitions
-            .1
-            .said_text(12084, "You can't use that command right now...")
-            .typed(273);
-        chat.history.push(crate::chat::system_line(said));
-    }
+    let slot = hotbar::requested_slot(&keys, &bar_clicks);
+    say_if_waiting(slot.is_some(), &online, &mut chat, &definitions.1);
     let gem = gem.or(match bar_action {
         Some(hotbar::Action::Gem(gem)) => Some(gem),
         _ => None,
@@ -755,12 +755,22 @@ pub(super) fn actions(
             real.now(),
         );
     }
-    run_hotbar_command(
-        bar_action,
-        &liquid,
-        options.as_deref(),
-        (&mut online, &outbox, &mut chat),
-    );
+    if let Some(action) = bar_action {
+        run_hotbar_command(
+            action,
+            &liquid,
+            &mut Runner {
+                chat: &mut chat,
+                asks: &mut asks,
+                commands: &commands,
+                online: &mut online,
+                outbox: &outbox,
+                qol: &options
+                    .as_ref()
+                    .map_or_else(Default::default, |options| options.options.qol),
+            },
+        );
+    }
     let flying = flight_uses_duck(options.as_deref(), online.world());
     let requested = match requested_posture(&keys, online.world(), player_id, flying) {
         Ok(posture) => posture,
@@ -782,36 +792,42 @@ pub(super) fn actions(
     }
 }
 
-fn run_hotbar_command(
-    action: Option<hotbar::Action>,
-    liquid: &crate::motion::Liquid<'_, '_>,
-    options: Option<&crate::options::OptionsState>,
-    (online, outbox, chat): (
-        &mut crate::online::OnlineState,
-        &crate::outbox::Outbox,
-        &mut crate::chat::ChatState,
-    ),
+/// Says that a slot pressed has to wait, while an ability's answer is due.
+fn say_if_waiting(
+    pressed: bool,
+    online: &super::online::OnlineState,
+    chat: &mut super::chat::ChatState,
+    messages: &messages::Messages,
 ) {
-    let Some(action) = action else { return };
+    if pressed && online.world().ability_reply_pending() {
+        let said = messages
+            .said_text(12084, "You can't use that command right now...")
+            .typed(273);
+        chat.history.push(crate::chat::system_line(said));
+    }
+}
+
+fn run_hotbar_command(
+    action: hotbar::Action,
+    liquid: &crate::motion::Liquid<'_, '_>,
+    runner: &mut Runner,
+) {
     if let hotbar::Action::Ability(ability) = action {
-        super::abilities::use_ability(ability, online, outbox, liquid.feet_in(online.world()));
+        let in_water = liquid.feet_in(runner.online.world());
+        super::abilities::use_ability(ability, runner.online, runner.outbox, in_water);
         return;
     }
     // The same use as `/discipline` and the Combat Abilities window.
     if let hotbar::Action::Discipline(spell) = action {
-        chat.disciplines.push(super::disciplines::Asked::Use(spell));
+        runner.asks.ask(super::disciplines::Asked::Use(spell));
         return;
     }
     // Reuse the group acceptance handler or the binding's slash route.
-    let command = hotbar::command(action);
-    if command.is_none() && action != hotbar::Action::AcceptGroup {
-        return;
-    }
-    let qol = options.map_or_else(Default::default, |options| options.options.qol);
-    if let Some(command) = command {
-        super::chat::run_game_command(command, online, outbox, chat, &qol);
-    } else if outbox.current(online.world()) {
-        super::group::accept(online.world(), outbox);
+    if let Some(command) = hotbar::command(action) {
+        runner.button(command);
+    } else if action == hotbar::Action::AcceptGroup && runner.outbox.current(runner.online.world())
+    {
+        super::group::accept(runner.online.world(), runner.outbox);
     }
 }
 

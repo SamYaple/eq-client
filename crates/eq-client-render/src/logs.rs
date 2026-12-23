@@ -3,8 +3,10 @@
 //! installation's `eqclient.ini` turn it off, `/log` turns it on and off and
 //! the character's options keep that, and each line goes to
 //! `Logs\eqlog_<character>_<server>.txt` in the installation.
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::logs;
+use eq_client_state::{ask, asks::Asks};
 use std::io::Write as _;
 
 mod diagnostic;
@@ -27,12 +29,11 @@ pub(crate) fn write(
         Option<Res<crate::hud::messages::Messages>>,
     ),
     online: Res<crate::online::OnlineState>,
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     (mut log, mut options): (ResMut<ChatLog>, ResMut<crate::options::OptionsState>),
 ) {
     let mut writes = options.options.log;
-    if chat.log_toggle {
-        chat.log_toggle = false;
+    if asks.take::<Toggle>().is_some() {
         let on = !options.options.log;
         options.options.log = on;
         let (id, fallback) = if on {
@@ -153,6 +154,18 @@ pub(crate) fn shown(
         message.item_links.clear();
     }
     message
+}
+
+/// A `/log`, waiting to turn the chat log on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Toggle;
+ask!(Toggle, Replaces, Taken, AnyWorld);
+
+/// `/log`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.text
+        .eq_ignore_ascii_case("/log")
+        .then(|| line.ask(Toggle))
 }
 
 /// Registers the chat log and the trace lines, after the buff windows and
@@ -324,6 +337,7 @@ mod tests {
         testing::admit(&mut online, 1, player);
         app.insert_resource(online)
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .init_resource::<ChatLog>()
             .add_systems(Update, write);
         let say = |app: &mut App, said: crate::chat::Said| {
@@ -339,9 +353,7 @@ mod tests {
         // log leaves them out.
         say(&mut app, "Nobody here by that name.".into());
         say(&mut app, official("\u{c9}p\u{e9}e \u{2026}"));
-        app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .log_toggle = true;
+        crate::chat::commands::testing::ask(&mut app, super::Toggle);
         app.update();
         say(&mut app, official("Not logged."));
         let file = directory
@@ -357,9 +369,7 @@ mod tests {
         // The official client writes its *OFF* line, then nothing more.
         assert!(lines[2].ends_with(logs::LOGGING_OFF_TEXT));
         // Its *ON* line starts the log again.
-        app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .log_toggle = true;
+        crate::chat::commands::testing::ask(&mut app, super::Toggle);
         app.update();
         let written = std::fs::read_to_string(&file).unwrap();
         assert!(
@@ -376,9 +386,7 @@ mod tests {
             written.matches('\n').count()
         );
         assert_eq!(written.matches('\n').count(), 4);
-        app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .log_toggle = true;
+        crate::chat::commands::testing::ask(&mut app, super::Toggle);
         app.update();
         // And the character's options keep the choice.
         assert!(

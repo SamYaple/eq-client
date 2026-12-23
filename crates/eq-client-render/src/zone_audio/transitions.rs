@@ -52,6 +52,7 @@ fn world_with_theme() -> (App, Receiver<ClientCommand>) {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<OptionsState>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<Bindings>()
         .init_resource::<Sounds>()
         .add_systems(Update, (combat::input, update).chain());
@@ -60,14 +61,7 @@ fn world_with_theme() -> (App, Receiver<ClientCommand>) {
 
 fn attack(app: &mut App, rx: &Receiver<ClientCommand>, enabled: bool) {
     let command = if enabled { "/attack on" } else { "/attack off" };
-    app.world_mut()
-        .resource_scope(|world, mut chat: Mut<ChatState>| {
-            let online = world.resource::<OnlineState>();
-            let outbox = world.resource::<Outbox>();
-            combat::request(command, &mut chat, online.world(), outbox)
-                .unwrap()
-                .unwrap();
-        });
+    crate::chat::commands::testing::typed_in(app, command).unwrap();
     app.update();
     assert!(
         matches!(rx.try_recv(), Ok(ClientCommand::Combat(Stamped { command: CombatCommand::AutoAttack { enabled: value, .. }, .. })) if value == enabled)

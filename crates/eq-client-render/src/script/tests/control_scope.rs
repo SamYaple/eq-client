@@ -554,7 +554,7 @@ fn admitted() -> App {
     app.add_systems(
         Update,
         (
-            crate::chat::guard_script_requests,
+            crate::chat::commands::withdraw_stale,
             super::super::super::guard_scope,
             observe,
         )
@@ -1140,23 +1140,19 @@ fn deferred_target_world_stamp_is_withdrawn_but_native_replacement_survives() {
     use crate::script::ExpectedWorld;
     for native_replacement in [false, true] {
         let mut app = admitted();
-        {
-            let mut chat = app.world_mut().resource_mut::<crate::chat::ChatState>();
-            crate::chat::client_request_in_scope(
-                "/target Scoped",
-                &mut chat,
+        app.world_mut()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask_in(
+                crate::target::Named("Scoped".into()),
                 Some(ExpectedWorld {
                     admission_id: 7,
                     zone: "samplezone".into(),
                 }),
-            )
-            .unwrap()
-            .unwrap();
-            if native_replacement {
-                crate::chat::client_request("/target Native", &mut chat)
-                    .unwrap()
-                    .unwrap();
-            }
+            );
+        if native_replacement {
+            crate::chat::commands::testing::request_in(&mut app, "/target Native")
+                .unwrap()
+                .unwrap();
         }
         enter(
             &mut app.world_mut().resource_mut::<OnlineState>(),
@@ -1165,11 +1161,10 @@ fn deferred_target_world_stamp_is_withdrawn_but_native_replacement_survives() {
         );
         frame(&mut app, 1);
         assert_eq!(
-            app.world()
-                .resource::<crate::chat::ChatState>()
-                .requested_target
-                .as_deref(),
-            native_replacement.then_some("Native")
+            crate::chat::commands::testing::waiting(&app),
+            native_replacement
+                .then(|| crate::target::Named("Native".into()))
+                .as_ref()
         );
     }
 }
@@ -1180,23 +1175,19 @@ fn deferred_guild_world_stamp_is_withdrawn_but_native_replacement_survives() {
     for (admission, zone) in [(8, "samplezone"), (7, "otherzone")] {
         for native_replacement in [false, true] {
             let mut app = admitted();
-            {
-                let mut chat = app.world_mut().resource_mut::<crate::chat::ChatState>();
-                crate::chat::client_request_in_scope(
-                    "/guildmotd scoped",
-                    &mut chat,
+            app.world_mut()
+                .resource_mut::<eq_client_state::asks::Asks>()
+                .ask_in(
+                    Command::SetMotd("scoped".into()),
                     Some(ExpectedWorld {
                         admission_id: 7,
                         zone: "samplezone".into(),
                     }),
-                )
-                .unwrap()
-                .unwrap();
-                if native_replacement {
-                    crate::chat::client_request("/guildmotd native", &mut chat)
-                        .unwrap()
-                        .unwrap();
-                }
+                );
+            if native_replacement {
+                crate::chat::commands::testing::request_in(&mut app, "/guildmotd native")
+                    .unwrap()
+                    .unwrap();
             }
             enter(
                 &mut app.world_mut().resource_mut::<OnlineState>(),
@@ -1205,8 +1196,10 @@ fn deferred_guild_world_stamp_is_withdrawn_but_native_replacement_survives() {
             );
             frame(&mut app, 1);
             assert_eq!(
-                app.world().resource::<crate::chat::ChatState>().guild_asked,
-                native_replacement.then(|| Command::SetMotd("native".into()))
+                crate::chat::commands::testing::waiting(&app),
+                native_replacement
+                    .then(|| Command::SetMotd("native".into()))
+                    .as_ref()
             );
         }
     }
@@ -1224,8 +1217,8 @@ fn scripted_follow_defers_to_ordinary_follow_without_a_network_command() {
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Running);
     assert!(
         app.world()
-            .resource::<crate::chat::ChatState>()
-            .follow_asked
+            .resource::<eq_client_state::asks::Asks>()
+            .waiting::<crate::motion::Follow>()
             .is_some()
     );
     assert_eq!(
@@ -1250,17 +1243,14 @@ fn scripted_follow_world_stamp_is_withdrawn_but_native_replacement_survives() {
             scoped(&mut app, "slash(\"follow\")\nwait(1000)\n");
             assert!(
                 app.world()
-                    .resource::<crate::chat::ChatState>()
-                    .follow_asked
+                    .resource::<eq_client_state::asks::Asks>()
+                    .waiting::<crate::motion::Follow>()
                     .is_some()
             );
             if native_replacement {
-                crate::chat::client_request(
-                    "/follow",
-                    &mut app.world_mut().resource_mut::<crate::chat::ChatState>(),
-                )
-                .unwrap()
-                .unwrap();
+                crate::chat::commands::testing::request_in(&mut app, "/follow")
+                    .unwrap()
+                    .unwrap();
             }
             enter(
                 &mut app.world_mut().resource_mut::<OnlineState>(),
@@ -1271,8 +1261,8 @@ fn scripted_follow_world_stamp_is_withdrawn_but_native_replacement_survives() {
             refused(&app);
             assert_eq!(
                 app.world()
-                    .resource::<crate::chat::ChatState>()
-                    .follow_asked
+                    .resource::<eq_client_state::asks::Asks>()
+                    .waiting::<crate::motion::Follow>()
                     .is_some(),
                 native_replacement
             );
@@ -1295,8 +1285,8 @@ fn stopping_before_a_follow_step_does_not_queue_follow() {
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Stopped);
     assert!(
         app.world()
-            .resource::<crate::chat::ChatState>()
-            .follow_asked
+            .resource::<eq_client_state::asks::Asks>()
+            .waiting::<crate::motion::Follow>()
             .is_none()
     );
     assert!(received.try_recv().is_err());
@@ -1326,9 +1316,9 @@ fn a_script_runs_a_chat_channel_command_as_typing_does() {
             frame(&mut app, ms);
         }
         assert_eq!(
-            app.world()
-                .resource::<crate::chat::ChatState>()
-                .channel_asked
+            app.world_mut()
+                .resource_mut::<eq_client_state::asks::Asks>()
+                .take_all::<crate::chat_channels::Asked>()
                 .len(),
             queued,
             "{command}"

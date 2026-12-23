@@ -19,6 +19,8 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
         mouse,
         online,
         chat,
+        asks,
+        slash,
         shown,
         item,
         observed,
@@ -67,8 +69,15 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
             // The line runs exactly as a typed one, stamped with the script's
             // admission: the same rules, paces, camp and departures.
             let outbox = observed.1.for_script(script.chat_admission());
-            if let Err(error) =
-                crate::chat::submit_typed_line(command, &mut *chat, &mut *online, &outbox, &qol)
+            if let Err(error) = (crate::chat::commands::Runner {
+                chat: &mut *chat,
+                asks: &mut *asks,
+                commands: slash,
+                online: &mut *online,
+                outbox: &outbox,
+                qol: &qol,
+            })
+            .typed(command)
             {
                 script.stop(&mut *keys, &mut *mouse, &error);
             } else if outbox.sent_chat() {
@@ -89,7 +98,11 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
             let request = crate::socials::Request::parse(command)
                 .unwrap_or_else(|| Err("expected a social control request".into()))
                 .and_then(|request| {
-                    chat.queue_social(request, Some(script.progress.identity.clone()))
+                    crate::socials::queue(
+                        &mut *asks,
+                        request,
+                        Some(script.progress.identity.clone()),
+                    )
                 });
             match request {
                 Ok(()) => {
@@ -133,7 +146,7 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
                 && crate::trade::spawn_use::boat(world, *spawn)
             {
                 let scope = observed.1.script_world(world);
-                chat.interact_with_boat(*spawn, scope);
+                asks.ask_in(crate::piloting::Asked::Touched(*spawn), scope);
                 return;
             }
             if let Err(reason) = observed.2.script_interact(

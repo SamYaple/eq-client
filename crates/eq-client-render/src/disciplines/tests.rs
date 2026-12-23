@@ -335,15 +335,15 @@ fn running(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand
         .insert_resource(names())
         .init_resource::<crate::ViewerSettings>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, run);
     (app, rx)
 }
 
 fn ask(app: &mut App, asked: Asked) -> Vec<String> {
     app.world_mut()
-        .resource_mut::<ChatState>()
-        .disciplines
-        .push(asked);
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(asked);
     app.update();
     app.world()
         .resource::<ChatState>()

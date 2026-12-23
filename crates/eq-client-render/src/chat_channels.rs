@@ -34,7 +34,9 @@
 //!   server." instead (labelled departure `chat-link-down-said`): it only adds
 //!   what the player would otherwise have to guess (reviewer Q3).
 use super::chat::{ChatState, Said};
+use crate::chat::commands::{By, Handled, Line, Ran};
 use eq_client_core::chat::ChatCommand;
+use eq_client_state::{ask, asks::Asks};
 pub(super) mod general;
 use crate::outbox::{self, Outbox};
 use bevy::prelude::*;
@@ -145,19 +147,33 @@ pub(crate) fn typed(input: &str) -> Option<Result<Asked, String>> {
     })
 }
 
+ask!(Asked, Waits, SessionEnds, AnyWorld);
+
+/// The chat server's channel commands, typed or on a button (checklist
+/// 6.509).
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match (typed(line.text)?, line.by) {
+        (Ok(asked), _) => line.ask(asked),
+        (Err(usage), By::Typing) => Err(usage.into()),
+        // This client's usage words, in the program's colour for its own
+        // (R49-12 e).
+        (Err(usage), By::Button) => {
+            line.chat.refuse(Said::own(usage).typed(PLAIN_COLOUR));
+            Ok(Ran::Done)
+        }
+    })
+}
+
 /// Sends the chat channel commands the chat noted, or says why not, and
 /// keeps an `/autojoin` list.
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     outbox: ResMut<Outbox>,
     mut options: Option<ResMut<crate::options::OptionsState>>,
 ) {
-    if chat.channel_asked.is_empty() {
-        return;
-    }
     let world = online.world();
-    for asked in std::mem::take(&mut chat.channel_asked) {
+    for asked in asks.take_all::<Asked>() {
         let text = match asked {
             Asked::Send(text) => text,
             Asked::AutoJoin(list) => {

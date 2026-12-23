@@ -198,6 +198,7 @@ pub(crate) struct InputChanges<'w, 's> {
     outbox: ResMut<'w, crate::outbox::Outbox>,
     controls: ResMut<'w, Controls>,
     chat: ResMut<'w, crate::chat::ChatState>,
+    asks: ResMut<'w, eq_client_state::asks::Asks>,
     /// The session last told to wait for its movement settings.
     told_wait: Local<'s, Option<u64>>,
     input_trace: Local<'s, melee::InputTrace>,
@@ -283,11 +284,15 @@ pub(crate) fn input(params: InputParams, mut changes: InputChanges) {
         reads.keys.pressed = pressed;
     }
     let chat = &mut *changes.chat;
+    let mut follow_asked = changes
+        .asks
+        .take()
+        .map(|super::Follow| eq_client_movement::FollowAsked);
     let output = step(
         &reads,
         &mut StepState {
             controls: &mut changes.controls,
-            follow_asked: &mut chat.follow_asked,
+            follow_asked: &mut follow_asked,
             told_wait: &mut changes.told_wait,
             input_trace: &mut changes.input_trace,
         },

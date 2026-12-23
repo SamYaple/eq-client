@@ -149,6 +149,7 @@ mod tests {
         app.insert_resource(Outbox::new(Some(tx)))
             .init_resource::<crate::confirm::Asked>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, (decline_unasked, crate::confirm::window).chain());
         app.world_mut()
             .resource_mut::<crate::ViewerSettings>()

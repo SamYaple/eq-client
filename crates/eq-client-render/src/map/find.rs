@@ -1,4 +1,5 @@
 //! Local route guidance. It has no game command, movement or targeting sender.
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::Button;
 use crate::{
     Collision, Player, PlayerBody, ViewerSettings,
@@ -19,6 +20,7 @@ use eq_client_core::{
     },
     world::{ClientWorld, Spawn},
 };
+use eq_client_state::{ask, asks::Asks};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -28,9 +30,23 @@ const REACH: f32 = 6.0;
 const MOVED: f32 = 6.0;
 const SEARCH_BUDGET: usize = 500;
 
+/// A `/find`, for the zone entry it was typed in.
 pub(crate) struct Request {
     pub(crate) admission: Option<u64>,
     pub(crate) words: String,
+}
+ask!(Request, Replaces, SessionEnds, AnyWorld);
+
+/// `/find` goes before any command is spelled out: a short form of it is a
+/// game master's command.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("find")?.to_owned();
+    let world = line.online.world();
+    let admission = line
+        .outbox
+        .script_world(world)
+        .map_or(world.session_id(), |script| Some(script.admission_id));
+    Some(line.ask(Request { admission, words }))
 }
 
 #[derive(Resource, Default)]
@@ -233,11 +249,12 @@ pub(super) fn update(
     settings: Res<ViewerSettings>,
     (collision, meshes): (Option<Res<Collision>>, Option<Res<ZoneNavMesh>>),
     player: Query<(&Transform, &PlayerBody), With<Player>>,
-    (mut chat, mut shown, mut guide): (ResMut<ChatState>, ResMut<Shown>, ResMut<Guide>),
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
+    (mut shown, mut guide): (ResMut<Shown>, ResMut<Guide>),
     end_buttons: crate::clicks::Clicks<EndFind>,
 ) {
     let world = online.world();
-    if let Some(request) = chat.find_asked.take() {
+    if let Some(request) = asks.take::<Request>() {
         begin(&mut guide, world, &mut chat, &request);
     }
     if end_buttons.any() {

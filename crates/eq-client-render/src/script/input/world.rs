@@ -33,7 +33,7 @@ pub(in crate::script) struct WorldGesture {
 impl WorldGesture {
     pub(in crate::script) fn new(online: &OnlineState, held: bool, scroll: f32) -> Self {
         Self {
-            scope: crate::script::scope::current(online),
+            scope: online.script_world(),
             preview: None,
             held,
             delta: Vec2::ZERO,

@@ -13,9 +13,11 @@
 //! interface's scale), so a window keeps its place and a list its scroll
 //! across the change. `/uiscale` sets the player's scale by typing, for when
 //! the slider is hard to reach, and `/uiscale` alone returns it to 100 %.
+use crate::chat::commands::{Handled, Line};
 use crate::{loading::Loading, login::FrontEnd, online::OnlineState};
 use bevy::{prelude::*, window::PrimaryWindow};
 use eq_client_core::options::Level;
+use eq_client_state::{ask, asks::Asks};
 
 /// Lays the interface out at one unit to a pixel while an official
 /// full-window screen is drawn, and at the desktop's scaling times the
@@ -57,15 +59,29 @@ pub(crate) fn typed(input: &str) -> Option<Result<u16, String>> {
     })
 }
 
+/// A `/uiscale`, waiting to set the interface scale, in percent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Scale(pub(crate) u16);
+ask!(Scale, Replaces, Taken, AnyWorld);
+
+/// `/uiscale`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match typed(line.text)? {
+        Ok(percent) => line.ask(Scale(percent)),
+        Err(usage) => Err(usage.into()),
+    })
+}
+
 /// Sets the interface scale a typed `/uiscale` asked for, and says so.
 fn request(
     chat: Option<ResMut<crate::chat::ChatState>>,
+    mut asks: ResMut<Asks>,
     options: Option<ResMut<crate::options::OptionsState>>,
 ) {
     let (Some(mut chat), Some(mut options)) = (chat, options) else {
         return;
     };
-    let Some(percent) = chat.ui_scale.take() else {
+    let Some(Scale(percent)) = asks.take() else {
         return;
     };
     if options.options.level(Level::UiScale) != percent {
@@ -268,6 +284,7 @@ mod tests {
     fn a_typed_uiscale_sets_the_interface_scale_and_says_so() {
         let mut app = App::new();
         app.init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .init_resource::<crate::options::OptionsState>()
             .add_systems(Update, request);
         app.world_mut()
@@ -275,8 +292,7 @@ mod tests {
             .options
             .set_level(Level::UiScale, 50);
         let ask = |app: &mut App, line: &str| {
-            let mut chat = app.world_mut().resource_mut::<crate::chat::ChatState>();
-            let asked = crate::chat::client_request(line, &mut chat);
+            let asked = crate::chat::commands::testing::request_in(app, line);
             app.update();
             asked
         };

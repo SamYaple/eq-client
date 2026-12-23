@@ -1,5 +1,6 @@
 //! Explicit read-only Bazaar requests through the ordinary UI and outbox.
 //! Opening, resetting and refreshing the local trader list send nothing.
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::Button;
 use crate::keys::{Holder, Keyboard};
 use crate::{
@@ -21,6 +22,7 @@ use eq_client_core::{
     bazaar::BazaarCommand,
     world::{BazaarRequest, ClientWorld},
 };
+use eq_client_state::{ask, asks::Asks};
 use std::time::Instant;
 
 mod choices;
@@ -34,11 +36,17 @@ mod reopen_tests;
 mod tests;
 mod view;
 
-/// Queued slash opening and its current generation gate, cleared together.
-#[derive(Default)]
-pub(crate) struct Opening {
-    pub(crate) pending: bool,
-    pub(crate) titanium: bool,
+/// A `/bazaar`, waiting to open the search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Open;
+ask!(Open, Replaces, SessionEnds, AnyWorld);
+
+/// `/bazaar`, where the server's client has the search.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    if !line.online.world().bazaar_ui_supported() {
+        return None;
+    }
+    line.words("bazaar").map(|_| line.ask(Open))
 }
 pub(crate) use form::{Field, Form};
 #[cfg(test)]
@@ -143,12 +151,12 @@ fn follow(
     mut form: ResMut<Form>,
     online: Res<OnlineState>,
     shown: Res<Shown>,
-    mut chat: ResMut<ChatState>,
+    mut asks: ResMut<Asks>,
     mut typing: ResMut<Typing>,
     mut dropdowns: Query<&mut crate::skinned::DropDown>,
 ) {
     if form.follow(online.connection_revision, online.world()) {
-        chat.bazaar.pending = false;
+        asks.withdraw::<Open>();
         typing.set(Holder::Bazaar, false);
         for mut dropdown in &mut dropdowns {
             dropdown.clear_bazaar(&mut commands);
@@ -157,17 +165,17 @@ fn follow(
     if !shown.displayed(WindowId::BazaarSearch) {
         form.hidden();
     }
-    chat.bazaar.titanium = online.world().bazaar_ui_supported();
 }
 
 /// `/bazaar` opens; the ordinary window key separately toggles.
 fn open(
-    mut chat: ResMut<ChatState>,
+    mut asks: ResMut<Asks>,
+    online: Res<OnlineState>,
     mut shown: ResMut<Shown>,
     mut stack: ResMut<Stack>,
     mut form: ResMut<Form>,
 ) {
-    if std::mem::take(&mut chat.bazaar.pending) && chat.bazaar.titanium {
+    if asks.take::<Open>().is_some() && online.world().bazaar_ui_supported() {
         if !shown.displayed(WindowId::BazaarSearch) {
             form.hidden();
         }

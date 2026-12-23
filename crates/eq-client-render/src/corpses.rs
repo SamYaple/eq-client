@@ -20,8 +20,10 @@
 use super::chat::{ChatState, Said, system_line};
 use super::hud::messages::Messages;
 use super::online::OnlineState;
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::{SpawnKind, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 use std::collections::BTreeSet;
 
 /// The help lines with no word.
@@ -167,7 +169,7 @@ fn grouped(world: &ClientWorld, owner: &str) -> bool {
 /// Answers a `/hidecorpses` the chat noted, and forgets hidden corpses the
 /// zone no longer holds.
 pub(crate) fn run(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     messages: Option<Res<Messages>>,
     settings: Option<Res<crate::ViewerSettings>>,
@@ -175,7 +177,7 @@ pub(crate) fn run(
 ) {
     let world = online.world();
     hidden.follow(world);
-    if let Some(words) = chat.hide_corpses.take() {
+    if let Some(Hide(words)) = asks.take() {
         let client = settings.map_or_else(Default::default, |settings| settings.0.installed_client);
         let empty = Messages::default();
         let messages = messages.as_deref().unwrap_or(&empty);
@@ -222,6 +224,17 @@ fn answer(
 /// Which corpses are hidden, without the system that hides them.
 pub(crate) fn state(app: &mut App) {
     app.init_resource::<HiddenCorpses>();
+}
+
+/// A `/hidecorpses` with the words after it, waiting for [`run`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Hide(pub(crate) String);
+ask!(Hide, Replaces, SessionEnds, AnyWorld);
+
+/// `/hidecorpses`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("hidecorpses")?.to_owned();
+    Some(line.ask(Hide(words)))
 }
 
 /// Registers `/hidecorpses`: its answer, and the hidden corpses it keeps.

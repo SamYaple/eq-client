@@ -221,6 +221,17 @@ entries; a process-wide map of strong handles is not an eviction policy.
 Independent file/document jobs use their own generation or profile identity;
 they should not be invalidated merely because the player zones.
 
+A slash command belongs to its feature. The feature has a function that takes
+its command from a typed line (`chat::commands::Line`) or leaves it, and
+`slash_commands.rs` lists those functions in the order they are tried. The chat
+names none of them, and a typed line, a social, a script and a button all run
+through the same `Runner`. What a system asks another system to do is a type of
+the feature's own, made an ask with `eq_client_state::ask!`, and it waits in
+`Asks` until the feature takes it. Its line says whether a second ask replaces
+the first or waits behind it, and what becomes of it when the zone or the
+session ends or when the script that asked has left its world. Do not add a
+field to `ChatState` for such a request.
+
 An enqueued command is not a successful action. `Outbox` refuses what it cannot
 send, such as a command while the queue is full; what it sends settles only when
 the session reports the answer. The session holds what an operation uses until

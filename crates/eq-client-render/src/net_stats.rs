@@ -7,7 +7,8 @@
 //! 30 seconds in a zone), 0 until it has measured them; typing it sends
 //! nothing.
 
-use crate::chat::{ChatState, Said, system_line};
+use crate::chat::commands::{Handled, Line, Ran};
+use crate::chat::{Said, system_line};
 use eq_client_core::PingTimes;
 
 /// The heading's colour.
@@ -16,15 +17,6 @@ const HEADING_COLOUR: u32 = 0xf;
 const COLOUR: u32 = 0xa;
 /// Three non-breaking spaces.
 const INDENT: &str = "\u{a0}\u{a0}\u{a0}";
-
-/// Whether a spelled line is `/netstats`, whatever follows it.
-pub(crate) fn typed(command: &str) -> bool {
-    command.strip_prefix('/').is_some_and(|rest| {
-        rest.split(char::is_whitespace)
-            .next()
-            .is_some_and(|word| word.eq_ignore_ascii_case("netstats"))
-    })
-}
 
 /// The lines `/netstats` prints for `ping`.
 pub(crate) fn lines(ping: PingTimes) -> Vec<Said> {
@@ -45,11 +37,13 @@ pub(crate) fn lines(ping: PingTimes) -> Vec<Said> {
         .collect()
 }
 
-/// Prints `/netstats`.
-pub(crate) fn run(chat: &mut ChatState, ping: PingTimes) {
-    for line in lines(ping) {
-        chat.history.push(system_line(line));
+/// `/netstats`, whatever follows it, prints them.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.words("netstats")?;
+    for said in lines(line.online.ping) {
+        line.chat.history.push(system_line(said));
     }
+    Some(Ok(Ran::Done))
 }
 
 #[cfg(test)]
@@ -58,10 +52,18 @@ mod tests {
 
     #[test]
     fn only_the_word_netstats_is_netstats() {
-        assert!(typed("/netstats"));
-        assert!(typed("/NetStats more"));
-        assert!(!typed("/netstatsx"));
-        assert!(!typed("netstats"));
+        let lines = |line: &str| {
+            let mut chat = crate::chat::ChatState::default();
+            let mut asks = eq_client_state::asks::Asks::default();
+            let _ = crate::chat::commands::testing::request(line, (&mut chat, &mut asks));
+            chat.history
+                .lines(eq_client_core::chat::ChatTab::System)
+                .len()
+        };
+        assert_eq!(lines("/netstats"), 7);
+        assert_eq!(lines("/NetStats more"), 7);
+        assert_eq!(lines("/netstatsx"), 0);
+        assert_eq!(lines("netstats"), 0);
     }
 
     #[test]

@@ -163,6 +163,7 @@ fn the_answer_system_sends_once_and_says_the_line() {
     ]))
     .insert_resource(Outbox::new(Some(queue)))
     .init_resource::<ChatState>()
+    .init_resource::<eq_client_state::asks::Asks>()
     .add_systems(Update, answers);
     for (asked, expected) in [
         (
@@ -174,7 +175,9 @@ fn the_answer_system_sends_once_and_says_the_line() {
             ClientCommand::Casting(Stamp::now(5).on(CastCommand::Stop)),
         ),
     ] {
-        app.world_mut().resource_mut::<ChatState>().slash = Some(asked);
+        app.world_mut()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(asked);
         app.update();
         let sent = received.try_recv().unwrap();
         assert_eq!(
@@ -203,8 +206,11 @@ fn a_plain_assist_takes_the_target_and_says_two_lines_without_one() {
     app.insert_resource(admitted(vec![Capability::Assisting]))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
-    app.world_mut().resource_mut::<ChatState>().slash = Some(Asked::Assist);
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(Asked::Assist);
     app.update();
     assert!(received.try_recv().is_err());
     let lines: Vec<String> = app
@@ -219,7 +225,9 @@ fn a_plain_assist_takes_the_target_and_says_two_lines_without_one() {
     app.world_mut()
         .resource_mut::<OnlineState>()
         .select_target(Some(9));
-    app.world_mut().resource_mut::<ChatState>().slash = Some(Asked::Assist);
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(Asked::Assist);
     app.update();
     assert!(matches!(
         received.try_recv().unwrap(),
@@ -247,9 +255,12 @@ fn a_server_without_assisting_keeps_the_answers_from_before_r46() {
     app.insert_resource(admitted(Vec::new()))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
     let ask = |app: &mut App| {
-        app.world_mut().resource_mut::<ChatState>().slash = Some(Asked::Assist);
+        app.world_mut()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(Asked::Assist);
         app.update();
         assert!(received.try_recv().is_err());
         app.world().resource::<ChatState>().newest()
@@ -434,8 +445,11 @@ fn the_answer_system_sends_a_challenge_once() {
     app.insert_resource(targeting(Some(12)))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
-    app.world_mut().resource_mut::<ChatState>().slash = Some(Asked::Duel { named: false });
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(Asked::Duel { named: false });
     app.update();
     assert!(matches!(
         received.try_recv(),
@@ -519,8 +533,11 @@ fn the_answer_system_sends_lfg_once() {
     app.insert_resource(admitted(vec![Capability::LookingForGroup]))
         .insert_resource(Outbox::new(Some(queue)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answers);
-    app.world_mut().resource_mut::<ChatState>().slash = Some(Asked::Lfg(LfgWords::On));
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(Asked::Lfg(LfgWords::On));
     app.update();
     assert!(matches!(
         received.try_recv(),
@@ -556,12 +573,15 @@ fn assisting() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
         .insert_resource(Outbox::new(Some(queue)))
         .insert_resource(crate::options::OptionsState::default())
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, assist_named);
     (app, received)
 }
 
 fn assist_with(app: &mut App, words: &str) -> Vec<String> {
-    app.world_mut().resource_mut::<ChatState>().assist_words = Some(words.into());
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::slash::Assist(words.into()));
     app.update();
     app.world()
         .resource::<ChatState>()

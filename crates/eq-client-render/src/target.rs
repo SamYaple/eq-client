@@ -9,6 +9,7 @@ pub(crate) mod raid_row;
 mod world_drop;
 use super::{entities::NearbyEntities, online::OnlineState};
 use crate::changes::SetField;
+use crate::chat::commands::{Handled, Line};
 use crate::theme::{self, Size};
 use crate::{keys::Act, outbox::Outbox};
 use bevy::{prelude::*, window::PrimaryWindow};
@@ -19,6 +20,7 @@ use eq_client_core::{
     ClientCommand, SpawnKind,
     targeting::{self, cycle},
 };
+use eq_client_state::{ask, asks::Asks};
 use picking::PosedBox;
 
 #[derive(Component)]
@@ -135,7 +137,7 @@ pub(super) fn input(
     ),
     windows: Query<&Window, With<PrimaryWindow>>,
     mut online: ResMut<OnlineState>,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     outbox: ResMut<Outbox>,
     (ui, escape, target_clear, presses, mut trade, messages, options): (
         super::windows::pointer::PointerUi,
@@ -174,7 +176,10 @@ pub(super) fn input(
     let row_requested = raid_target
         .as_deref_mut()
         .and_then(|pending| pending.take(&online, keys.safe_locked(), rule));
-    let requested = chat.requested_target.take().or(row_requested);
+    let requested = asks
+        .take::<Named>()
+        .map(|Named(name)| name)
+        .or(row_requested);
     // The server's answer to an assist names a spawn it knows near the one
     // assisted, which may lie past the drawn ones.
     let assisted = online
@@ -1393,6 +1398,18 @@ impl crate::skinned::SkinWindow for Skin {
     fn centers(&self, kind: Option<u32>) -> bool {
         kind == Some(28)
     }
+}
+
+/// A target asked for by name, waiting for the selection to find it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Named(pub(crate) String);
+ask!(Named, Replaces, SessionEnds, TheirWorld);
+
+/// `/target Name`: underscores match spaces, as in spawn names. An empty name
+/// goes on too: the selection says the program's line for it (read R49-33 b).
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let name = line.words("target")?.trim().replace('_', " ");
+    Some(line.ask(Named(name)))
 }
 
 #[cfg(test)]

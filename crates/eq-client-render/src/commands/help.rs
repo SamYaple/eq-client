@@ -1,11 +1,13 @@
 //! Local slash-help listings. Being listed never authorizes a command.
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
     online::OnlineState,
 };
 use bevy::prelude::*;
-use eq_client_core::{GameDialect, world::ClientWorld};
+use eq_client_core::GameDialect;
+use eq_client_state::{ask, asks::Asks};
 
 const COLOUR: u32 = 0x111;
 
@@ -31,23 +33,19 @@ const CATEGORIES: [(Category, u32, &str); 5] = [
     (Category::Chat, 13124, "chat"),
 ];
 
-/// Queue the local response after normal command spelling, never a send.
-pub(crate) fn request(input: &str, chat: &mut ChatState, world: &ClientWorld) -> bool {
-    if !reads_help(world.generation()) {
-        return false;
-    }
-    let Some(command) = input.strip_prefix('/') else {
-        return false;
-    };
-    let (command_name, tail) = command
-        .split_once(char::is_whitespace)
-        .unwrap_or((command, ""));
-    if !command_name.eq_ignore_ascii_case("help") {
-        return false;
+/// A `/help` with the words after it, waiting for [`answer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) String);
+ask!(Asked, Waits, SessionEnds, AnyWorld);
+
+/// `/help`, which the client answers itself where its program does.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    if !reads_help(line.online.world().generation()) {
+        return None;
     }
     // The dispatcher skips separators before the tail, not trailing words.
-    chat.help_asked.push(tail.trim_start().to_owned());
-    true
+    let words = line.words("help")?.trim_start().to_owned();
+    Some(line.ask(Asked(words)))
 }
 
 fn category(tail: &str, messages: Option<&Messages>) -> Option<Category> {
@@ -109,15 +107,15 @@ fn lines(tail: &str, messages: Option<&Messages>) -> Vec<Said> {
 
 /// Resolve installed labels and append responses to the real chat history.
 pub(crate) fn answer(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     messages: Option<Res<Messages>>,
 ) {
-    let requests = std::mem::take(&mut chat.help_asked);
+    let requests = asks.take_all::<Asked>();
     if !reads_help(online.world().generation()) {
         return;
     }
-    for request in requests {
+    for Asked(request) in requests {
         for line in lines(&request, messages.as_deref()) {
             chat.history.push(system_line(line));
         }

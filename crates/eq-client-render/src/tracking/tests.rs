@@ -171,14 +171,15 @@ fn answering(class: Option<u32>) -> App {
     app.insert_resource(online)
         .insert_resource(crate::options::OptionsState::default())
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, answer_option);
     app
 }
 
 fn answer(app: &mut App, option: TrackOption) -> Option<String> {
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .track_option = Some(option);
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(option);
     app.update();
     app.world()
         .resource::<crate::chat::ChatState>()

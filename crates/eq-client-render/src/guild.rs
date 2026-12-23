@@ -18,6 +18,7 @@
 //! (6.412). `/guildremove` and `/guildleader` name a member of the list
 //! the server sent, spelled as the list spells them, before they say their
 //! line, the rule the session applies before it sends (6.411).
+use crate::chat::commands::{Handled, Line};
 use crate::chat::{ChatState, Said, system_line};
 use crate::confirm::{Answer, Asked as Dialog, Question};
 use crate::contacts::abbreviates;
@@ -32,6 +33,7 @@ use eq_client_core::{
     world::{ClientWorld, GuildInvitation},
 };
 use eq_client_core::{guild::GuildCommand, stamp::Stamp};
+use eq_client_state::{ask, asks::Asks};
 use std::time::Instant;
 
 pub(crate) mod management;
@@ -585,14 +587,14 @@ fn disband(
 pub(crate) fn commands(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     messages: Option<Res<Messages>>,
     mut dialog: ResMut<Dialog>,
     real: crate::real_clock::RealClock,
 ) {
     let empty = Messages::default();
     let messages = messages.as_deref().unwrap_or(&empty);
-    let asked = chat.guild_asked.take();
+    let asked = asks.take::<Command>();
     disband(
         (&online, &outbox, &mut chat),
         &mut dialog,
@@ -620,6 +622,14 @@ pub(crate) fn state(app: &mut App) {
     app.init_resource::<Invitations>()
         .init_resource::<management::State>()
         .init_resource::<notes::State>();
+}
+
+ask!(Command, Replaces, SessionEnds, TheirWorld);
+
+/// The guild's commands.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Command::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// Registers the guild: invitations, the chat's guild commands, and the roster
@@ -812,6 +822,7 @@ mod tests {
         app.insert_resource(online)
             .insert_resource(Outbox::new(Some(tx)))
             .init_resource::<ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .insert_resource(Invitations {
                 asking: Some(GuildInvitation {
                     inviter: "Inviter".into(),

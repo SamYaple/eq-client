@@ -118,6 +118,7 @@ fn user_color_reads_kinds_channels_resets_and_pages() {
 fn app() -> App {
     let mut app = App::new();
     app.init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(OptionsState::default())
         .init_resource::<ParticleDensity>()
         .init_resource::<ReportedSettings>()
@@ -182,10 +183,12 @@ fn run(app: &mut App, line: &str) -> Vec<String> {
         .history
         .lines(ChatTab::All)
         .len();
-    app.world_mut().resource_mut::<ChatState>().local_setting = Some((typed(line), ChatTab::All));
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::local_settings::Asked(typed(line), ChatTab::All));
     app.update();
+    assert_eq!(crate::chat::commands::testing::waiting::<Asked>(app), None);
     let chat = app.world().resource::<ChatState>();
-    assert!(chat.local_setting.is_none());
     chat.history
         .lines(ChatTab::All)
         .into_iter()
@@ -383,13 +386,14 @@ fn clear_chat_hides_the_tab_but_keeps_the_history() {
 #[test]
 fn a_script_or_a_typed_line_reaches_the_commands_locally() {
     let mut chat = ChatState::default();
+    let mut asks = eq_client_state::asks::Asks::default();
     assert_eq!(
-        crate::chat::client_request("/clearchat", &mut chat),
+        crate::chat::commands::testing::request("/clearchat", (&mut chat, &mut asks)),
         Some(Ok(()))
     );
     assert_eq!(
-        chat.local_setting,
-        Some((LocalSetting::ClearChat, ChatTab::All))
+        asks.take(),
+        Some(Asked(LocalSetting::ClearChat, ChatTab::All))
     );
 }
 

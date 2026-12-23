@@ -376,6 +376,7 @@ fn deletion_buttons_require_confirmation_and_keep_queued_state_when_closed() {
     crate::keys::testing::install(&mut app);
     app.init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<SpellNames>()
         .insert_resource({
             let mut online = online;
@@ -496,6 +497,7 @@ fn minimized_book_stays_collapsed_while_spell_rows_refresh() {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<super::super::windows::DragState>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<super::super::hud::HudState>()
         .insert_resource(crate::online::OnlineState::new(false))
         .init_resource::<SpellNames>()
@@ -571,6 +573,7 @@ fn opening_book_shows_server_slots_and_chat_typing_does_not_toggle_it() {
         .init_resource::<BookView>()
         .init_resource::<BookSelection>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<super::super::hud::HudState>()
         .insert_resource({
             let mut online = crate::online::OnlineState::new(false);

@@ -167,6 +167,8 @@ fn a_gem_clicked_with_a_spell_from_the_book_memorizes_it_instead_of_casting() {
         .insert_resource(crate::outbox::Outbox::new(Some(tx)))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<GemPress>()
         .init_resource::<HudState>()
         .init_resource::<hotbar::Bindings>()
@@ -347,6 +349,8 @@ fn bar_app(tx: std::sync::mpsc::SyncSender<ClientCommand>) -> App {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<GemPress>()
         .init_resource::<hotbar::Bindings>()
         .init_resource::<crate::spellbook::SpellNames>()
@@ -896,9 +900,8 @@ fn a_hotbuttons_camp_and_group_kinds_send_what_their_buttons_send() {
     assert!(rx.try_recv().is_err());
     assert!(
         app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .follow_asked
-            .take()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .take::<crate::motion::Follow>()
             .is_some()
     );
     tap(&mut app, KeyCode::Digit3);
@@ -945,7 +948,12 @@ fn the_actions_follow_hotbutton_accepts_an_invitation_without_starting_movement(
             invitation_id: id,
         }
     );
-    assert!(app.world().resource::<ChatState>().follow_asked.is_none());
+    assert!(
+        app.world()
+            .resource::<eq_client_state::asks::Asks>()
+            .waiting::<crate::motion::Follow>()
+            .is_none()
+    );
     assert_eq!(
         rx.try_recv().err(),
         Some(std::sync::mpsc::TryRecvError::Empty)
@@ -1322,6 +1330,8 @@ fn gem_clicks_cast_or_forget_without_predicting_slots_and_chat_blocks_actions() 
         .insert_resource(crate::outbox::Outbox::new(Some(tx)))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<GemPress>()
         .init_resource::<HudState>()
         .init_resource::<hotbar::Bindings>()

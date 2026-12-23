@@ -200,6 +200,7 @@ fn app(
             ..default()
         }))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, run);
     (app, rx)
 }
@@ -209,9 +210,15 @@ fn said_emotes_send_their_text_then_their_animation_in_order() {
     let online = world(&[(10, "Gnome00", (10.0, 0.0, 0.0))]);
     let (mut app, rx) = app(online, eq_client_assets::ui::InstalledClient::Titanium);
     // Two in one frame, as a social's lines queue them.
-    let mut chat = app.world_mut().resource_mut::<ChatState>();
-    chat.emotes.push((emote("wave").case, String::new()));
-    chat.emotes.push((emote("grin").case, "gnome".into()));
+    for (name, words) in [("wave", ""), ("grin", "gnome")] {
+        crate::chat::commands::testing::ask(
+            &mut app,
+            Asked {
+                case: emote(name).case,
+                words: words.into(),
+            },
+        );
+    }
     app.update();
     let sent: Vec<_> = rx.try_iter().collect();
     assert!(
@@ -245,10 +252,13 @@ fn said_emotes_send_their_text_then_their_animation_in_order() {
 fn the_mac_era_client_keeps_its_earlier_answer() {
     let online = world(&[]);
     let (mut app, rx) = app(online, eq_client_assets::ui::InstalledClient::EqMac);
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .emotes
-        .push((emote("wave").case, String::new()));
+    crate::chat::commands::testing::ask(
+        &mut app,
+        Asked {
+            case: emote("wave").case,
+            words: String::new(),
+        },
+    );
     app.update();
     assert!(rx.try_recv().is_err());
     let chat = app.world().resource::<ChatState>();

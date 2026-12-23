@@ -26,7 +26,7 @@ pub(crate) use layout::Constrained;
 pub(super) use layout::Layouts;
 pub(crate) use registry::{Layer, Opening, Placement, Toggle, WindowId};
 pub(crate) use show::ShownFiles;
-pub(crate) use stack::{SelectorButton, Shown, Stack, restack_popups};
+pub(crate) use stack::{SelectorButton, Shown, Stack, Toggled, restack_popups};
 #[cfg(test)]
 pub(crate) use stack::{raise, raise_opened, restack, toggle};
 pub(crate) use store::Store as LayoutFiles;

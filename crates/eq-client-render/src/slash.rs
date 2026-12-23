@@ -13,6 +13,7 @@
 //! today's answer.
 use super::chat::{ChatState, Said};
 use super::hud::messages::Messages;
+use crate::chat::commands::{Handled, Line};
 use crate::outbox::{self, Outbox};
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
@@ -20,6 +21,7 @@ use eq_client_core::confirmations::DuelCommand;
 use eq_client_core::settings::SettingCommand;
 use eq_client_core::socials::SocialCommand;
 use eq_client_core::{Capability, ClientCommand, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 
 /// `/yell`'s line, said as the yell goes (0x46791a).
 const YELLED: u32 = 0x331f;
@@ -305,7 +307,7 @@ fn unassisted(client: eq_client_assets::ui::InstalledClient, messages: &Messages
 /// Answers a `/yell`, `/stopcast`, plain `/assist` or `/duel` the chat
 /// noted: the line, then the send.
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     outbox: ResMut<Outbox>,
     messages: Option<Res<Messages>>,
@@ -314,7 +316,7 @@ pub(super) fn answers(
         Option<Res<crate::ViewerSettings>>,
     ),
 ) {
-    let Some(asked) = chat.slash.take() else {
+    let Some(asked) = asks.take::<Asked>() else {
         return;
     };
     let empty = Messages::default();
@@ -429,7 +431,7 @@ fn assist_words(words: &str, world: &ClientWorld, messages: &Messages) -> Assist
 /// (checklist 6.490). Elsewhere, the word names a player in the zone, as
 /// this client took it before.
 pub(super) fn assist_named(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     outbox: ResMut<Outbox>,
     messages: Option<Res<Messages>>,
@@ -438,7 +440,7 @@ pub(super) fn assist_named(
         Option<ResMut<crate::options::OptionsState>>,
     ),
 ) {
-    let Some(words) = chat.assist_words.take() else {
+    let Some(Assist(words)) = asks.take() else {
         return;
     };
     let empty = Messages::default();
@@ -451,7 +453,7 @@ pub(super) fn assist_named(
         });
     };
     if !client.runs_r46_forms() {
-        match super::chat::assisted(&words, &online) {
+        match crate::game_commands::assisted(&words, &online) {
             Ok(spawn_id) => assist(spawn_id),
             Err(refusal) => chat.refuse(Said::own(refusal)),
         }
@@ -483,6 +485,25 @@ pub(super) fn assist_named(
         AssistWords::Named(Some(spawn_id)) => assist(spawn_id),
         AssistWords::Named(None) => (),
     }
+}
+
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/yell`, `/stopcast`, a plain `/assist`, `/duel`, `/decline` and `/lfg`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
+}
+
+/// An `/assist` with words after it, waiting for [`assist_named`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Assist(pub(crate) String);
+ask!(Assist, Replaces, SessionEnds, AnyWorld);
+
+/// `/assist` with words after it.
+pub(crate) fn assist_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("assist")?.trim();
+    (!words.is_empty()).then(|| line.ask(Assist(words.to_owned())))
 }
 
 /// Registers the answers to `/yell`, `/stopcast`, `/duel` and `/assist`, plain

@@ -194,6 +194,7 @@ fn attacking(
         .insert_resource(settings)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(Messages::parse(
             "EQST0002\n0 0\n12370 On.\n12371 Off.\n12696 Self.\n12697 Nobody.\n",
         ))
@@ -219,23 +220,15 @@ fn press(app: &mut App) {
 /// Exercise the actual typed/social route or button route, before the
 /// combat system consumes the request on its next frame.
 fn attack_line(app: &mut App, line: &str, button: bool) -> Result<(), String> {
-    let world = app.world_mut();
-    let mut online = world
-        .remove_resource::<crate::online::OnlineState>()
-        .unwrap();
-    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
-    let outbox = world.remove_resource::<crate::outbox::Outbox>().unwrap();
-    let settings = eq_client_core::qol::Settings::default();
     let result = if button {
-        crate::chat::run_game_command(line, &mut online, &outbox, &mut chat, &settings);
+        crate::chat::commands::testing::button_in(app, line);
         Ok(())
     } else {
-        crate::chat::submit_typed_line(line, &mut chat, &mut online, &outbox, &settings)
+        crate::chat::commands::testing::typed_in(app, line)
     };
-    world.insert_resource(online);
-    world.insert_resource(chat);
-    world.insert_resource(outbox);
-    world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
     result
 }
 
@@ -385,8 +378,8 @@ fn bare_attack_refusals_do_not_mutate_or_replay_after_target_or_admission_change
             );
         } else {
             app.world_mut()
-                .resource_mut::<crate::chat::ChatState>()
-                .forget_admission();
+                .resource_mut::<eq_client_state::asks::Asks>()
+                .forget(eq_client_state::asks::Moment::SessionEnded);
         }
         app.update();
         assert!(rx.try_recv().is_err());
@@ -464,8 +457,8 @@ fn explicit_attack_does_not_replay_into_a_new_admission_or_after_forgetting() {
     assert!(!attack(&app).on());
     attack_line(&mut app, "/attack on", false).unwrap();
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .forget_admission();
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .forget(eq_client_state::asks::Moment::SessionEnded);
     app.update();
     assert!(rx.try_recv().is_err());
 }

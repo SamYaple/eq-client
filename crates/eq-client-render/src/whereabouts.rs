@@ -34,9 +34,11 @@
 //! there it is refused for now.
 use super::chat::{ChatState, Said};
 use super::hud::messages::Messages;
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{whereabouts, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 
 /// Which the player asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -383,14 +385,14 @@ const GUILD_STATUS_TYPE: u32 = 0x111;
 /// chat noted,
 /// in the chat.
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     messages: Option<Res<Messages>>,
     settings: Res<crate::ViewerSettings>,
     real: crate::real_clock::RealClock,
     alarm: Option<Res<crate::alarm::Alarm>>,
 ) {
-    let Some(asked) = chat.asked.take() else {
+    let Some(asked) = asks.take::<Asked>() else {
         return;
     };
     let empty = Messages::default();
@@ -412,6 +414,14 @@ pub(super) fn answers(
         }
         Err(refusal) => chat.history.push(super::chat::system_line(refusal)),
     }
+}
+
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/loc`, `/time`, `/charinfo`, `/guildstatus` and `/played`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// Registers the answers to `/loc`, `/time`, `/charinfo`, `/guildstatus` and

@@ -11,8 +11,10 @@
 //! The program saves its choices to `eqclient.ini`; this client keeps them
 //! per character in its own settings and never writes the installation's
 //! files.
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::options::{Toggle, USER_COLOR_KINDS};
+use eq_client_state::{ask, asks::Asks};
 
 /// The lines of an on/off command, each a line id with our fallback:
 /// its usage lines when no word was given, and its state lines, on then
@@ -780,9 +782,25 @@ fn mouse_speed_lines(
     lines
 }
 
+/// A local-settings command, with the chat tab it was typed in, waiting for
+/// [`apply`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Asked(
+    pub(crate) LocalSetting,
+    pub(crate) eq_client_core::chat::ChatTab,
+);
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// The local-settings commands. They change only this client.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let setting = LocalSetting::typed(line.text)?;
+    let tab = line.chat.active_tab();
+    Some(line.ask(Asked(setting, tab)))
+}
+
 /// Runs a typed local-settings command and says its lines.
 pub(crate) fn apply(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     messages: Option<Res<crate::hud::messages::Messages>>,
     mut options: ResMut<crate::options::OptionsState>,
     mut density: ResMut<ParticleDensity>,
@@ -790,7 +808,7 @@ pub(crate) fn apply(
     fullscreen: Option<ResMut<crate::window_mode::Asked>>,
     (mut reported, settings): (ResMut<ReportedSettings>, Option<Res<crate::ViewerSettings>>),
 ) {
-    let Some((setting, tab)) = chat.local_setting.take() else {
+    let Some(Asked(setting, tab)) = asks.take() else {
         return;
     };
     let said = |id: u32, arguments: &[String], fallback: &str| {

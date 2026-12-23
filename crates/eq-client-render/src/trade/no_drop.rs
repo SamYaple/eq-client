@@ -4,6 +4,7 @@
 //! or as the option allows; otherwise the dialog asks (string 0x818) for 20
 //! seconds, and a question not answered by then takes nothing.
 use super::TradeState;
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, system_line},
     confirm::{Answer, Asked, Question},
@@ -18,6 +19,7 @@ use eq_client_core::{
     no_drop::{LootNoDrop, is_no_drop},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// The question's string.
 pub(crate) const QUESTION: u32 = 0x818;
@@ -194,12 +196,12 @@ fn take(
 /// or one that names no choice, lists the three (checklist 6.487 for the
 /// latter). A client whose loot click never asks keeps today's answer.
 pub(crate) fn command(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut options: ResMut<OptionsState>,
     messages: Option<Res<Messages>>,
     settings: Option<Res<crate::ViewerSettings>>,
 ) {
-    let Some(words) = chat.loot_no_drop.take() else {
+    let Some(Wanted(words)) = asks.take() else {
         return;
     };
     let client = settings.map_or_else(Default::default, |settings| settings.0.installed_client);
@@ -227,6 +229,17 @@ pub(crate) fn command(
             }
         }
     }
+}
+
+/// A `/lootnodrop` with the words after it, waiting for [`command`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Wanted(pub(crate) String);
+ask!(Wanted, Replaces, SessionEnds, AnyWorld);
+
+/// `/lootnodrop`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("lootnodrop")?.to_owned();
+    Some(line.ask(Wanted(words)))
 }
 
 #[cfg(test)]

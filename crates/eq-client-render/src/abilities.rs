@@ -6,6 +6,7 @@
 //! timer runs. A click uses one, and Ctrl and a number binds the one
 //! under the pointer to the action bar, as gems and items bind. The session
 //! says why an ability did not go.
+use crate::chat::commands::{Handled, Line};
 use crate::{online::OnlineState, outbox::Outbox, theme};
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
@@ -13,6 +14,7 @@ use eq_client_core::abilities::SkillCommand;
 use eq_client_core::{
     ClientCommand, abilities::Ability, hotbar::Binding, knights::KnightAbility, world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// A page of the Actions window that holds ability buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,7 +196,7 @@ fn press(
     button: AbilityButton,
     online: &OnlineState,
     outbox: &Outbox,
-    chat: &mut crate::chat::ChatState,
+    (chat, asks): (&mut crate::chat::ChatState, &mut Asks),
     choices: &Choices,
     input: PressInput<'_>,
 ) {
@@ -223,7 +225,7 @@ fn press(
         }
         // The same use as `/discipline` and the Combat Abilities window.
         Some(Binding::Discipline(spell)) => {
-            chat.disciplines.push(crate::disciplines::Asked::Use(spell));
+            asks.ask(crate::disciplines::Asked::Use(spell));
         }
         _ => (),
     }
@@ -243,7 +245,7 @@ type AbilityInputs<'w> = (
 pub(crate) fn input(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     buttons: crate::clicks::Clicks<AbilityButton>,
     liquid: crate::motion::Liquid,
     (choices, mut picker, messages, names): AbilityInputs,
@@ -259,7 +261,7 @@ pub(crate) fn input(
             *button,
             &online,
             &outbox,
-            &mut chat,
+            (&mut chat, &mut asks),
             &choices,
             PressInput {
                 origin: eq_client_core::bind_wound::BandageInput::SkillButton,
@@ -269,14 +271,14 @@ pub(crate) fn input(
             },
         );
     }
-    if let Some(words) = chat.doability.take() {
+    if let Some(Numbered(words)) = asks.take() {
         match numbered(&words) {
             Some(button) if choices::empty(online.world(), &choices, button) => {}
             Some(button) => press(
                 button,
                 &online,
                 &outbox,
-                &mut chat,
+                (&mut chat, &mut asks),
                 &choices,
                 PressInput {
                     origin: eq_client_core::bind_wound::BandageInput::DoAbility,
@@ -360,6 +362,17 @@ impl AbilityButton {
         let index = PLACES.iter().position(|name| *name == place)?;
         Some(Self { page, index })
     }
+}
+
+/// A `/doability` with the words after it, waiting for [`input`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Numbered(pub(crate) String);
+ask!(Numbered, Replaces, SessionEnds, AnyWorld);
+
+/// `/doability`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("doability")?.to_owned();
+    Some(line.ask(Numbered(words)))
 }
 
 #[cfg(test)]

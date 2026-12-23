@@ -3,10 +3,12 @@
 //! the gem press a click makes. The list is the world's
 //! (`ClientWorld::start_melody`); the session adds nothing for it.
 
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
 use eq_client_core::world::MelodyStep;
 use eq_client_core::{Capability, ClientCommand};
+use eq_client_state::{ask, asks::Asks};
 
 /// The Bard's class number, as the program's song test reads it.
 const BARD: u32 = 8;
@@ -20,7 +22,7 @@ const BARD: u32 = 8;
 /// or retry after a missed note.
 pub(crate) fn melody(
     map: Res<crate::keys::KeyMap>,
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     mut online: ResMut<crate::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     definitions: (
@@ -32,7 +34,7 @@ pub(crate) fn melody(
     real: crate::real_clock::RealClock,
 ) {
     let definitions = (&*definitions.0, &*definitions.1, &*definitions.2);
-    if let Some(words) = chat.melody_asked.take()
+    if let Some(Asked(words)) = asks.take()
         && let Some(gem) = start(&words, &mut chat, &mut online, &outbox)
     {
         super::press_gem(
@@ -108,6 +110,17 @@ pub(crate) fn stop_song(
         .is_ok()
 }
 
+/// A `/melody` with the words after it, waiting for [`melody`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) String);
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/melody`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("melody")?.to_owned();
+    Some(line.ask(Asked(words)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +169,7 @@ mod tests {
         app.insert_resource(online)
             .insert_resource(crate::outbox::Outbox::new(Some(tx)))
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .insert_resource(songs(0))
             .init_resource::<crate::ViewerSettings>()
             .init_resource::<super::super::messages::Messages>()
@@ -167,8 +181,8 @@ mod tests {
 
     pub(super) fn typed(app: &mut App, words: &str) {
         app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .melody_asked = Some(words.into());
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(crate::hud::melody::Asked(words.into()));
         app.update();
     }
 
@@ -329,11 +343,12 @@ mod tests {
     fn a_typed_or_scripted_melody_line_waits_for_this_system() {
         // A script's `slash("melody 1 2")` runs the line as typed.
         let mut chat = crate::chat::ChatState::default();
+        let mut asks = eq_client_state::asks::Asks::default();
         assert_eq!(
-            crate::chat::client_request_in_scope("/melody 1 2", &mut chat, None),
+            crate::chat::commands::testing::request("/melody 1 2", (&mut chat, &mut asks)),
             Some(Ok(()))
         );
-        assert_eq!(chat.melody_asked.as_deref(), Some("1 2"));
+        assert_eq!(asks.take(), Some(Asked("1 2".into())));
     }
 
     #[test]

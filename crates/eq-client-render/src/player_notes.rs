@@ -17,6 +17,7 @@
 //! file for every account and character. This client keeps its own
 //! `notes.txt` in its settings directory, also one for every character,
 //! starting from the installation's file, which it never writes.
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::{Button, Interaction};
 use crate::keys::{Holder, Keyboard};
 use crate::{
@@ -30,6 +31,7 @@ use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// How the Notes window binds its skin: its box takes the keyboard and
 /// shows the player's notes.
@@ -213,7 +215,7 @@ fn load(
 /// Answers a typed `/note`, and saves the notes as the window closes and
 /// on leaving the world.
 fn answers(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     mut notes: ResMut<Notes>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
     (online, messages): (
@@ -224,7 +226,7 @@ fn answers(
     (mut was_open, mut was_in): (Local<bool>, Local<bool>),
 ) {
     let now = real.now();
-    match chat.note_asked.take() {
+    match asks.take::<Asked>() {
         Some(Asked::Open) => {
             shown.open(WINDOW);
             stack.raise(WINDOW);
@@ -329,6 +331,14 @@ fn show(notes: Res<Notes>, mut words: Query<&mut Text, With<NotesWords>>) {
             text.0 = wanted;
         }
     }
+}
+
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/note`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// Registers the notes.

@@ -24,8 +24,9 @@ fn each_word_is_read_whole_in_any_case_and_any_other_gives_the_format_line() {
     );
     assert_eq!(typed("/mp3 add"), Some(Asked::Format));
     assert_eq!(typed("/mp3s"), None);
-    assert!(is_typed("/Mp3 count"));
-    assert!(!is_typed("/mp"));
+    let asked = crate::chat::commands::testing::asked::<Typed>;
+    assert_eq!(asked("/Mp3 count"), Some(Typed("/Mp3 count".into())));
+    assert_eq!(asked("/mp"), None);
 }
 
 #[test]
@@ -285,6 +286,7 @@ fn the_file_window_answers_add_songs_and_save_a_list() {
     app.init_resource::<Playlist>()
         .init_resource::<FileWindow>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, chosen_files);
     let answer = |app: &mut App, mode: Mode, paths: Vec<PathBuf>| {
         app.world_mut()

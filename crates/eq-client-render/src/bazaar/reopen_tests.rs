@@ -93,13 +93,9 @@ fn displayed(app: &App) -> bool {
 
 fn slash(app: &mut App) {
     assert!(
-        crate::chat::client_request_in_scope(
-            "/bazaar",
-            &mut app.world_mut().resource_mut::<ChatState>(),
-            None,
-        )
-        .unwrap()
-        .is_ok()
+        crate::chat::commands::testing::request_in(app, "/bazaar")
+            .unwrap()
+            .is_ok()
     );
     app.update();
 }

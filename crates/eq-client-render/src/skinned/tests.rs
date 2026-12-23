@@ -3574,10 +3574,8 @@ fn authored_raid_dump_button_uses_the_existing_local_file_request() {
     app.add_systems(Update, crate::raid::dump);
     crate::clicks::testing::click(&mut app, button);
     assert_eq!(
-        app.world()
-            .resource::<crate::chat::ChatState>()
-            .output_file_asked,
-        Some(crate::output_file::Asked::Write(
+        crate::chat::commands::testing::waiting(&app),
+        Some(&crate::output_file::Asked::Write(
             crate::output_file::Dump::Raid,
             None
         ))

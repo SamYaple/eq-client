@@ -255,6 +255,7 @@ fn ordinary_named_confirmation_sends_only_on_yes_and_keeps_back_available() {
         crate::clicks::testing::install(&mut app);
         app.init_resource::<crate::ViewerSettings>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, crate::confirm::buttons.before(update));
         app.update();
         app.world_mut()

@@ -27,6 +27,7 @@
 //! augment socket its definition has, and this client doesn't keep the
 //! sockets' types or the augments' names. Project 1999 has no augments.
 use super::chat::{ChatState, Said};
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_assets::pack_paths::reserved;
 use eq_client_core::{
@@ -36,6 +37,7 @@ use eq_client_core::{
     listing::GuildRank,
     world::{Raid, RaidRank},
 };
+use eq_client_state::{ask, asks::Asks};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -406,12 +408,12 @@ fn guild_file(
 
 /// Writes the file a `/outputfile` asks for, or says the program's line.
 pub(super) fn answers(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     settings: Res<crate::ViewerSettings>,
     (messages, spells, guild_notes): Sources<'_>,
 ) {
-    let Some(asked) = chat.output_file_asked.take() else {
+    let Some(asked) = asks.take::<Asked>() else {
         return;
     };
     let messages = messages.as_deref();
@@ -518,6 +520,14 @@ fn write(folder: Option<&Path>, typed: Option<&str>, default: &str, text: &str) 
     if let Err(error) = std::fs::write(&path, text_mode(text)) {
         warn!("Could not write {}: {error}", path.display());
     }
+}
+
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/outputfile`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// Registers the answer to `/outputfile`.

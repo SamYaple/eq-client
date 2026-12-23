@@ -3,7 +3,11 @@ use super::{Asked, answer};
 use crate::controls_base::{Button, Interaction};
 use crate::keys::{Holder, Keyboard};
 use crate::{
-    chat::{ChatState, submit_typed_line, system_line},
+    chat::{
+        ChatState,
+        commands::{Runner, SlashCommands},
+        system_line,
+    },
     clicks::Clicks,
     hud::messages::Messages,
     keys::{Typing, search},
@@ -22,6 +26,7 @@ use bevy::{
     prelude::*,
 };
 use eq_client_core::contacts::{Contacts, ENTRY_LIMIT, NameList};
+use eq_client_state::asks::Asks;
 
 /// The edited field also identifies its page.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +231,7 @@ impl WindowState {
         &mut self,
         action: Action,
         (chat, online, typing): (&mut ChatState, &mut OnlineState, &mut Typing),
+        (asks, commands): (&mut Asks, &SlashCommands),
         outbox: &Outbox,
         options: &OptionsState,
         messages: &Messages,
@@ -273,8 +279,15 @@ impl WindowState {
                     [name] => format!("/who all {name}"),
                     _ => "/who all friends".to_owned(),
                 };
-                if let Err(error) =
-                    submit_typed_line(&line, chat, online, outbox, &options.options.qol)
+                if let Err(error) = (Runner {
+                    chat,
+                    asks,
+                    commands,
+                    online,
+                    outbox,
+                    qol: &options.options.qol,
+                })
+                .typed(&line)
                 {
                     chat.refuse(error);
                 }
@@ -360,7 +373,7 @@ fn input(
         Res<Messages>,
     ),
     mut state: ResMut<WindowState>,
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks, commands): (ResMut<ChatState>, ResMut<Asks>, Res<SlashCommands>),
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
     mut typing: ResMut<Typing>,
@@ -388,6 +401,7 @@ fn input(
         state.apply(
             action,
             (&mut chat, &mut online, &mut typing),
+            (&mut asks, &commands),
             &outbox,
             &options,
             &messages,

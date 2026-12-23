@@ -521,6 +521,7 @@ mod tests {
             .init_resource::<crate::windows::Stack>()
             .init_resource::<crate::escape::Escape>()
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
             .add_systems(Update, crate::windows::toggle.before(seat));
         crate::clicks::testing::install(&mut app);
         app.world_mut().spawn((

@@ -8,11 +8,50 @@ use bevy::{
     text::{ComputedTextBlock, LineBreak, RunGeometry, TextBounds, TextLayoutInfo, TextPipeline},
     ui::ComputedStackIndex,
 };
-use eq_client_core::abilities::AbilityAnswer;
+use commands::testing::asked;
+use eq_client_core::abilities::{AbilityAnswer, SkillCommand};
 use eq_client_core::chat::ChatCommand;
 use eq_client_core::reports::ReportCommand;
 use eq_client_core::stamp::Stamped;
-use eq_client_core::{CastAnswer, stamp::Admitted};
+use eq_client_core::{
+    CastAnswer, CastCommand, ClientCommand, LeaveCommand, OutboundChat, PostureCommand,
+    corpses::CorpseCommand,
+    group::GroupCommand,
+    listing::ListingCommand,
+    pets::PetRequest,
+    socials::SocialCommand,
+    stamp::{Admitted, Stamp},
+    who::WhoCommand,
+};
+use eq_client_state::asks::Asks;
+use outbound::outbound;
+
+/// Sends the line the chat holds, and gives what it asks for.
+fn submit(
+    chat: &mut ChatState,
+    typing: &mut crate::keys::Typing,
+    online: &mut OnlineState,
+    outbox: &crate::outbox::Outbox,
+) -> Asks {
+    let mut asks = Asks::default();
+    submit_draft(
+        typing,
+        &mut commands::Runner {
+            chat,
+            asks: &mut asks,
+            commands: &crate::slash_commands::all(),
+            online,
+            outbox,
+            qol: &Settings::default(),
+        },
+    );
+    asks
+}
+
+/// The zone listing a typed line asks for.
+fn zone_who(line: &str) -> Option<eq_client_core::who::WhoFilter> {
+    asked::<crate::who::Zone>(line).map(|asked| asked.0)
+}
 
 fn overlapping_tell_windows() -> (App, std::sync::mpsc::Receiver<ClientCommand>, Entity) {
     use bevy::input::mouse::{MouseButtonInput, mouse_button_input_system};
@@ -276,14 +315,21 @@ fn input_report_names_the_detached_composition_window_only_while_composing() {
 
 #[test]
 fn a_filter_command_shows_the_filters_page_and_sends_nothing() {
+    let mut asks = Asks::default();
     // eqgame.exe 0x46a245 reads no words (R49-2a).
     for line in ["/filter", "/FILTER", "/filter ooc off"] {
         let mut state = ChatState::default();
         assert!(
-            matches!(client_request(line, &mut state), Some(Ok(()))),
+            matches!(
+                commands::testing::request(line, (&mut state, &mut asks)),
+                Some(Ok(()))
+            ),
             "{line}"
         );
-        assert_eq!(state.filter_page, Some(FilterPage), "{line}");
+        assert!(
+            asks.take::<crate::skinned::FilterPage>().is_some(),
+            "{line}"
+        );
     }
 }
 
@@ -335,11 +381,11 @@ fn a_new_character_session_can_show_the_same_guild_motd_again() {
 
 #[test]
 fn random_rolls_to_100_to_one_number_or_between_two() {
-    assert_eq!(random_range(""), Ok((0, 100)));
-    assert_eq!(random_range("6"), Ok((0, 6)));
-    assert_eq!(random_range(" 10  20 "), Ok((10, 20)));
-    assert!(random_range("1 2 3").is_err());
-    assert!(random_range("six").is_err());
+    assert_eq!(crate::game_commands::random_range(""), Ok((0, 100)));
+    assert_eq!(crate::game_commands::random_range("6"), Ok((0, 6)));
+    assert_eq!(crate::game_commands::random_range(" 10  20 "), Ok((10, 20)));
+    assert!(crate::game_commands::random_range("1 2 3").is_err());
+    assert!(crate::game_commands::random_range("six").is_err());
 }
 
 #[test]
@@ -402,6 +448,8 @@ fn new_lines_join_the_ones_shown_and_evicted_lines_leave() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::options::OptionsState>()
         .insert_resource(crate::online::OnlineState::new(false))
         .add_systems(Update, refresh);
@@ -454,6 +502,8 @@ fn with_times_on_each_line_starts_with_the_time_it_arrived() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::options::OptionsState>()
         .insert_resource(crate::online::OnlineState::new(false))
         .add_systems(Update, refresh);
@@ -495,14 +545,12 @@ fn with_times_on_each_line_starts_with_the_time_it_arrived() {
 
 #[test]
 fn target_requests_are_names_not_chat() {
-    assert_eq!(
-        target_request("/target a_cave rat"),
-        Some(Ok("a cave rat".into()))
-    );
-    assert_eq!(target_request("/TARGET Arias"), Some(Ok("Arias".into())));
-    assert_eq!(target_request("/target  "), Some(Ok(String::new())));
-    assert_eq!(target_request("/targetx rat"), None);
-    assert_eq!(target_request("target rat"), None);
+    let target = |line| asked::<crate::target::Named>(line).map(|asked| asked.0);
+    assert_eq!(target("/target a_cave rat"), Some("a cave rat".into()));
+    assert_eq!(target("/TARGET Arias"), Some("Arias".into()));
+    assert_eq!(target("/target  "), Some(String::new()));
+    assert_eq!(target("/targetx rat"), None);
+    assert_eq!(target("target rat"), None);
 }
 
 #[test]
@@ -516,9 +564,8 @@ fn typed_follow_dispatches_npc_pursuit_without_chat_or_a_group() {
     send_typed(&mut app, "/follow");
     assert!(
         app.world_mut()
-            .resource_mut::<ChatState>()
-            .follow_asked
-            .take()
+            .resource_mut::<Asks>()
+            .take::<crate::motion::Follow>()
             .is_some()
     );
     let online = app.world().resource::<OnlineState>();
@@ -534,6 +581,7 @@ fn deferred_gameplay_requests_keep_scope_and_native_replacements_clear_it() {
     crate::online::testing::admit(&mut online, 1, crate::online::testing::player(7));
     let outbox = crate::outbox::Outbox::new(None);
     let mut chat = ChatState::default();
+    let mut asks = Asks::default();
     let scoped = outbox.for_script(Some(1));
     for line in [
         "/target Scoped",
@@ -541,37 +589,46 @@ fn deferred_gameplay_requests_keep_scope_and_native_replacements_clear_it() {
         "/split 0 0 0 1",
         "/follow",
     ] {
-        submit_typed_line(line, &mut chat, &mut online, &scoped, &Settings::default()).unwrap();
+        commands::testing::typed(
+            line,
+            (&mut chat, &mut asks),
+            &mut online,
+            &scoped,
+            &Settings::default(),
+        )
+        .unwrap();
     }
     assert!(
-        chat.requested_target.is_some()
-            && chat.guild_asked.is_some()
-            && chat.sharing_asked.is_some()
-            && chat.follow_asked.is_some()
+        asks.waiting::<crate::target::Named>().is_some()
+            && asks.waiting::<crate::guild::Command>().is_some()
+            && asks.waiting::<crate::sharing::Command>().is_some()
+            && asks.waiting::<crate::motion::Follow>().is_some()
     );
     // Replacing just the guild intent through the original native outbox
     // leaves that one ordinary, even while the scoped facade still exists.
-    submit_typed_line(
+    commands::testing::typed(
         "/guildmotd native",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &Settings::default(),
     )
     .unwrap();
     crate::online::testing::admit(&mut online, 2, crate::online::testing::player(7));
-    app.insert_resource(online).insert_resource(chat);
+    app.insert_resource(online)
+        .insert_resource(chat)
+        .insert_resource(asks);
     app.world_mut()
-        .run_system_once(guard_script_requests)
+        .run_system_once(commands::withdraw_stale)
         .unwrap();
-    let chat = app.world().resource::<ChatState>();
+    let mut asks = app.world_mut().resource_mut::<Asks>();
     assert!(
-        chat.requested_target.is_none()
-            && chat.sharing_asked.is_none()
-            && chat.follow_asked.is_none()
+        asks.waiting::<crate::target::Named>().is_none()
+            && asks.waiting::<crate::sharing::Command>().is_none()
+            && asks.waiting::<crate::motion::Follow>().is_none()
     );
     assert_eq!(
-        chat.guild_asked,
+        asks.take::<crate::guild::Command>(),
         Some(crate::guild::Command::SetMotd("native".into()))
     );
 }
@@ -586,15 +643,15 @@ fn a_bare_slash_is_who_with_the_same_words() {
         assert_eq!(typed_command(unchanged), unchanged);
     }
     assert_eq!(
-        zone_who_request(&typed_command("/")),
-        Some(Ok(eq_client_core::who::WhoFilter::default()))
+        zone_who(&typed_command("/")),
+        Some(eq_client_core::who::WhoFilter::default())
     );
     assert_eq!(
-        zone_who_request(&typed_command("/ wiz")),
-        Some(Ok(eq_client_core::who::WhoFilter {
+        zone_who(&typed_command("/ wiz")),
+        Some(eq_client_core::who::WhoFilter {
             class: Some(12),
             ..eq_client_core::who::WhoFilter::default()
-        }))
+        })
     );
 
     let mut online = super::super::online::OnlineState::new(true);
@@ -602,7 +659,7 @@ fn a_bare_slash_is_who_with_the_same_words() {
     let outbox = crate::outbox::Outbox::new(Some(queue));
     crate::online::testing::admit(&mut online, 4, crate::online::testing::player(12));
     assert!(matches!(
-        game_commands(
+        crate::game_commands::game_commands(
             &typed_command("/ all wiz 50 60"),
             &online,
             &outbox,
@@ -627,16 +684,10 @@ fn a_bare_slash_is_who_with_the_same_words() {
     let mut state = ChatState::default();
     let mut typing = crate::keys::Typing::default();
     state.draft.replace("/");
-    submit_draft(
-        &mut state,
-        &mut typing,
-        &mut online,
-        &outbox,
-        &Settings::default(),
-    );
+    let mut asks = submit(&mut state, &mut typing, &mut online, &outbox);
     assert_eq!(
-        state.zone_who,
-        Some(eq_client_core::who::WhoFilter::default())
+        asks.take(),
+        Some(crate::who::Zone(eq_client_core::who::WhoFilter::default()))
     );
     assert!(state.history.lines(ChatTab::All).is_empty());
     assert_eq!(state.draft.text(), "");
@@ -646,19 +697,25 @@ fn a_bare_slash_is_who_with_the_same_words() {
 #[test]
 fn plain_who_lists_the_zone_and_who_all_asks_the_world() {
     assert_eq!(
-        zone_who_request("/who wiz"),
-        Some(Ok(eq_client_core::who::WhoFilter {
+        zone_who("/who wiz"),
+        Some(eq_client_core::who::WhoFilter {
             class: Some(12),
             ..eq_client_core::who::WhoFilter::default()
-        }))
+        })
     );
     assert_eq!(
-        zone_who_request("/WHO"),
-        Some(Ok(eq_client_core::who::WhoFilter::default()))
+        zone_who("/WHO"),
+        Some(eq_client_core::who::WhoFilter::default())
     );
-    assert_eq!(zone_who_request("/who all"), None);
-    assert_eq!(zone_who_request("/whoever"), None);
-    assert!(zone_who_request("/who 1 2 3").unwrap().is_err());
+    assert_eq!(zone_who("/who all"), None);
+    assert_eq!(zone_who("/whoever"), None);
+    assert!(matches!(
+        commands::testing::request(
+            "/who 1 2 3",
+            (&mut ChatState::default(), &mut Asks::default())
+        ),
+        Some(Err(_))
+    ));
 }
 
 #[test]
@@ -666,10 +723,16 @@ fn departure_requires_an_exact_alias_without_arguments() {
     use crate::login::Departure;
 
     for name in ["/ex", "/EXI", "/exit"] {
-        assert_eq!(departure_request(name), Some(Ok(Departure::Desktop)));
+        assert_eq!(
+            crate::login::typed_departure(name),
+            Some(Ok(Departure::Desktop))
+        );
     }
     for name in ["/q", "/Qu", "/qui", "/QUIT"] {
-        assert_eq!(departure_request(name), Some(Ok(Departure::Login)));
+        assert_eq!(
+            crate::login::typed_departure(name),
+            Some(Ok(Departure::Login))
+        );
     }
     for unrelated in [
         "/e",
@@ -679,10 +742,13 @@ fn departure_requires_an_exact_alias_without_arguments() {
         "/quitter",
         "/camp desktop",
     ] {
-        assert_eq!(departure_request(unrelated), None);
+        assert_eq!(crate::login::typed_departure(unrelated), None);
     }
     for invalid in ["/exit desktop", "/qu now", "/QUIT\tnow"] {
-        assert!(matches!(departure_request(invalid), Some(Err(_))));
+        assert!(matches!(
+            crate::login::typed_departure(invalid),
+            Some(Err(_))
+        ));
     }
 }
 
@@ -730,13 +796,13 @@ fn stop_song_is_a_scoped_bard_action_through_the_game_command_path() {
     let qol = Settings::default();
     let mut player = super::super::online::testing::player(7);
     super::super::online::testing::admit(&mut online, 4, player.clone());
-    assert!(submit_game_command("/stopsong", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/stopsong", &mut online, &outbox, &qol).is_err());
 
     player.class = Some(8);
     super::super::online::testing::admit(&mut online, 5, player);
-    assert!(submit_game_command("/stopsong now", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/stopsong now", &mut online, &outbox, &qol).is_err());
     assert!(received.try_recv().is_err());
-    submit_game_command("/StopSong", &mut online, &outbox, &qol).unwrap();
+    commands::testing::game("/StopSong", &mut online, &outbox, &qol).unwrap();
     assert!(matches!(
         received.try_recv(),
         Ok(ClientCommand::Casting(Stamped {
@@ -765,7 +831,7 @@ fn stop_tracking_stops_and_closes_the_track_window() {
         })],
     );
     assert!(online.world().track_window().open);
-    submit_game_command("/stoptracking", &mut online, &outbox, &Settings::default()).unwrap();
+    commands::testing::game("/stoptracking", &mut online, &outbox, &Settings::default()).unwrap();
     assert!(matches!(
         received.try_recv(),
         Ok(ClientCommand::Skill(Stamped {
@@ -824,23 +890,31 @@ fn a_social_line_sends_ttell_as_the_tell_a_typed_one_is() {
     let outbox = crate::outbox::Outbox::new(Some(queue));
     let qol = Settings::default();
     let mut chat = ChatState::default();
+    let mut asks = Asks::default();
     // With no target, the Titanium program says and sends nothing.
     assert_eq!(
-        submit_typed_line("/tt hi", &mut chat, &mut online, &outbox, &qol),
+        commands::testing::typed("/tt hi", (&mut chat, &mut asks), &mut online, &outbox, &qol),
         Ok(())
     );
     assert!(received.try_recv().is_err());
-    assert!(chat.targeted_line.is_none());
+    assert!(asks.waiting::<crate::targeted::Refusal>().is_none());
     // An NPC's name has a `_`: the program's refusal line is queued.
     online.select_target(Some(9));
-    submit_typed_line("/tt hi", &mut chat, &mut online, &outbox, &qol).unwrap();
+    commands::testing::typed("/tt hi", (&mut chat, &mut asks), &mut online, &outbox, &qol).unwrap();
     assert!(received.try_recv().is_err());
     assert_eq!(
-        chat.targeted_line.take(),
-        Some(super::super::targeted::Line::Refused)
+        asks.take::<crate::targeted::Refusal>(),
+        Some(super::super::targeted::Refusal::Refused)
     );
     online.select_target(Some(8));
-    submit_typed_line("/tt hi there", &mut chat, &mut online, &outbox, &qol).unwrap();
+    commands::testing::typed(
+        "/tt hi there",
+        (&mut chat, &mut asks),
+        &mut online,
+        &outbox,
+        &qol,
+    )
+    .unwrap();
     let typed = |received: &std::sync::mpsc::Receiver<ClientCommand>| {
         received.try_recv().map(|command| match command {
             ClientCommand::Chat(Stamped {
@@ -851,9 +925,9 @@ fn a_social_line_sends_ttell_as_the_tell_a_typed_one_is() {
         })
     };
     let sent = typed(&received).unwrap();
-    submit_typed_line(
+    commands::testing::typed(
         "/tell Friend hi there",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &qol,
@@ -870,10 +944,17 @@ fn a_social_line_sends_ttell_as_the_tell_a_typed_one_is() {
     assert!(received.try_recv().is_err());
     // /whotarget lists the zone locally, as a typed `/who Friend` does,
     // and sends nothing.
-    submit_typed_line("/whotarget", &mut chat, &mut online, &outbox, &qol).unwrap();
+    commands::testing::typed(
+        "/whotarget",
+        (&mut chat, &mut asks),
+        &mut online,
+        &outbox,
+        &qol,
+    )
+    .unwrap();
     assert_eq!(
-        chat.zone_who,
-        zone_who_request("/who Friend").and_then(Result::ok)
+        asks.take::<crate::who::Zone>().map(|asked| asked.0),
+        zone_who("/who Friend")
     );
     assert!(received.try_recv().is_err());
 }
@@ -914,7 +995,7 @@ fn ordinary_social_slash_commands_use_the_admissions_capabilities() {
     };
     admit(&mut online, 4, Vec::new());
     for line in lines {
-        assert!(submit_game_command(line, &mut online, &outbox, &qol).is_err());
+        assert!(commands::testing::game(line, &mut online, &outbox, &qol).is_err());
         assert!(received.try_recv().is_err());
     }
 
@@ -938,7 +1019,7 @@ fn ordinary_social_slash_commands_use_the_admissions_capabilities() {
             text: "waves.".into(),
         },
     ] {
-        submit_game_command(lines.next().unwrap(), &mut online, &outbox, &qol).unwrap();
+        commands::testing::game(lines.next().unwrap(), &mut online, &outbox, &qol).unwrap();
         let ClientCommand::Social(Stamped { stamp, command }) = received.try_recv().unwrap() else {
             panic!("expected a social command: {expected:?}");
         };
@@ -949,7 +1030,7 @@ fn ordinary_social_slash_commands_use_the_admissions_capabilities() {
         ListingCommand::ToggleAnonymous,
         ListingCommand::ToggleRoleplay,
     ] {
-        submit_game_command(lines.next().unwrap(), &mut online, &outbox, &qol).unwrap();
+        commands::testing::game(lines.next().unwrap(), &mut online, &outbox, &qol).unwrap();
         let ClientCommand::Listing(Stamped { stamp, command }) = received.try_recv().unwrap()
         else {
             panic!("expected a listing command: {expected:?}");
@@ -987,11 +1068,11 @@ fn sheathe_aggressive_and_rewind_go_only_where_the_server_takes_them() {
     };
     admit(&mut online, 4, Vec::new());
     for line in ["/sheathe", "/aggressive"] {
-        assert!(submit_game_command(line, &mut online, &outbox, &qol).is_err());
+        assert!(commands::testing::game(line, &mut online, &outbox, &qol).is_err());
         assert!(received.try_recv().is_err());
     }
 
-    assert!(submit_game_command("/rewind", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/rewind", &mut online, &outbox, &qol).is_err());
     assert!(received.try_recv().is_err());
 
     admit(
@@ -999,14 +1080,14 @@ fn sheathe_aggressive_and_rewind_go_only_where_the_server_takes_them() {
         5,
         vec![Capability::WeaponStances, Capability::Rewinding],
     );
-    submit_game_command("/rewind", &mut online, &outbox, &qol).unwrap();
+    commands::testing::game("/rewind", &mut online, &outbox, &qol).unwrap();
     let ClientCommand::Social(Stamped { stamp, command }) = received.try_recv().unwrap() else {
         panic!("expected /rewind's social command");
     };
     assert_eq!((stamp.session_id, command), (5, SocialCommand::Rewind));
     // Not offered: nothing goes and nothing is said.
     for line in ["/movelog", "/webupdate"] {
-        submit_game_command(line, &mut online, &outbox, &qol).unwrap();
+        commands::testing::game(line, &mut online, &outbox, &qol).unwrap();
         assert!(received.try_recv().is_err(), "{line}");
     }
     admit(&mut online, 6, vec![Capability::ServerReports]);
@@ -1014,7 +1095,7 @@ fn sheathe_aggressive_and_rewind_go_only_where_the_server_takes_them() {
         ("/movelog", SocialCommand::MoveLog),
         ("/WEBUPDATE", SocialCommand::WebUpdate),
     ] {
-        submit_game_command(line, &mut online, &outbox, &qol).unwrap();
+        commands::testing::game(line, &mut online, &outbox, &qol).unwrap();
         let ClientCommand::Social(Stamped { stamp, command }) = received.try_recv().unwrap() else {
             panic!("expected {line}'s social command");
         };
@@ -1029,7 +1110,7 @@ fn sheathe_aggressive_and_rewind_go_only_where_the_server_takes_them() {
         ("/sheathe", Stance::Sheathed),
         ("/AGGRESSIVE", Stance::Aggressive),
     ] {
-        submit_game_command(line, &mut online, &outbox, &qol).unwrap();
+        commands::testing::game(line, &mut online, &outbox, &qol).unwrap();
         let ClientCommand::Social(Stamped { stamp, command }) = received.try_recv().unwrap() else {
             panic!("expected a social command for {line}");
         };
@@ -1220,10 +1301,16 @@ fn camp_sits_first_and_game_commands_never_become_chat() {
     let mut online = super::super::online::OnlineState::new(true);
     let (queue, _received) = std::sync::mpsc::sync_channel(4);
     let outbox = crate::outbox::Outbox::new(Some(queue));
-    assert!(game_commands("/say hello", &online, &outbox, &Settings::default()).is_none());
-    assert!(game_commands("hello", &online, &outbox, &Settings::default()).is_none());
     assert!(
-        game_commands("/camp", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/say hello", &online, &outbox, &Settings::default())
+            .is_none()
+    );
+    assert!(
+        crate::game_commands::game_commands("hello", &online, &outbox, &Settings::default())
+            .is_none()
+    );
+    assert!(
+        crate::game_commands::game_commands("/camp", &online, &outbox, &Settings::default())
             .unwrap()
             .is_err()
     );
@@ -1263,9 +1350,10 @@ fn camp_sits_first_and_game_commands_never_become_chat() {
             posture: None,
         },
     );
-    let commands = game_commands("/CAMP", &online, &outbox, &Settings::default())
-        .unwrap()
-        .unwrap();
+    let commands =
+        crate::game_commands::game_commands("/CAMP", &online, &outbox, &Settings::default())
+            .unwrap()
+            .unwrap();
     assert!(matches!(
         commands.as_slice(),
         [
@@ -1284,7 +1372,7 @@ fn camp_sits_first_and_game_commands_never_become_chat() {
         ]
     ));
     assert!(matches!(
-        game_commands("/stand", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/stand", &online, &outbox, &Settings::default())
             .unwrap()
             .unwrap()
             .as_slice(),
@@ -1297,7 +1385,10 @@ fn camp_sits_first_and_game_commands_never_become_chat() {
         })]
     ));
     // Words after a command that takes none make it chat.
-    assert!(game_commands("/sit down", &online, &outbox, &Settings::default()).is_none());
+    assert!(
+        crate::game_commands::game_commands("/sit down", &online, &outbox, &Settings::default())
+            .is_none()
+    );
 }
 
 #[test]
@@ -1309,7 +1400,7 @@ fn camp_desktop_camps_as_camp_does_and_other_words_are_refused_not_chat() {
     crate::online::testing::admit(&mut online, 4, crate::online::testing::player(12));
     for typed in ["/camp desktop", "/CAMP Desktop"] {
         assert!(matches!(
-            game_commands(typed, &online, &outbox, &Settings::default())
+            crate::game_commands::game_commands(typed, &online, &outbox, &Settings::default())
                 .unwrap()
                 .unwrap()
                 .as_slice(),
@@ -1327,38 +1418,36 @@ fn camp_desktop_camps_as_camp_does_and_other_words_are_refused_not_chat() {
                 })
             ]
         ));
-        assert_eq!(camp_destination(typed), Some(CampTo::Desktop));
+        assert_eq!(
+            crate::game_commands::camp_destination(typed),
+            Some(CampTo::Desktop)
+        );
     }
-    assert_eq!(camp_destination("/camp"), Some(CampTo::CharacterSelect));
-    assert_eq!(camp_destination("/camping desktop"), None);
+    assert_eq!(
+        crate::game_commands::camp_destination("/camp"),
+        Some(CampTo::CharacterSelect)
+    );
+    assert_eq!(
+        crate::game_commands::camp_destination("/camping desktop"),
+        None
+    );
     // Another word is refused in the client's words, never sent as chat.
-    let refusal = game_commands("/camp server", &online, &outbox, &Settings::default())
-        .unwrap()
-        .unwrap_err();
+    let refusal =
+        crate::game_commands::game_commands("/camp server", &online, &outbox, &Settings::default())
+            .unwrap()
+            .unwrap_err();
     assert!(refusal.contains("/camp desktop"), "{refusal}");
-    assert_eq!(camp_destination("/camp server"), None);
+    assert_eq!(crate::game_commands::camp_destination("/camp server"), None);
 
     // Typed, the camp it asks for ends on the desktop once the session
     // says it began; nothing is sent for the refused word.
     let mut state = ChatState::default();
     let mut typing = crate::keys::Typing::default();
     state.draft.replace("/camp server");
-    submit_draft(
-        &mut state,
-        &mut typing,
-        &mut online,
-        &outbox,
-        &Settings::default(),
-    );
+    submit(&mut state, &mut typing, &mut online, &outbox);
     assert!(received.try_recv().is_err());
     state.draft.replace("/camp desktop");
-    submit_draft(
-        &mut state,
-        &mut typing,
-        &mut online,
-        &outbox,
-        &Settings::default(),
-    );
+    submit(&mut state, &mut typing, &mut online, &outbox);
     assert!(matches!(
         received.try_recv(),
         Ok(ClientCommand::Posture(Stamped {
@@ -1402,7 +1491,7 @@ fn keep_camping_when_hit_selects_a_timed_camp_only_where_offered() {
         let (queue, _received) = std::sync::mpsc::sync_channel(2);
         let outbox = crate::outbox::Outbox::new(Some(queue));
         for input in ["/camp", "/camp desktop"] {
-            let commands = game_commands(input, &online, &outbox, &settings)
+            let commands = crate::game_commands::game_commands(input, &online, &outbox, &settings)
                 .unwrap()
                 .unwrap();
             assert!(matches!(
@@ -1431,7 +1520,7 @@ fn immediate_camp_sends_one_logout_intent_and_waits_for_the_session() {
     qol.set(Fix::KeepCampingWhenHit, true);
     for typed in ["/camp", "/CAMP Desktop"] {
         assert!(matches!(
-            game_commands(typed, &online, &outbox, &qol)
+            crate::game_commands::game_commands(typed, &online, &outbox, &qol)
                 .unwrap()
                 .unwrap()
                 .as_slice(),
@@ -1442,7 +1531,7 @@ fn immediate_camp_sends_one_logout_intent_and_waits_for_the_session() {
         ));
     }
     assert!(
-        game_commands("/camp server", &online, &outbox, &qol)
+        crate::game_commands::game_commands("/camp server", &online, &outbox, &qol)
             .unwrap()
             .is_err()
     );
@@ -1451,7 +1540,7 @@ fn immediate_camp_sends_one_logout_intent_and_waits_for_the_session() {
     // Buttons and script slash steps share this submission path. The
     // destination is remembered, but neither queueing nor LoggingOut is a
     // server acknowledgement that the character left.
-    submit_game_command("/camp desktop", &mut online, &outbox, &qol).unwrap();
+    commands::testing::game("/camp desktop", &mut online, &outbox, &qol).unwrap();
     assert!(matches!(
         received.try_recv(),
         Ok(ClientCommand::Leave(Stamped {
@@ -1488,7 +1577,7 @@ fn immediate_camp_still_refuses_dead_disconnected_or_unoffered_requests() {
     let outbox = crate::outbox::Outbox::new(Some(queue));
     let mut qol = Settings::default();
     qol.set(Fix::ExitAtOnce, true);
-    assert!(submit_game_command("/camp", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/camp", &mut online, &outbox, &qol).is_err());
     crate::online::testing::news(
         &mut online,
         [eq_client_core::WorldEvent::Entered {
@@ -1503,10 +1592,10 @@ fn immediate_camp_still_refuses_dead_disconnected_or_unoffered_requests() {
         }],
     );
     crate::online::testing::connect(&mut online, true);
-    assert!(submit_game_command("/camp", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/camp", &mut online, &outbox, &qol).is_err());
     crate::online::testing::admit(&mut online, 4, crate::online::testing::player(12));
     crate::online::testing::connect(&mut online, false);
-    assert!(submit_game_command("/camp", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/camp", &mut online, &outbox, &qol).is_err());
     crate::online::testing::connect(&mut online, true);
     crate::online::testing::news(
         &mut online,
@@ -1518,7 +1607,7 @@ fn immediate_camp_still_refuses_dead_disconnected_or_unoffered_requests() {
             corpse_name: None,
         })],
     );
-    assert!(submit_game_command("/camp", &mut online, &outbox, &qol).is_err());
+    assert!(commands::testing::game("/camp", &mut online, &outbox, &qol).is_err());
     assert!(received.try_recv().is_err());
 }
 
@@ -1529,10 +1618,15 @@ fn who_consent_corpse_and_pet_commands_reach_the_game() {
     let outbox = crate::outbox::Outbox::new(Some(queue));
     crate::online::testing::admit(&mut online, 4, crate::online::testing::player(12));
     assert!(matches!(
-        game_commands("/who all wiz 50 60", &online, &outbox, &Settings::default())
-            .unwrap()
-            .unwrap()
-            .as_slice(),
+        crate::game_commands::game_commands(
+            "/who all wiz 50 60",
+            &online,
+            &outbox,
+            &Settings::default()
+        )
+        .unwrap()
+        .unwrap()
+        .as_slice(),
         [ClientCommand::Who(Stamped {
             stamp: Stamp { session_id: 4, .. },
             command: WhoCommand::All {
@@ -1545,21 +1639,21 @@ fn who_consent_corpse_and_pet_commands_reach_the_game() {
         })]
     ));
     assert!(
-        game_commands("/who", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/who", &online, &outbox, &Settings::default())
             .unwrap()
             .is_err()
     );
     // Consent names a player; the corpse commands want a corpse targeted,
     // but a drop without one drops them all.
     assert!(matches!(
-        game_commands("/consent Helper", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/consent Helper", &online, &outbox, &Settings::default())
             .unwrap()
             .unwrap()
             .as_slice(),
         [ClientCommand::Corpse(Stamped { stamp: Stamp { session_id: 4, .. }, command: CorpseCommand::Consent { name, given: true } })] if name == "Helper"
     ));
     assert!(matches!(
-        game_commands("/deny Helper", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/deny Helper", &online, &outbox, &Settings::default())
             .unwrap()
             .unwrap()
             .as_slice(),
@@ -1569,16 +1663,22 @@ fn who_consent_corpse_and_pet_commands_reach_the_game() {
         })]
     ));
     assert_eq!(
-        game_commands("/corpsedrag", &online, &outbox, &Settings::default()).unwrap(),
+        crate::game_commands::game_commands("/corpsedrag", &online, &outbox, &Settings::default())
+            .unwrap(),
         Err("You must first target a corpse.".into())
     );
     // A pet command aims at the target; a word that names no order
     // sends nothing and says nothing, as the program's sender (0x49975b).
     assert!(matches!(
-        game_commands("/pet back off", &online, &outbox, &Settings::default())
-            .unwrap()
-            .unwrap()
-            .as_slice(),
+        crate::game_commands::game_commands(
+            "/pet back off",
+            &online,
+            &outbox,
+            &Settings::default()
+        )
+        .unwrap()
+        .unwrap()
+        .as_slice(),
         [ClientCommand::Pet(Stamped {
             command: PetRequest::Order {
                 command: eq_client_core::pets::PetCommand::BackOff,
@@ -1589,12 +1689,13 @@ fn who_consent_corpse_and_pet_commands_reach_the_game() {
     ));
     for silent in ["/pet dance", "/pet"] {
         assert_eq!(
-            game_commands(silent, &online, &outbox, &Settings::default()).unwrap(),
+            crate::game_commands::game_commands(silent, &online, &outbox, &Settings::default())
+                .unwrap(),
             Ok(Vec::new())
         );
     }
     assert!(matches!(
-        game_commands("/corpsedrop", &online, &outbox, &Settings::default())
+        crate::game_commands::game_commands("/corpsedrop", &online, &outbox, &Settings::default())
             .unwrap()
             .unwrap()
             .as_slice(),
@@ -1612,6 +1713,8 @@ fn sending_a_line_or_an_empty_enter_returns_the_keyboard_to_the_game() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(online)
@@ -1678,13 +1781,7 @@ fn a_received_link_survives_prefix_edits_and_uses_the_normal_tell_path() {
     chat.draft.end();
     chat.draft.insert_text(" please");
     let mut typing = crate::keys::Typing::composing();
-    submit_draft(
-        &mut chat,
-        &mut typing,
-        &mut online,
-        &outbox,
-        &Settings::default(),
-    );
+    submit(&mut chat, &mut typing, &mut online, &outbox);
     assert_eq!(
         rx.try_recv().unwrap(),
         ClientCommand::SendChat(OutboundChat::Tell {
@@ -1877,13 +1974,7 @@ fn eqemu_link_expansion_checks_the_routed_body_and_retains_an_oversized_draft() 
         chat.draft.insert_text(suffix);
         let before = chat.draft.text().to_owned();
         typing.composing = true;
-        submit_draft(
-            &mut chat,
-            &mut typing,
-            &mut online,
-            &outbox,
-            &Settings::default(),
-        );
+        submit(&mut chat, &mut typing, &mut online, &outbox);
         if suffix == "x" {
             let ClientCommand::SendChat(OutboundChat::Tell { recipient, message }) =
                 rx.try_recv().unwrap()
@@ -1900,26 +1991,14 @@ fn eqemu_link_expansion_checks_the_routed_body_and_retains_an_oversized_draft() 
             crate::online::testing::change_rules(&mut online, |rules| {
                 rules.chat_link_growth.value = None;
             });
-            submit_draft(
-                &mut chat,
-                &mut typing,
-                &mut online,
-                &outbox,
-                &Settings::default(),
-            );
+            submit(&mut chat, &mut typing, &mut online, &outbox);
             assert!(rx.try_recv().is_ok());
         }
     }
     chat.draft.replace(&format!("/tell {} ", "x".repeat(64)));
     chat.draft.insert_link(&link, dialect).unwrap();
     let before = chat.draft.text().to_owned();
-    submit_draft(
-        &mut chat,
-        &mut typing,
-        &mut online,
-        &outbox,
-        &Settings::default(),
-    );
+    submit(&mut chat, &mut typing, &mut online, &outbox);
     assert!(rx.try_recv().is_err());
     assert_eq!(chat.draft.text(), before);
 }
@@ -1968,6 +2047,8 @@ fn keys_typed_into_the_line_do_not_reach_the_game_as_it_closes() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(online)
@@ -2051,6 +2132,8 @@ fn a_mistake_is_said_in_the_chat_and_the_draft_stays() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(online)
@@ -2098,6 +2181,8 @@ fn slash_app(admitted: bool) -> (App, std::sync::mpsc::Receiver<ClientCommand>) 
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(online)
@@ -2154,7 +2239,7 @@ fn typed_words_resolve_as_the_official_parser_resolves_them() {
     send_typed(&mut app, "/s 1");
     assert!(sent(&receiver).is_none());
     assert!(matches!(
-        app.world_mut().resource_mut::<ChatState>().sharing_asked.take(),
+        app.world_mut().resource_mut::<Asks>().take::<crate::sharing::Command>(),
         Some(super::super::sharing::Command::Split(coins)) if coins.platinum == 1
     ));
     // A game master's command for a player who isn't one, and a word
@@ -2163,9 +2248,10 @@ fn typed_words_resolve_as_the_official_parser_resolves_them() {
     for line in ["/zone qeynos", "/group hi", "/b"] {
         send_typed(&mut app, line);
         assert!(receiver.try_recv().is_err(), "{line}");
-        let mut chat = app.world_mut().resource_mut::<ChatState>();
         assert_eq!(
-            std::mem::take(&mut chat.report_lines),
+            app.world_mut()
+                .resource_mut::<Asks>()
+                .take_all::<crate::reports::ReportLine>(),
             [super::super::reports::ReportLine::new(
                 crate::commands::UNKNOWN_LINE,
                 crate::commands::UNKNOWN_COLOUR,
@@ -2173,6 +2259,7 @@ fn typed_words_resolve_as_the_official_parser_resolves_them() {
             )],
             "{line}"
         );
+        let chat = app.world().resource::<ChatState>();
         assert!(chat.draft.text().is_empty(), "{line}");
     }
     // `/raid` is the Raid window's, which leaves the words aside.
@@ -2180,7 +2267,10 @@ fn typed_words_resolve_as_the_official_parser_resolves_them() {
     assert!(receiver.try_recv().is_err());
     let chat = app.world().resource::<ChatState>();
     assert_eq!(chat.draft.text(), "");
-    assert_eq!(chat.toggled, Some(super::super::windows::WindowId::Raid));
+    assert_eq!(
+        commands::testing::waiting(&app),
+        Some(&crate::windows::Toggled(WindowId::Raid))
+    );
 }
 
 #[test]
@@ -2217,9 +2307,9 @@ fn a_typed_line_sends_a_report_to_the_staff() {
         assert!(receiver.try_recv().is_err(), "{line}");
     }
     let queued: Vec<_> = app
-        .world()
-        .resource::<ChatState>()
-        .report_lines
+        .world_mut()
+        .resource_mut::<Asks>()
+        .take_all::<crate::reports::ReportLine>()
         .iter()
         .map(|line| line.said(None).words.text)
         .collect();
@@ -2234,6 +2324,7 @@ fn a_typed_line_sends_a_report_to_the_staff() {
     // A social's line and a script's `slash` step run the typed line,
     // so each sends the same report; a button's game command does not.
     let mut chat = ChatState::default();
+    let mut asks = Asks::default();
     let outbox = app
         .world_mut()
         .remove_resource::<crate::outbox::Outbox>()
@@ -2248,12 +2339,12 @@ fn a_typed_line_sends_a_report_to_the_staff() {
         "/feedback a note",
     ] {
         assert!(
-            submit_game_command(line, &mut online, &outbox, &Settings::default()).is_err(),
+            commands::testing::game(line, &mut online, &outbox, &Settings::default()).is_err(),
             "{line}"
         );
         assert!(receiver.try_recv().is_err(), "{line}");
         assert_eq!(
-            submit_typed_line(line, &mut chat, &mut online, &outbox, &typed),
+            commands::testing::typed(line, (&mut chat, &mut asks), &mut online, &outbox, &typed),
             Ok(()),
             "{line}"
         );
@@ -2294,7 +2385,10 @@ fn typed_petition_view_delete_dispatch_in_order_without_local_queue_success() {
             ReportCommand::DeletePetition
         ]
     );
-    assert_eq!(app.world().resource::<ChatState>().report_lines.len(), 0);
+    assert_eq!(
+        commands::testing::waiting::<crate::reports::ReportLine>(&app),
+        None
+    );
     assert_eq!(
         app.world()
             .resource::<ChatState>()
@@ -2343,9 +2437,9 @@ fn fixed_qol_typed_reports_ignore_legacy_false_and_use_the_normal_command_path()
             assert!(receiver.try_recv().is_err(), "{generation:?}: {line}");
             assert_eq!(
                 app.world_mut()
-                    .resource_mut::<ChatState>()
-                    .report_window
-                    .take(),
+                    .resource_mut::<Asks>()
+                    .take::<crate::report_windows::Open>()
+                    .map(|asked| asked.0),
                 Some(report)
             );
         }
@@ -2369,7 +2463,12 @@ fn fixed_qol_typed_reports_ignore_legacy_false_and_use_the_normal_command_path()
             assert_eq!(report.category, category);
             assert_eq!(report.text, words);
             assert!(report.place.is_some());
-            assert!(app.world().resource::<ChatState>().report_window.is_none());
+            assert!(
+                app.world()
+                    .resource::<Asks>()
+                    .waiting::<crate::report_windows::Open>()
+                    .is_none()
+            );
         }
         send_typed(&mut app, "/feedback a note");
         assert!(
@@ -2567,6 +2666,8 @@ fn the_chat_leaves_the_keys_to_the_quantity_windows_number() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(online)
@@ -2649,6 +2750,8 @@ fn the_skinned_chat_takes_the_players_colour_for_a_kind_of_text() {
 fn the_skinned_input_shows_only_the_line_and_the_caret() {
     let mut app = App::new();
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::options::OptionsState>()
         .init_resource::<crate::keys::Typing>()
         .insert_resource(crate::online::OnlineState::new(false))
@@ -2680,6 +2783,8 @@ fn the_skins_boxes_hold_the_tabs_lines_and_input() {
         .init_resource::<crate::skin::UiSkin>()
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
         .init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .add_systems(Update, sync_tabs);
     app.world_mut()
         .run_system_once(|mut commands: Commands, mut art: crate::sheets::Art| {
@@ -2744,6 +2849,8 @@ fn character_selection_enter_does_not_open_chat_or_leak_after_admission() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
         .insert_resource(super::super::online::OnlineState::new(true))
@@ -2773,41 +2880,40 @@ fn character_selection_enter_does_not_open_chat_or_leak_after_admission() {
 
 /// Every ask a session can leave pending, as the player or a script
 /// makes them.
-fn ask_everything(chat: &mut ChatState) {
-    chat.script_requests.target = Some(crate::script::ExpectedWorld {
-        admission_id: 1,
-        zone: "samplezone".into(),
-    });
-    chat.requested_target = Some("Example".into());
-    chat.zone_who = Some(zone_who_request("/who").unwrap().unwrap());
-    chat.asked = Some(super::super::whereabouts::Asked::Location);
-    chat.guild_asked = Some(super::super::guild::Command::SetMotd("Hello".into()));
-    chat.sharing_asked = Some(super::super::sharing::Command::AutoSplit("on".into()));
-    chat.boat_asked = Some(eq_client_core::boats::Intent::Acquire);
-    chat.boat_interacted = Some(8);
-    chat.follow_asked = Some(super::super::motion::FollowAsked);
-    chat.track_option = Some(super::super::tracking::TrackOption::Sort("d".into()));
-    chat.pet_targeted = Some(super::super::pet::PetTargeted::Found);
-    chat.local_setting = Some((
+fn ask_everything(chat: &mut ChatState, asks: &mut Asks) {
+    asks.ask_in(
+        crate::target::Named("Example".into()),
+        Some(crate::script::ExpectedWorld {
+            admission_id: 1,
+            zone: "samplezone".into(),
+        }),
+    );
+    asks.ask(crate::who::Zone(zone_who("/who").unwrap()));
+    asks.ask(super::super::whereabouts::Asked::Location);
+    asks.ask(super::super::guild::Command::SetMotd("Hello".into()));
+    asks.ask(super::super::sharing::Command::AutoSplit("on".into()));
+    asks.ask(crate::piloting::Asked::Touched(8));
+    asks.ask(crate::motion::Follow);
+    asks.ask(super::super::tracking::TrackOption::Sort("d".into()));
+    asks.ask(super::super::pet::PetTargeted::Found);
+    asks.ask(crate::local_settings::Asked(
         super::super::local_settings::LocalSetting::ClearChat,
         ChatTab::All,
     ));
     chat.contacts.asked = Some(super::super::contacts::Asked::NoReply);
 }
 
-fn nothing_asked(chat: &ChatState) -> bool {
-    chat.script_requests.target.is_none()
-        && chat.requested_target.is_none()
-        && chat.zone_who.is_none()
-        && chat.asked.is_none()
-        && chat.guild_asked.is_none()
-        && chat.sharing_asked.is_none()
-        && chat.boat_asked.is_none()
-        && chat.boat_interacted.is_none()
-        && chat.follow_asked.is_none()
-        && chat.track_option.is_none()
-        && chat.pet_targeted.is_none()
-        && chat.local_setting.is_none()
+fn nothing_asked(chat: &ChatState, asks: &Asks) -> bool {
+    asks.waiting::<crate::target::Named>().is_none()
+        && asks.waiting::<crate::who::Zone>().is_none()
+        && asks.waiting::<crate::whereabouts::Asked>().is_none()
+        && asks.waiting::<crate::guild::Command>().is_none()
+        && asks.waiting::<crate::sharing::Command>().is_none()
+        && asks.waiting::<crate::piloting::Asked>().is_none()
+        && asks.waiting::<crate::motion::Follow>().is_none()
+        && asks.waiting::<crate::tracking::TrackOption>().is_none()
+        && asks.waiting::<crate::pet::PetTargeted>().is_none()
+        && asks.waiting::<crate::local_settings::Asked>().is_none()
         && chat.contacts.asked.is_none()
 }
 
@@ -2821,12 +2927,18 @@ fn a_session_that_ends_or_camps_leaves_no_ask_for_the_next() {
         let (mut app, tx) = received_chat_app();
         let (queue, sent) = std::sync::mpsc::sync_channel(16);
         app.insert_resource(crate::outbox::Outbox::new(Some(queue)));
-        ask_everything(&mut app.world_mut().resource_mut::<ChatState>());
+        app.world_mut()
+            .resource_scope(|world, mut asks: Mut<Asks>| {
+                ask_everything(&mut world.resource_mut::<ChatState>(), &mut asks);
+            });
         let said = app.world().resource::<ChatState>().history.revision();
         tx.send(end.clone()).unwrap();
         app.update();
         let chat = app.world().resource::<ChatState>();
-        assert!(nothing_asked(chat), "{end:?}");
+        assert!(
+            nothing_asked(chat, app.world().resource::<Asks>()),
+            "{end:?}"
+        );
         // Nothing is said for them, and nothing goes out for them in the
         // next session.
         assert_eq!(chat.history.revision(), said, "{end:?}");
@@ -2836,7 +2948,10 @@ fn a_session_that_ends_or_camps_leaves_no_ask_for_the_next() {
             crate::online::testing::player(7),
         );
         app.update();
-        assert!(nothing_asked(app.world().resource::<ChatState>()));
+        assert!(nothing_asked(
+            app.world().resource::<ChatState>(),
+            app.world().resource::<Asks>()
+        ));
         assert!(sent.try_recv().is_err(), "{end:?}");
     }
 }
@@ -2845,20 +2960,29 @@ fn a_session_that_ends_or_camps_leaves_no_ask_for_the_next() {
 fn a_zone_change_keeps_a_typed_ask_and_forgetting_clears_each_one() {
     // Within the session a typed ask survives a new admission, as before.
     let (mut app, _tx) = received_chat_app();
-    app.world_mut().resource_mut::<ChatState>().guild_asked =
-        Some(super::super::guild::Command::SetMotd("Hello".into()));
+    commands::testing::ask(
+        &mut app,
+        super::super::guild::Command::SetMotd("Hello".into()),
+    );
     crate::online::testing::admit(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
         2,
         crate::online::testing::player(7),
     );
     app.update();
-    assert!(app.world().resource::<ChatState>().guild_asked.is_some());
+    assert!(
+        app.world()
+            .resource::<Asks>()
+            .waiting::<crate::guild::Command>()
+            .is_some()
+    );
     // `/quit` to the login screen forgets through the same call.
     let mut chat = ChatState::default();
-    ask_everything(&mut chat);
+    let mut asks = Asks::default();
+    ask_everything(&mut chat, &mut asks);
     chat.forget_admission();
-    assert!(nothing_asked(&chat));
+    asks.forget(eq_client_state::asks::Moment::SessionEnded);
+    assert!(nothing_asked(&chat, &asks));
 }
 
 fn received_chat_app() -> (App, std::sync::mpsc::Sender<eq_client_core::WorldUpdate>) {
@@ -3345,6 +3469,8 @@ fn pressing_tabs_filters_text_without_losing_history() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::options::OptionsState>()
         .init_resource::<super::super::windows::pointer::Wheel>()
         .add_message::<KeyboardInput>()
@@ -3817,6 +3943,8 @@ fn messages_do_not_force_a_scrolled_tab_back_to_latest() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     app.init_resource::<ChatState>()
+        .init_resource::<Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::options::OptionsState>()
         .insert_resource(crate::online::OnlineState::new(false))
         .add_systems(Update, refresh);
@@ -3863,15 +3991,15 @@ fn group_buttons_bind_answers_to_the_displayed_invitation() {
     };
     testing::news(&mut online, [offer(1)]);
     let accept = crate::group::joining(online.world(), 7);
-    let decline = group_command("disband", "", &online, 7);
+    let decline = crate::game_commands::group_command("disband", "", &online, 7);
     // `/invite` alone, as Ctrl+I runs it, accepts the waiting invitation.
     assert!(matches!(
-        group_command("invite", "", &online, 7),
+        crate::game_commands::group_command("invite", "", &online, 7),
         ClientCommand::Group(Stamped { command: GroupCommand::Follow { inviter, invitation_id }, .. })
         if inviter == "Leader" && invitation_id == InvitationId::new(1)
     ));
     assert!(matches!(
-        group_command("invite", "Someone", &online, 7),
+        crate::game_commands::group_command("invite", "Someone", &online, 7),
         ClientCommand::Group(Stamped { command: GroupCommand::Invite { name }, .. }) if name == "Someone"
     ));
     assert!(
@@ -3892,62 +4020,67 @@ fn group_buttons_bind_answers_to_the_displayed_invitation() {
         ],
     );
     assert_ne!(crate::group::joining(online.world(), 7), accept);
-    assert_ne!(group_command("disband", "", &online, 7), decline);
+    assert_ne!(
+        crate::game_commands::group_command("disband", "", &online, 7),
+        decline
+    );
 }
 
 #[test]
 fn a_boat_interaction_takes_its_own_script_scope_and_replaces_a_pending_boat_request() {
-    let mut chat = ChatState::default();
+    use crate::piloting::Asked;
+    let mut asks = Asks::default();
     let scope = crate::script::ExpectedWorld {
         admission_id: 1,
         zone: "test".into(),
     };
-    chat.script_requests.boat = Some(scope.clone());
-    chat.boat_asked = Some(eq_client_core::boats::Intent::Acquire);
-    // A right-click is native: it clears the script's scope.
-    chat.interact_with_boat(8, None);
-    assert!(chat.script_requests.boat.is_none());
-    assert!(chat.boat_asked.is_none());
-    assert_eq!(chat.boat_interacted, Some(8));
+    let boat = Asked::Typed(eq_client_core::boats::Intent::Acquire);
+    asks.ask_in(boat, Some(scope.clone()));
+    // A right-click is native: it clears the script's scope, so the world
+    // that ended withdraws nothing.
+    asks.ask(Asked::Touched(8));
+    assert_eq!(asks.withdraw_stale(None), None);
+    assert_eq!(asks.waiting(), Some(&Asked::Touched(8)));
     // A script's interaction carries its own.
-    chat.interact_with_boat(9, Some(scope.clone()));
-    assert_eq!(chat.script_requests.boat, Some(scope));
-    assert_eq!(chat.boat_interacted, Some(9));
+    asks.ask_in(Asked::Touched(9), Some(scope));
+    assert_eq!(asks.waiting(), Some(&Asked::Touched(9)));
+    assert!(asks.withdraw_stale(None).is_some());
+    assert_eq!(asks.take::<Asked>(), None);
 }
+
 #[test]
 fn typed_local_find_never_uses_the_gm_alias_or_sends_a_session_command() {
     let mut online = crate::online::OnlineState::new(true);
     crate::online::testing::admit(&mut online, 7, crate::online::testing::player(1));
     let mut chat = ChatState::default();
+    let mut asks = Asks::default();
     let (send, receive) = std::sync::mpsc::sync_channel(2);
     let outbox = crate::outbox::Outbox::new(Some(send));
     let qol = Settings::default();
     assert!(
-        submit_line(
+        commands::testing::typed(
             "/FiNd Guard Alrik",
-            ChatTab::All,
-            &mut chat,
+            (&mut chat, &mut asks),
             &mut online,
             &outbox,
             &qol
         )
         .is_ok()
     );
-    let request = chat.find_asked.take().unwrap();
+    let request = asks.take::<crate::map::find::Request>().unwrap();
     assert_eq!(request.admission, Some(7));
     assert_eq!(request.words.trim(), "Guard Alrik");
     assert!(
-        submit_line(
+        commands::testing::typed(
             "/fin Guard Alrik",
-            ChatTab::All,
-            &mut chat,
+            (&mut chat, &mut asks),
             &mut online,
             &outbox,
             &qol
         )
         .is_ok()
     );
-    assert!(chat.find_asked.is_none());
+    assert!(asks.waiting::<crate::map::find::Request>().is_none());
     assert_eq!(
         receive.try_recv().err(),
         Some(std::sync::mpsc::TryRecvError::Empty)
@@ -4090,22 +4223,26 @@ fn a_safe_lock_holds_channel_lines_and_departures_until_its_password() {
     let outbox = crate::outbox::Outbox::new(Some(queue));
     let qol = Settings::default();
     let mut chat = ChatState::default();
-    let mut run = |line: &str, chat: &mut ChatState| {
-        submit_typed_line(line, chat, &mut online, &outbox, &qol).unwrap();
-        std::mem::take(&mut chat.report_lines)
+    let mut asks = Asks::default();
+    let mut run = |line: &str| {
+        commands::testing::typed(line, (&mut chat, &mut asks), &mut online, &outbox, &qol).unwrap();
+        let ids = asks
+            .take_all::<crate::reports::ReportLine>()
             .iter()
             .map(super::super::reports::ReportLine::id)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        (ids, asks.take::<crate::login::Departure>())
     };
-    assert_eq!(run("/safel pw", &mut chat), [13291]);
+    assert_eq!(run("/safel pw"), (vec![13291], None));
     for refused in [";1 hello", "/quit", "/exit", "/q"] {
-        assert_eq!(run(refused, &mut chat), [12095], "{refused}");
-        assert!(chat.departure.is_none(), "{refused}");
+        assert_eq!(run(refused), (vec![12095], None), "{refused}");
     }
     assert!(received.try_recv().is_err());
-    assert_eq!(run("/safelock pw", &mut chat), [13289]);
-    assert_eq!(run("/quit", &mut chat), Vec::<u32>::new());
-    assert!(chat.departure.is_some());
+    assert_eq!(run("/safelock pw"), (vec![13289], None));
+    assert_eq!(
+        run("/quit"),
+        (Vec::new(), Some(crate::login::Departure::Login))
+    );
 }
 
 #[test]
@@ -4114,14 +4251,14 @@ fn typed_netstats_prints_the_latest_ping_times_and_sends_nothing() {
     crate::online::testing::admit(&mut online, 7, crate::online::testing::player(1));
     online.ping.reliable_average = 110;
     let mut chat = ChatState::default();
+    let mut asks = Asks::default();
     let (send, receive) = std::sync::mpsc::sync_channel(2);
     let outbox = crate::outbox::Outbox::new(Some(send));
     let qol = Settings::default();
     assert!(
-        submit_line(
+        commands::testing::typed(
             "/netstats",
-            ChatTab::All,
-            &mut chat,
+            (&mut chat, &mut asks),
             &mut online,
             &outbox,
             &qol
@@ -4169,12 +4306,12 @@ fn explicit_stop_song_clears_a_silent_melody_and_an_owed_step() {
             testing::news(&mut online, [refresh()]);
         }
         let qol = Settings::default();
-        assert!(submit_game_command("/stopsong now", &mut online, &outbox, &qol).is_err());
+        assert!(commands::testing::game("/stopsong now", &mut online, &outbox, &qol).is_err());
         let casting = online.world().casting();
         assert_eq!(casting.melody.gems(), &[0, 1]);
         assert_eq!(casting.melody.due(), owed);
         assert!(casting.singing.is_none());
-        submit_game_command("/stopsong", &mut online, &outbox, &qol).unwrap();
+        commands::testing::game("/stopsong", &mut online, &outbox, &qol).unwrap();
         assert!(matches!(
             received.try_recv(),
             Ok(ClientCommand::Casting(Stamped {

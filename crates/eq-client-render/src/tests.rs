@@ -462,6 +462,7 @@ fn the_top_down_view_keeps_its_own_pitch_and_zoom() {
     let mut app = App::new();
     camera::testing::install_look(&mut app);
     app.init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
         .add_message::<MouseWheel>()
@@ -530,6 +531,7 @@ fn camera_input_is_consumed_over_panels() {
     let mut app = App::new();
     camera::testing::install_look(&mut app);
     app.init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
         .add_message::<MouseWheel>()
@@ -688,6 +690,7 @@ fn offline_falling_pauses_for_character_selection_and_online_players() {
     app.insert_resource(time)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(online::OnlineState::new(false))
         .insert_resource(Collision(Some(
             eq_client_core::movement::CollisionWorld::new(geometry).unwrap(),

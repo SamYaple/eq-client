@@ -411,8 +411,8 @@ fn raid_row_typed_target_has_precedence_and_does_not_replay_the_row() {
     other.kind = SpawnKind::Player;
     testing::spawn_entry(&mut app.world_mut().resource_mut::<OnlineState>(), 9, other);
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .requested_target = Some("Other".into());
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::target::Named("Other".into()));
     click(&mut app, row);
     assert!(
         matches!(receiver.try_recv(), Ok(ClientCommand::Target(stamped))
@@ -483,18 +483,7 @@ fn own_fixture(list: RaidList, extra_spawn: bool) -> (App, Entity, mpsc::Receive
 }
 
 fn typed_target(app: &mut App, line: &str) {
-    let world = app.world_mut();
-    let mut online = world.remove_resource::<OnlineState>().unwrap();
-    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
-    let result = crate::chat::submit_typed_line(
-        line,
-        &mut chat,
-        &mut online,
-        world.resource::<Outbox>(),
-        &eq_client_core::qol::Settings::default(),
-    );
-    world.insert_resource(online);
-    world.insert_resource(chat);
+    let result = crate::chat::commands::testing::typed_in(app, line);
     assert_eq!(result, Ok(()));
 }
 

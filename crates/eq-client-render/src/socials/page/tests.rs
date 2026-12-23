@@ -68,6 +68,7 @@ fn social_button_taps_play_and_holds_bind_the_visible_page_without_running() {
         .app
         .insert_resource(records())
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(
             Update,
             (pickables.before(carry::route), press.after(carry::route)),
@@ -75,11 +76,12 @@ fn social_button_taps_play_and_holds_bind_the_visible_page_without_running() {
     fixture.app.update();
     fixture.press(0);
     fixture.release(0);
-    let chat = &mut fixture.app.world_mut().resource_mut::<ChatState>();
-    assert!(matches!(
-        chat.socials.request.take().unwrap().request,
-        Request::PlayId(1)
-    ));
+    let queued = fixture
+        .app
+        .world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .take::<crate::socials::Queued>();
+    assert!(matches!(queued.unwrap().request, Request::PlayId(1)));
     fixture.app.world_mut().resource_mut::<State>().turn(false);
     fixture.app.update();
     fixture.press(0);
@@ -88,13 +90,7 @@ fn social_button_taps_play_and_holds_bind_the_visible_page_without_running() {
     fixture.release(1);
     assert_eq!(fixture.binding(1), Some(Action::Social(109)));
     assert!(
-        fixture
-            .app
-            .world()
-            .resource::<ChatState>()
-            .socials
-            .request
-            .is_none()
+        crate::chat::commands::testing::waiting::<crate::socials::Queued>(&fixture.app).is_none()
     );
 }
 

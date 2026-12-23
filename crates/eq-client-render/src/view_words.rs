@@ -1,8 +1,10 @@
 //! Local font/MCI words and the viewport command's native report/usage path.
 //! View changes use this client's own settings and leave installed files alone.
+use crate::chat::commands::{Handled, Line, Ran};
 use crate::chat::{ChatState, Said, system_line};
 use crate::reports::ReportLine;
 use bevy::{prelude::*, window::PrimaryWindow};
+use eq_client_state::{ask, asks::Asks};
 
 /// `/viewport`'s colour.
 const COLOUR: u32 = 0x111;
@@ -13,39 +15,40 @@ const VIEW_USAGE: ReportLine = ReportLine::new(
     "Usage: /viewport x y width height or /viewport reset",
 );
 
-/// Runs a spelled `/fontface`, `/mcicontrol` or `/viewport`; true when the
-/// line was one. `/viewport` waits for [`answer`], which knows the window.
-pub(crate) fn run(command: &str, chat: &mut ChatState) -> bool {
-    let Some(rest) = command.strip_prefix('/') else {
-        return false;
-    };
-    let (word, words) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    let words = words.trim();
-    if word.eq_ignore_ascii_case("fontface") {
-        if words.is_empty() {
-            chat.report_lines.push(FONT_USAGE);
-        }
-    } else if word.eq_ignore_ascii_case("viewport") {
-        chat.viewport_asked.push(words.to_owned());
-    } else if !word.eq_ignore_ascii_case("mcicontrol") {
-        return false;
+/// A `/viewport` with the words after it, waiting for [`answer`], which knows
+/// the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Viewport(pub(crate) String);
+ask!(Viewport, Waits, SessionEnds, AnyWorld);
+
+/// `/fontface`, `/mcicontrol` and `/viewport`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    if let Some(words) = line.words("viewport") {
+        Some(line.ask(Viewport(words.trim().to_owned())))
+    } else if let Some(words) = line.words("fontface") {
+        Some(if words.trim().is_empty() {
+            line.ask(FONT_USAGE)
+        } else {
+            Ok(Ran::Done)
+        })
+    } else {
+        line.words("mcicontrol").map(|_| Ok(Ran::Done))
     }
-    true
 }
 
 /// Apply each deferred command in order, using the same route as typed input.
 pub(crate) fn answer(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     mut state: ResMut<crate::viewport::State>,
     windows: Query<&Window, With<PrimaryWindow>>,
     real: crate::real_clock::RealClock,
 ) {
     let size = windows.single().map_or(UVec2::ZERO, Window::physical_size);
-    for words in std::mem::take(&mut chat.viewport_asked) {
+    for Viewport(words) in asks.take_all() {
         if let Some(place) = state.command(&words, size, real.now()) {
             chat.history
                 .push(system_line(Said::official(place).typed(COLOUR)));
-            chat.report_lines.push(VIEW_USAGE);
+            asks.ask(VIEW_USAGE);
         }
     }
 }
@@ -53,29 +56,35 @@ pub(crate) fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::commands::testing;
+
+    fn asks(lines: &[&str]) -> Asks {
+        let mut asks = Asks::default();
+        for line in lines {
+            assert!(testing::request(line, (&mut ChatState::default(), &mut asks)).is_some());
+        }
+        asks
+    }
 
     #[test]
     fn fontface_alone_says_its_usage_and_a_name_or_mcicontrol_nothing() {
-        let mut chat = ChatState::default();
-        assert!(run("/fontface", &mut chat));
-        assert_eq!(chat.report_lines.len(), 1);
-        assert!(run("/FontFace Arial", &mut chat));
-        assert!(run("/mcicontrol play cdaudio", &mut chat));
-        assert_eq!(chat.report_lines.len(), 1);
-        assert!(!run("/fontfaces", &mut chat));
-        assert_eq!(chat.viewport_asked, Vec::<String>::new());
-        assert!(run("/viewport 1 2 3 4", &mut chat));
-        assert_eq!(chat.viewport_asked, ["1 2 3 4"]);
+        assert_eq!(asks(&["/fontface"]).take_all::<ReportLine>(), [FONT_USAGE]);
+        let mut silent = asks(&["/FontFace Arial", "/mcicontrol play cdaudio"]);
+        assert_eq!(silent.take_all::<ReportLine>(), []);
+        assert_eq!(testing::asked::<ReportLine>("/fontfaces"), None);
+        assert_eq!(silent.take_all::<Viewport>(), []);
+        assert_eq!(
+            asks(&["/viewport 1 2 3 4"]).take_all::<Viewport>(),
+            [Viewport("1 2 3 4".into())]
+        );
     }
 
     #[test]
     fn viewport_change_then_query_preserves_order_and_success_stays_silent() {
-        let mut chat = ChatState::default();
         let mut state = crate::viewport::State::default();
-        assert!(run("/viewport 1900 1000 800 600", &mut chat));
-        assert!(run("/viewport", &mut chat));
+        let mut asks = asks(&["/viewport 1900 1000 800 600", "/viewport"]);
         let mut replies = Vec::new();
-        for words in std::mem::take(&mut chat.viewport_asked) {
+        for Viewport(words) in asks.take_all() {
             if let Some(reply) =
                 state.command(&words, UVec2::new(1920, 1080), std::time::Instant::now())
             {

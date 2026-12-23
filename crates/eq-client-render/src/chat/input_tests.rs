@@ -5,6 +5,7 @@ use crate::keys::Holder;
 use crate::keys::{Act, Chord, Keys};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::window::PrimaryWindow;
+use eq_client_core::{ClientCommand, OutboundChat};
 
 #[derive(Default, Resource, Debug, PartialEq, Eq)]
 struct GameInput {
@@ -22,6 +23,8 @@ fn app(detached: bool, draft: &str) -> (App, std::sync::mpsc::Receiver<ClientCom
     crate::systems::configure_stages(&mut app);
     app.add_plugins(InputPlugin)
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::windows::pointer::Wheel>()
         .insert_resource(online)
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))

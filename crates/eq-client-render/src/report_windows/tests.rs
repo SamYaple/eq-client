@@ -85,9 +85,10 @@ fn ordinary_bug_and_silent_feedback_deliveries_preserve_other_report_echoes() {
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
     let outbox = crate::outbox::Outbox::new(Some(tx));
     let mut chat = ChatState::default();
-    crate::chat::submit_typed_line(
+    let mut asks = eq_client_state::asks::Asks::default();
+    crate::chat::commands::testing::typed(
         "/petition Synthetic request.",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &eq_client_core::qol::Settings::default(),
@@ -96,11 +97,17 @@ fn ordinary_bug_and_silent_feedback_deliveries_preserve_other_report_echoes() {
     let mut windows = ReportWindows::default();
     windows.bug.text = "Synthetic report.".into();
     let bug = windows.send(Report::Bug, online.world(), Some(stamp));
-    deliver(bug, false, online.world(), &outbox, &mut chat);
+    deliver(bug, false, online.world(), &outbox, (&mut chat, &mut asks));
     assert_eq!(chat.report_echo.len(), 2);
     windows.feedback = "Synthetic note.".into();
     let feedback = windows.send(Report::Feedback, online.world(), Some(stamp));
-    deliver(feedback, false, online.world(), &outbox, &mut chat);
+    deliver(
+        feedback,
+        false,
+        online.world(),
+        &outbox,
+        (&mut chat, &mut asks),
+    );
     assert_eq!(chat.report_echo.len(), 2);
     assert_eq!(rx.try_iter().count(), 3);
     assert!(chat.report_echo.take(ReportKind::PetitionQueue).is_none());
@@ -117,9 +124,10 @@ fn silent_typed_bug_result_cannot_consume_a_later_window_bug_echo() {
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
     let outbox = crate::outbox::Outbox::new(Some(tx));
     let mut chat = ChatState::default();
-    crate::chat::submit_typed_line(
+    let mut asks = eq_client_state::asks::Asks::default();
+    crate::chat::commands::testing::typed(
         "/bugreport Silent typed report",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &eq_client_core::qol::Settings::default(),
@@ -128,7 +136,7 @@ fn silent_typed_bug_result_cannot_consume_a_later_window_bug_echo() {
     let mut windows = ReportWindows::default();
     windows.bug.text = "Later window report".into();
     let bug = windows.send(Report::Bug, online.world(), Some(stamp));
-    deliver(bug, false, online.world(), &outbox, &mut chat);
+    deliver(bug, false, online.world(), &outbox, (&mut chat, &mut asks));
     assert_eq!(rx.try_iter().count(), 2);
     assert_eq!(chat.report_echo.len(), 1);
     assert!(chat.report_echo.take(ReportKind::Bug).is_none());
@@ -384,9 +392,12 @@ fn both_windows_get_a_frame_while_open_and_close_on_their_close_box() {
 fn without_an_installation_the_command_says_there_is_no_window() {
     let mut app = crate::testing::app();
     app.init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::skinned::Screens>()
         .add_systems(Update, open);
-    app.world_mut().resource_mut::<ChatState>().report_window = Some(Report::Bug);
+    app.world_mut()
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::report_windows::Open(Report::Bug));
     app.update();
     assert!(
         !app.world()
@@ -394,7 +405,7 @@ fn without_an_installation_the_command_says_there_is_no_window() {
             .displayed(WindowId::BugReport)
     );
     let chat = app.world().resource::<ChatState>();
-    assert_eq!(chat.report_window, None);
+    assert_eq!(crate::chat::commands::testing::waiting::<Open>(&app), None);
     assert!(
         format!(
             "{:?}",
@@ -466,6 +477,7 @@ fn asking() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, (crate::confirm::settle, question).chain());
     let world = app.world_mut();
     let mut windows = ReportWindows::default();
@@ -595,6 +607,7 @@ fn a_frame_with_no_click_leaves_send_system_info_unread() {
     .unwrap();
     let mut app = crate::testing::app();
     app.init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, buttons);
     app.world_mut()
         .resource_mut::<crate::ViewerSettings>()

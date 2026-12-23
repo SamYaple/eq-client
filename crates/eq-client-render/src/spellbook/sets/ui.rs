@@ -379,7 +379,11 @@ pub(crate) fn input(
         crate::clicks::Clicks<Action>,
         crate::clicks::Clicks<crate::skinned::Closes>,
     ),
-    (mut requests, mut chat): (ResMut<ActionRequests>, ResMut<ChatState>),
+    (mut requests, mut chat, mut asks): (
+        ResMut<ActionRequests>,
+        ResMut<ChatState>,
+        ResMut<eq_client_state::asks::Asks>,
+    ),
     real: crate::real_clock::RealClock,
 ) {
     let world = online.world();
@@ -393,10 +397,7 @@ pub(crate) fn input(
         .flatten();
     // A set already being applied is the program's busy state, where
     // `/memspellset` returns silently (its gate 0x4167e2, inferred, 6.487).
-    let typed = chat
-        .spell_set_asked
-        .take()
-        .filter(|_| sets.active.is_none());
+    let typed = asks.take().filter(|_| sets.active.is_none());
     if let Some(active) = sets.active.as_mut() {
         if !open {
             active.stop("Spellbook closed or minimized.");
@@ -411,7 +412,7 @@ pub(crate) fn input(
         }
         return;
     }
-    if let Some(words) = typed {
+    if let Some(super::Asked(words)) = typed {
         if let Some(name) = sets.typed(&words) {
             // The book opens for the set, as a click on the panel's Apply
             // needs it open; the program's own book handling for the

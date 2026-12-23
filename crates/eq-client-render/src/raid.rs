@@ -9,7 +9,9 @@
 //! and `/raidwindow` open and close it, as those notes say, as the window
 //! stack toggles any window, and a raid invitation opens it (inferred: the
 //! installed line for one points the player to its Accept button).
+use crate::chat::commands::{self, Handled};
 use crate::controls_base::{Button, Interaction};
+use eq_client_state::asks::Asks;
 pub(crate) mod colors;
 pub(crate) mod controls;
 pub(crate) mod details;
@@ -66,6 +68,13 @@ pub(crate) fn state(app: &mut App) {
         .init_resource::<crate::target::raid_row::Pending>();
 }
 
+/// `/raidwindow` opens or closes the window whatever words follow; what the
+/// official client does with them is unread (checklist 6.413).
+pub(crate) fn command_line(line: &mut commands::Line) -> Option<Handled> {
+    line.words("raidwindow")
+        .map(|_| line.ask(crate::windows::Toggled(WindowId::Raid)))
+}
+
 /// Registers the Raid window: an invitation opens it, its buttons act, and
 /// its lists are filled while it shows.
 pub(crate) struct RaidPlugin;
@@ -98,12 +107,9 @@ impl Plugin for RaidPlugin {
 #[derive(Component)]
 pub(crate) struct DumpButton;
 
-pub(crate) fn dump(
-    clicks: crate::clicks::Clicks<DumpButton>,
-    mut chat: ResMut<crate::chat::ChatState>,
-) {
+pub(crate) fn dump(clicks: crate::clicks::Clicks<DumpButton>, mut asks: ResMut<Asks>) {
     if clicks.any() {
-        chat.output_file_asked = Some(crate::output_file::Asked::Write(
+        asks.ask(crate::output_file::Asked::Write(
             crate::output_file::Dump::Raid,
             None,
         ));
@@ -955,9 +961,8 @@ mod tests {
         assert!(!open(&app));
         // `/raidwindow` opens and closes it.
         for wanted in [true, false] {
-            let mut chat = app.world_mut().resource_mut::<crate::chat::ChatState>();
             assert_eq!(
-                crate::chat::client_request("/raidwindow", &mut chat),
+                crate::chat::commands::testing::request_in(&mut app, "/raidwindow"),
                 Some(Ok(()))
             );
             app.update();

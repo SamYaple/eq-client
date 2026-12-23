@@ -42,12 +42,14 @@
 //! The program's `list` lines after 7539 and what it does at the list's
 //! end are unread: here each song is listed as `N: name`, and the list
 //! starts over \[I\].
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::Interaction;
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::{
     audio::{AudioSink, AudioSinkPlayback, PlaybackMode, Volume},
     prelude::*,
 };
+use eq_client_state::{ask, asks::Asks};
 use std::path::{Path, PathBuf};
 
 const FORMAT: u32 = 7531;
@@ -113,12 +115,16 @@ pub(crate) enum Asked {
     Ordered,
 }
 
-/// Whether a typed line, spelled out, is `/mp3`.
-pub(crate) fn is_typed(input: &str) -> bool {
-    input
-        .strip_prefix('/')
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|name| name.eq_ignore_ascii_case("mp3"))
+/// An `/mp3` as typed, waiting for [`answers`], which knows the installation's
+/// words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Typed(pub(crate) String);
+ask!(Typed, Replaces, SessionEnds, AnyWorld);
+
+/// `/mp3`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    line.words("mp3")?;
+    Some(line.ask(Typed(line.text.to_owned())))
 }
 
 impl Asked {
@@ -942,13 +948,13 @@ fn said(
 
 /// Answers a typed `/mp3`.
 fn answers(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     mut list: ResMut<Playlist>,
     settings: Res<crate::ViewerSettings>,
     messages: Option<Res<crate::hud::messages::Messages>>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
 ) {
-    let Some(line) = chat.mp3_asked.take() else {
+    let Some(Typed(line)) = asks.take() else {
         return;
     };
     let messages = messages.as_deref();

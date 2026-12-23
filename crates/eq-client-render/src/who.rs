@@ -3,6 +3,7 @@
 //! name, race, guild and zone. `/who all` lists what the world answered; a
 //! plain `/who` lists the zone's players from what the client knows.
 use super::{chat::Said, hud::messages::Messages};
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Res, ResMut, Update};
 use eq_client_core::{
     classes::{class_name, title_string},
@@ -12,6 +13,7 @@ use eq_client_core::{
     world::ZonePlayer,
     zones,
 };
+use eq_client_state::{ask, asks::Asks};
 
 /// A player listed in full: level, class, name, race and zone, with nine
 /// arguments.
@@ -184,11 +186,11 @@ fn zone_line(player: &ZonePlayer, messages: &Messages) -> Said {
 
 /// Prints the zone's own `/who` that chat asked for.
 pub(super) fn zone_list(
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     messages: Option<Res<Messages>>,
 ) {
-    let Some(filter) = chat.zone_who.take() else {
+    let Some(Zone(filter)) = asks.take() else {
         return;
     };
     let world = online.world();
@@ -200,6 +202,21 @@ pub(super) fn zone_list(
         messages.as_deref().unwrap_or(&empty),
     ) {
         chat.history.push(super::chat::system_line(line));
+    }
+}
+
+/// A plain `/who`, waiting to list the zone's players.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Zone(pub(crate) eq_client_core::who::WhoFilter);
+ask!(Zone, Replaces, SessionEnds, AnyWorld);
+
+/// A plain `/who`, which lists the zone's players; `/who all` goes to the
+/// session.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    match eq_client_core::who::parse(line.words("who")?) {
+        Ok(request) if request.everywhere => None,
+        Ok(request) => Some(line.ask(Zone(request.filter))),
+        Err(error) => Some(Err(error.into())),
     }
 }
 

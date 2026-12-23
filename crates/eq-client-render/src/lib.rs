@@ -102,6 +102,7 @@ pub use eq_client_world::find_path;
 mod frame_limit;
 mod frame_trace;
 pub(crate) use eq_client_state::generations;
+mod game_commands;
 mod give;
 pub(crate) use eq_client_world::ground;
 mod group;
@@ -182,6 +183,7 @@ mod skills;
 mod skin;
 mod skinned;
 mod slash;
+mod slash_commands;
 mod socials;
 mod sounds;
 mod speed;
@@ -762,7 +764,7 @@ fn install_script(
         Update,
         (
             (
-                chat::guard_script_requests,
+                chat::commands::withdraw_stale,
                 script::guard_scope.after(dialogs::note::sync),
             )
                 .chain()

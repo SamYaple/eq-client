@@ -20,6 +20,7 @@
 //!
 //! The `EQMac` program's `/language`, send and away reply aren't read, so the
 //! Titanium rules are used there (inferred).
+use crate::chat::commands::{Handled, Line};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
@@ -36,6 +37,7 @@ use eq_client_core::{
     tongues::{self, Heard},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 use std::collections::BTreeMap;
 
 /// The message type every `/language` line comes in (read R49-4 (a)).
@@ -91,14 +93,15 @@ pub(crate) struct AwayTell {
     pub text: String,
 }
 
-/// The words of a typed `/language`, if it is one.
-pub(crate) fn typed(input: &str) -> Option<String> {
-    let command = input.strip_prefix('/')?;
-    let (name, words) = command
-        .split_once(char::is_whitespace)
-        .unwrap_or((command, ""));
-    name.eq_ignore_ascii_case("language")
-        .then(|| words.trim().to_owned())
+/// A `/language` with the words after it, waiting for [`command`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) String);
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/language`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("language")?.trim().to_owned();
+    Some(line.ask(Asked(words)))
 }
 
 pub(crate) use eq_client_state::outbox::game_master;
@@ -194,11 +197,11 @@ impl ChatState {
 
 /// Answers a `/language` (read R49-4 (a)).
 pub(crate) fn command(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<OnlineState>,
     messages: Option<Res<Messages>>,
 ) {
-    let Some(words) = chat.language_asked.take() else {
+    let Some(Asked(words)) = asks.take() else {
         return;
     };
     let messages = messages.as_deref();

@@ -15,6 +15,7 @@ use eq_client_core::{
     world::{Changes, ClientWorld, Moved, NoSpells, Reply, Reset, SpellCatalog},
 };
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
+use eq_client_state::asks::{Asks, Moment};
 pub(super) use eq_client_state::online::{PlacementSource, ServerPlacement};
 use std::sync::{Mutex, mpsc::Receiver};
 
@@ -573,7 +574,7 @@ pub(super) fn receive(
     definitions: Definitions<'_>,
     mut state: ResMut<OnlineState>,
     mut panels: Panels,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     (mut scene, loading, real): (
         super::zone::Scene,
         Option<Res<super::loading::Loading>>,
@@ -695,14 +696,17 @@ pub(super) fn receive(
             panels.merchant_news(&update, &mut changes);
             if let Some(reason) = changes.reset {
                 state.movement_reports.reset();
-                chat.socials = super::socials::Inbox::default();
+                asks.forget(Moment::WorldReset);
                 match reason {
                     Reset::Entered => {
                         chat.report_echo.clear();
-                        chat.petition_window.clear();
+                        asks.forget(Moment::ZoneEntered);
                         chat.admit_links(&state);
                     }
-                    Reset::Camped | Reset::Lost { ended: true, .. } => chat.end_session(),
+                    Reset::Camped | Reset::Lost { ended: true, .. } => {
+                        chat.end_session();
+                        asks.forget(Moment::SessionEnded);
+                    }
                     _ => (),
                 }
                 state.reset_presentation(

@@ -4,8 +4,10 @@
 //! chose in the official client, else the default skin.
 pub(crate) mod browser;
 
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
 use eq_client_assets::ui::DEFAULT_SKIN;
+use eq_client_state::{ask, asks::Asks};
 
 /// The skin windows read their layouts from.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
@@ -45,6 +47,14 @@ impl LoadSkin {
             _ => Self::Usage,
         })
     }
+}
+
+ask!(LoadSkin, Replaces, SessionEnds, AnyWorld);
+
+/// `/loadskin`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = LoadSkin::typed(line.text)?;
+    Some(line.ask(asked))
 }
 
 /// What the player loaded, and the file that keeps it for the character.
@@ -118,6 +128,7 @@ pub(super) fn register(app: &mut App) {
 fn load(
     mut commands: Commands,
     chat: Option<ResMut<super::chat::ChatState>>,
+    mut asks: ResMut<Asks>,
     settings: Res<super::ViewerSettings>,
     mut loaded: ResMut<Loaded>,
     real: crate::real_clock::RealClock,
@@ -125,7 +136,7 @@ fn load(
     let Some(mut chat) = chat else {
         return;
     };
-    let Some(asked) = chat.load_skin.take() else {
+    let Some(asked) = asks.take::<LoadSkin>() else {
         return;
     };
     let said = match asked {

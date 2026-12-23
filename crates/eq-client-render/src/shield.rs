@@ -20,10 +20,12 @@
 //! level and self checks, stricter than the server, never looser.
 use super::chat::{ChatState, Said};
 use super::hud::messages::Messages;
+use crate::chat::commands::{Handled, Line};
 use crate::outbox::{self, Outbox};
 use bevy::prelude::*;
 use eq_client_core::combat::CombatCommand;
 use eq_client_core::{Capability, ClientCommand, GameDialect, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 
 /// The Warrior's class number.
 const WARRIOR: u32 = 1;
@@ -48,14 +50,15 @@ const NO_TARGET: [(u32, &str); 2] = [
 /// The player targeted.
 const TARGETED_SELF: (u32, &str) = (0xfbe, "You cannot shield yourself.");
 
-/// The words after `/shield`, trimmed, if the line is one.
-pub(crate) fn typed(input: &str) -> Option<String> {
-    let command = input.strip_prefix('/')?;
-    let (name, words) = command
-        .split_once(char::is_whitespace)
-        .unwrap_or((command, ""));
-    name.eq_ignore_ascii_case("shield")
-        .then(|| words.trim().to_owned())
+/// A `/shield` with its words, none or a name, waiting for [`answer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asked(pub(crate) String);
+ask!(Asked, Replaces, SessionEnds, AnyWorld);
+
+/// `/shield`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let words = line.words("shield")?.trim().to_owned();
+    Some(line.ask(Asked(words)))
 }
 
 /// Whether a generation's `/shield` is the Titanium program's as read
@@ -149,12 +152,12 @@ fn earlier(world: &ClientWorld, words: &str) -> Outcome {
 
 /// Answers a `/shield` the chat noted: its lines, or the send.
 pub(super) fn answer(
-    mut chat: ResMut<ChatState>,
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     outbox: ResMut<Outbox>,
     messages: Option<Res<Messages>>,
 ) {
-    let Some(words) = chat.shield_words.take() else {
+    let Some(Asked(words)) = asks.take() else {
         return;
     };
     let empty = Messages::default();

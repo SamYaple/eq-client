@@ -20,8 +20,10 @@
 //! letters alone, and a refusal in words for no target.
 use super::chat::{ChatState, Said};
 use super::hud::messages::Messages;
+use crate::chat::commands::{Handled, Line, Ran};
 use bevy::prelude::*;
 use eq_client_core::{GameDialect, SpawnKind, who::WhoFilter, world::ClientWorld};
+use eq_client_state::{ask, asks::Asks};
 
 /// The Titanium program's line for a target `/ttell` does not take.
 const REFUSED: u32 = 0x3322;
@@ -45,14 +47,14 @@ pub(crate) enum Targeted {
     /// `/whotarget`: the zone's `/who` of the target's name.
     Who(Result<WhoFilter, String>),
     /// A program line, said by [`say`], and nothing sent.
-    Say(Line),
+    Say(Refusal),
     /// Nothing said and nothing sent, as the program does.
     Nothing,
 }
 
 /// A program line `/ttell` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Line {
+pub(crate) enum Refusal {
     /// The target is not one a tell goes to (0x3322).
     Refused,
     /// The tell would go to the player themself (0x3023).
@@ -126,13 +128,13 @@ fn tell(message: &str, world: &ClientWorld) -> Targeted {
     // (0x484e79), so it refuses such a corpse (its name has a `_`), where
     // this client, which keeps a creature's corpse apart, takes it.
     let Some(recipient) = recipient(name, kind) else {
-        return Targeted::Say(Line::Refused);
+        return Targeted::Say(Refusal::Refused);
     };
     if world
         .player()
         .is_some_and(|player| player.name.eq_ignore_ascii_case(recipient))
     {
-        return Targeted::Say(Line::ToSelf);
+        return Targeted::Say(Refusal::ToSelf);
     }
     // This client's guard, which no server's name meets: the tell is a
     // typed line, so a name with a space or a control in it is refused, as
@@ -141,7 +143,7 @@ fn tell(message: &str, world: &ClientWorld) -> Targeted {
         .chars()
         .any(|c| c.is_whitespace() || c.is_control())
     {
-        return Targeted::Say(Line::Refused);
+        return Targeted::Say(Refusal::Refused);
     }
     Targeted::Tell(Ok(format!("/tell {recipient} {message}")))
 }
@@ -193,15 +195,32 @@ fn own_who(world: &ClientWorld) -> Targeted {
     )
 }
 
+ask!(Refusal, Replaces, SessionEnds, AnyWorld);
+
+/// `/ttell` and `/whotarget`. A link has no part in `/whotarget`'s listing;
+/// it lists as typed without one.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match targeted(line.text, line.online.world())? {
+        Targeted::Tell(Ok(tell)) => Ok(Ran::Instead(tell)),
+        Targeted::Who(Ok(filter)) => line.ask(super::who::Zone(filter)),
+        Targeted::Tell(Err(refusal)) | Targeted::Who(Err(refusal)) => Err(refusal.into()),
+        Targeted::Say(refusal) => line.ask(refusal),
+        Targeted::Nothing => Ok(Ran::Done),
+    })
+}
+
 /// Says the program line a `/ttell` asked for: the installation's words,
 /// or this client's own where the installation lacks them.
-pub(crate) fn say(mut chat: ResMut<ChatState>, messages: Option<Res<Messages>>) {
-    let Some(line) = chat.targeted_line.take() else {
+pub(crate) fn say(
+    (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
+    messages: Option<Res<Messages>>,
+) {
+    let Some(line) = asks.take::<Refusal>() else {
         return;
     };
     let (id, fallback) = match line {
-        Line::Refused => (REFUSED, "You cannot send a tell to that target."),
-        Line::ToSelf => (TO_SELF, "You cannot send a tell to yourself."),
+        Refusal::Refused => (REFUSED, "You cannot send a tell to that target."),
+        Refusal::ToSelf => (TO_SELF, "You cannot send a tell to yourself."),
     };
     let said = messages
         .as_deref()

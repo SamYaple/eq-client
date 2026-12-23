@@ -22,6 +22,7 @@
 //! already).
 
 use crate::chat::ChatState;
+use crate::chat::commands::{Handled, Line, Ran};
 use crate::reports::ReportLine;
 use bevy::prelude::*;
 
@@ -31,7 +32,7 @@ const COLOUR: u32 = 0x111;
 const LONGEST: usize = 31;
 
 /// Said for anything refused while locked, and for `/safelock` alone then.
-pub(crate) const LOCKED: ReportLine = ReportLine::new(
+const LOCKED: ReportLine = ReportLine::new(
     12095,
     COLOUR,
     "You are safe locked. Type /safelock and your password to unlock.",
@@ -69,22 +70,22 @@ pub(crate) struct SafeLocked(pub(crate) bool);
 /// The password a typed `/safelock` names, empty for none: the rest of the
 /// line, its spaces trimmed (whether the program takes one word is unread).
 /// None for any other line.
-pub(crate) fn typed(command: &str) -> Option<&str> {
+fn typed(command: &str) -> Option<&str> {
     let rest = command.strip_prefix('/')?;
     let (word, words) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
     word.eq_ignore_ascii_case("safelock").then(|| words.trim())
 }
 
 /// Whether the lock in `chat` holds in this zone entry.
-pub(crate) fn locked(chat: &ChatState, admission: Option<u64>) -> bool {
+fn locked(chat: &ChatState, admission: Option<u64>) -> bool {
     chat.safe_lock
         .as_ref()
         .is_some_and(|lock| lock.admission == admission)
 }
 
-/// Runs a typed `/safelock` (0x46beae) and queues its lines.
-pub(crate) fn run(password: &str, chat: &mut ChatState, admission: Option<u64>) {
-    let lines = if locked(chat, admission) {
+/// Runs a typed `/safelock` (0x46beae): the lines it says.
+fn run(password: &str, chat: &mut ChatState, admission: Option<u64>) -> Vec<ReportLine> {
+    if locked(chat, admission) {
         match chat.safe_lock.as_ref() {
             _ if password.is_empty() => vec![LOCKED],
             Some(lock) if lock.password == password => {
@@ -103,8 +104,26 @@ pub(crate) fn run(password: &str, chat: &mut ChatState, admission: Option<u64>) 
             admission,
         });
         vec![SET]
-    };
-    chat.report_lines.extend(lines);
+    }
+}
+
+/// `/safelock`.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let password = typed(line.text)?;
+    let admission = line.online.world().session_id();
+    for said in run(password, line.chat, admission) {
+        line.asks.ask(said);
+    }
+    Some(Ok(Ran::Done))
+}
+
+/// While the lock holds, a `;` line and a bare `/quit` or `/exit` wait for it
+/// to go.
+pub(crate) fn hold_line(line: &mut Line) -> Option<Handled> {
+    (locked(line.chat, line.online.world().session_id())
+        && (line.text.trim_start().starts_with(';')
+            || matches!(crate::login::typed_departure(line.text), Some(Ok(_)))))
+    .then(|| line.ask(LOCKED))
 }
 
 /// Keeps [`SafeLocked`] in step with the chat's lock, and lets a lock from
@@ -142,8 +161,8 @@ impl Plugin for SafeLockPlugin {
 mod tests {
     use super::*;
 
-    fn said(chat: &mut ChatState) -> Vec<u32> {
-        std::mem::take(&mut chat.report_lines)
+    fn said(password: &str, chat: &mut ChatState) -> Vec<u32> {
+        run(password, chat, Some(1))
             .iter()
             .map(ReportLine::id)
             .collect()
@@ -160,31 +179,24 @@ mod tests {
     #[test]
     fn a_lock_is_set_kept_and_released_by_its_password_only() {
         let mut chat = ChatState::default();
-        run("", &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [13287, 13288]);
-        run(&"x".repeat(32), &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [13292]);
+        assert_eq!(said("", &mut chat), [13287, 13288]);
+        assert_eq!(said(&"x".repeat(32), &mut chat), [13292]);
         assert!(!locked(&chat, Some(1)));
-        run(&"x".repeat(31), &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [13291]);
+        assert_eq!(said(&"x".repeat(31), &mut chat), [13291]);
         assert!(locked(&chat, Some(1)));
-        run("", &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [12095]);
-        run("y", &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [13290]);
+        assert_eq!(said("", &mut chat), [12095]);
+        assert_eq!(said("y", &mut chat), [13290]);
         assert!(locked(&chat, Some(1)));
-        run(&"x".repeat(31), &mut chat, Some(1));
-        assert_eq!(said(&mut chat), [13289]);
+        assert_eq!(said(&"x".repeat(31), &mut chat), [13289]);
         assert!(!locked(&chat, Some(1)));
     }
 
     #[test]
     fn a_lock_ends_with_its_zone_entry() {
         let mut chat = ChatState::default();
-        run("pw", &mut chat, Some(1));
+        assert_eq!(run("pw", &mut chat, Some(1)), [SET]);
         assert!(locked(&chat, Some(1)));
         assert!(!locked(&chat, Some(2)));
-        run("", &mut chat, Some(2));
-        assert_eq!(said(&mut chat), [13291, 13287, 13288]);
+        assert_eq!(run("", &mut chat, Some(2)), [USAGE, USAGE_MORE]);
     }
 }

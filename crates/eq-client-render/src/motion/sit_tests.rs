@@ -31,7 +31,7 @@ fn slash(app: &mut App, command: &str) {
 fn submit(app: &mut App, command: &str) -> Result<(), String> {
     app.world_mut()
         .resource_scope(|world, mut online: Mut<online::OnlineState>| {
-            crate::chat::submit_game_command(
+            crate::chat::commands::testing::game(
                 command,
                 &mut online,
                 world.resource::<crate::outbox::Outbox>(),
@@ -94,18 +94,7 @@ fn assert_no_travel(
 #[test]
 fn typed_chat_sit_uses_the_same_input_stop_as_a_slash_button() {
     let (mut app, receiver) = running();
-    app.world_mut()
-        .resource_scope(|world, mut online: Mut<online::OnlineState>| {
-            world.resource_scope(|world, mut chat: Mut<crate::chat::ChatState>| {
-                crate::chat::run_game_command(
-                    "/sit",
-                    &mut online,
-                    world.resource::<crate::outbox::Outbox>(),
-                    &mut chat,
-                    &Settings::default(),
-                );
-            });
-        });
+    crate::chat::commands::testing::button_in(&mut app, "/sit");
     assert!(matches!(
         receiver.try_recv().unwrap(),
         ClientCommand::Posture(Stamped {
@@ -133,6 +122,7 @@ fn ordinary_sit_key_toggle_and_hotbutton_stop_autorun_before_the_answer() {
         );
         crate::keys::testing::bind(&mut app, Act::Sit, crate::keys::Chord::key(KeyCode::KeyV));
         app.init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(crate::slash_commands::all())
             .init_resource::<crate::hud::GemPress>()
             .init_resource::<crate::hud::hotbar::Bindings>()
             .init_resource::<crate::spellbook::SpellNames>()
@@ -289,7 +279,7 @@ fn a_script_facade_shares_the_seat_request_but_a_new_connection_drops_it() {
                 let facade = world
                     .resource::<crate::outbox::Outbox>()
                     .for_script(Some(11));
-                crate::chat::submit_game_command(
+                crate::chat::commands::testing::game(
                     "/sit",
                     &mut online,
                     &facade,

@@ -27,6 +27,7 @@
 //! they keep this client's own words.
 use super::chat::Said;
 use super::hud::messages::Messages;
+use crate::chat::commands::{Handled, Line, Ran};
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Update};
 use eq_client_core::reports::ReportCommand;
 use eq_client_core::{
@@ -34,6 +35,7 @@ use eq_client_core::{
     reports::{BugCategory, BugPlace, BugReport, BugTarget, PetitionForm},
     world::ClientWorld,
 };
+use eq_client_state::{ask, asks::Asks};
 
 mod echoes;
 pub(crate) use echoes::kind as echo_kind;
@@ -142,6 +144,9 @@ pub(crate) struct ReportLine {
     fallback: &'static str,
 }
 
+// The next frame shows it, even after the session's end.
+ask!(ReportLine, Waits, Taken, AnyWorld);
+
 impl ReportLine {
     pub(crate) const fn new(id: u32, colour: u32, fallback: &'static str) -> Self {
         Self {
@@ -172,15 +177,37 @@ impl ReportLine {
 /// Prints the lines report commands asked for.
 pub(super) fn say(
     mut chat: bevy::prelude::ResMut<super::chat::ChatState>,
+    mut asks: bevy::prelude::ResMut<Asks>,
     messages: Option<bevy::prelude::Res<Messages>>,
 ) {
-    if chat.report_lines.is_empty() {
-        return;
-    }
-    let lines = std::mem::take(&mut chat.report_lines);
-    for line in lines {
+    for line in asks.take_all::<ReportLine>() {
         chat.history
             .push(super::chat::system_line(line.said(messages.as_deref())));
+    }
+}
+
+/// A report to the staff goes from a typed line, whoever types it: the
+/// keyboard, a social or a script's `slash` step (6.511).
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    let asked = Asked::typed(line.text)?;
+    Some(send(&asked, line))
+}
+
+/// Sends a typed petition, bug report or feedback, or says why not.
+fn send(asked: &Asked, line: &mut Line) -> Handled {
+    let world = line.online.world();
+    let stamp = line.outbox.stamp(world)?;
+    match answer(asked, world, stamp)? {
+        Answer::Send(command, echo) => {
+            let kind = echo_kind(&command);
+            line.outbox.send(world, *command)?;
+            line.chat.report_echo.remember(kind, echo);
+            Ok(Ran::Done)
+        }
+        Answer::Say(words) => line.ask(words),
+        Answer::Open(report) => line.ask(crate::report_windows::Open(report)),
+        Answer::Ticket(action) => line.ask(action),
+        Answer::Nothing => Ok(Ran::Done),
     }
 }
 

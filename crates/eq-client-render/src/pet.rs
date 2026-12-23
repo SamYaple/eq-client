@@ -3,7 +3,9 @@
 //! Pet Window Popup is on, gaining a pet shows it and losing the pet closes
 //! it (0x5422b5); with the option off neither does anything.
 use super::windows::{Shown, WindowId};
+use crate::chat::commands::{Handled, Line};
 use bevy::prelude::*;
+use eq_client_state::{ask, asks::Asks};
 
 /// The program's line on targeting the player's pet (eqgame.exe 0x49975b,
 /// command 0xf, read R49-22a).
@@ -24,7 +26,7 @@ pub(crate) enum PetTargeted {
 /// keeps this order local: it targets the spawn the player owns and says
 /// so, or says there is none, and sends no pet order (command 0xf, read
 /// R49-22a). That the word is "target" is inferred (row 22a-iii).
-pub(super) fn target_command(
+fn target_command(
     input: &str,
     online: &mut super::online::OnlineState,
     outbox: &super::outbox::Outbox,
@@ -54,13 +56,24 @@ pub(super) fn target_command(
     })())
 }
 
+ask!(PetTargeted, Replaces, SessionEnds, AnyWorld);
+
+/// `/pet target`, typed or on a button. The other pet orders go to the
+/// session.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match target_command(line.text, line.online, line.outbox)? {
+        Ok(targeted) => line.ask(targeted),
+        Err(reason) => Err(reason.into()),
+    })
+}
+
 /// Says the program's line for a `/pet target`: the installation's words,
 /// or this client's own where the installation lacks them.
 pub(crate) fn say_pet_target(
-    mut chat: ResMut<crate::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
     messages: Option<Res<crate::hud::messages::Messages>>,
 ) {
-    let Some(targeted) = chat.pet_targeted.take() else {
+    let Some(targeted) = asks.take::<PetTargeted>() else {
         return;
     };
     let (id, fallback) = match targeted {
@@ -190,7 +203,7 @@ mod tests {
         let outbox = crate::outbox::Outbox::new(Some(sender));
         let qol = eq_client_core::qol::Settings::default();
         let target_pet = |online: &mut OnlineState| {
-            crate::chat::submit_game_command("/PeT  TaRgEt", online, &outbox, &qol)
+            crate::chat::commands::testing::game("/PeT  TaRgEt", online, &outbox, &qol)
         };
         // With no pet the program says so (0x3323) and sends nothing.
         assert_eq!(
@@ -242,14 +255,18 @@ mod tests {
             (super::PetTargeted::None, "You do not have a pet."),
         ] {
             let mut app = App::new();
-            app.init_resource::<crate::chat::ChatState>();
+            app.init_resource::<crate::chat::ChatState>()
+                .init_resource::<eq_client_state::asks::Asks>();
             app.add_systems(Update, super::say_pet_target);
             app.world_mut()
-                .resource_mut::<crate::chat::ChatState>()
-                .pet_targeted = Some(targeted);
+                .resource_mut::<eq_client_state::asks::Asks>()
+                .ask(targeted);
             app.update();
+            assert_eq!(
+                crate::chat::commands::testing::waiting::<super::PetTargeted>(&app),
+                None
+            );
             let chat = app.world().resource::<crate::chat::ChatState>();
-            assert!(chat.pet_targeted.is_none());
             let said = format!(
                 "{:?}",
                 chat.history.lines(eq_client_core::chat::ChatTab::All)

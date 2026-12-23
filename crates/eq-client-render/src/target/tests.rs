@@ -9,20 +9,7 @@ use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 /// Submit a name as the chat line and script slash step do, then run the target
 /// system so the test observes the command actually sent and the local choice.
 fn type_target(app: &mut App, query: &str) {
-    use crate::chat::{ChatState, submit_typed_line};
-    use bevy::ecs::system::SystemState;
-
-    let mut input: SystemState<(ResMut<ChatState>, ResMut<OnlineState>, ResMut<Outbox>)> =
-        SystemState::new(app.world_mut());
-    let (mut chat, mut online, outbox) = input.get_mut(app.world_mut()).unwrap();
-    submit_typed_line(
-        &format!("/target {query}"),
-        &mut chat,
-        &mut online,
-        &outbox,
-        &eq_client_core::qol::Settings::default(),
-    )
-    .unwrap();
+    crate::chat::commands::testing::typed_in(app, &format!("/target {query}")).unwrap();
     app.update();
 }
 
@@ -230,8 +217,8 @@ fn a_refused_spawn_keeps_the_target_by_click_or_cycle_and_a_name_matching_none_c
     // Titanium then sends the target naming no one, with no line (read
     // R49-33 b).
     app.world_mut()
-        .resource_mut::<super::super::chat::ChatState>()
-        .requested_target = Some("zone controller".into());
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::target::Named("zone controller".into()));
     app.update();
     assert_eq!(selected(&app), None);
     assert!(matches!(
@@ -789,6 +776,7 @@ fn target_app() -> (
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<NearbyEntities>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<super::super::trade::TradeState>()
         .init_resource::<super::super::escape::Escape>()
         .init_resource::<super::super::escape::TargetClear>()
@@ -3507,21 +3495,7 @@ fn submission_app_for_class(
 }
 
 fn submit_gem_command(app: &mut App) {
-    let world = app.world_mut();
-    let mut online = world.remove_resource::<OnlineState>().unwrap();
-    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
-    let outbox = world.remove_resource::<Outbox>().unwrap();
-    crate::chat::submit_typed_line(
-        "/cast 1",
-        &mut chat,
-        &mut online,
-        &outbox,
-        &eq_client_core::qol::Settings::default(),
-    )
-    .unwrap();
-    world.insert_resource(online);
-    world.insert_resource(chat);
-    world.insert_resource(outbox);
+    crate::chat::commands::testing::typed_in(app, "/cast 1").unwrap();
     app.update();
 }
 
@@ -4069,20 +4043,7 @@ mod producer_pending {
     }
 
     fn typed(app: &mut App, line: &str) -> Result<(), String> {
-        let world = app.world_mut();
-        let mut online = world.remove_resource::<OnlineState>().unwrap();
-        let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
-        let outbox = world.remove_resource::<Outbox>().unwrap();
-        let result = crate::chat::submit_typed_line(
-            line,
-            &mut chat,
-            &mut online,
-            &outbox,
-            &eq_client_core::qol::Settings::default(),
-        );
-        world.insert_resource(online);
-        world.insert_resource(chat);
-        world.insert_resource(outbox);
+        let result = crate::chat::commands::testing::typed_in(app, line);
         app.update();
         result
     }

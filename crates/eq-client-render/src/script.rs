@@ -53,7 +53,7 @@ mod screenshot;
 mod sight;
 mod starting;
 mod walking;
-pub(crate) use scope::{ExpectedWorld, refusal as world_refusal};
+pub(crate) use scope::ExpectedWorld;
 #[cfg(test)]
 pub(crate) use walking::zone_pads;
 
@@ -1382,6 +1382,8 @@ type Layout<'w, 's> = Query<
 /// sounds and the EQ menu's state.
 type Services<'w> = (
     ResMut<'w, super::chat::ChatState>,
+    ResMut<'w, eq_client_state::asks::Asks>,
+    Res<'w, super::chat::commands::SlashCommands>,
     ResMut<'w, super::login::FrontEnd>,
     ResMut<'w, super::sounds::Sounds>,
     Res<'w, super::windows::menu::Menu>,
@@ -1720,7 +1722,7 @@ pub(super) fn drive(
     script: Option<ResMut<Script>>,
     input: Input,
     online: ResMut<super::online::OnlineState>,
-    (chat, front, sounds, menu, shown, item, inventory): Services,
+    (chat, asks, slash, front, sounds, menu, shown, item, inventory): Services,
     observed: Observed,
     players: Query<&'static Transform, With<super::Player>>,
     bodies: Query<&'static super::PlayerBody, With<super::Player>>,
@@ -1756,7 +1758,9 @@ pub(super) fn drive(
         script,
         input,
         online,
-        (chat, front, sounds, menu, shown, item, inventory),
+        (
+            chat, asks, slash, front, sounds, menu, shown, item, inventory,
+        ),
         observed,
         players,
         bodies,
@@ -1787,7 +1791,7 @@ fn run<'w, 's>(
     script: Option<ResMut<Script>>,
     input: Input<'w, 's>,
     mut online: ResMut<'w, super::online::OnlineState>,
-    (mut chat, mut front, mut sounds, menu, mut shown, mut item, mut inventory): Services<'w>,
+    (mut chat, mut asks, slash, mut front, mut sounds, menu, mut shown, mut item, mut inventory): Services<'w>,
     mut observed: Observed<'w, 's>,
     players: Query<'w, 's, &'static Transform, With<super::Player>>,
     bodies: Query<'w, 's, &'static super::PlayerBody, With<super::Player>>,
@@ -2235,6 +2239,8 @@ fn run<'w, 's>(
         mouse: &mut mouse,
         online: &mut online,
         chat: &mut chat,
+        asks: &mut asks,
+        slash: &slash,
         front: &mut front,
         sounds: &mut sounds,
         menu: &menu,

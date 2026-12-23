@@ -52,6 +52,7 @@ fn app() -> (App, Receiver<ClientCommand>, Entity, Entity) {
         .insert_resource(admitted())
         .init_resource::<Asked>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(Messages::parse(
             "EQST0002\n0 3\n9054 Question for %1?\n9055 Chose yes.\n9056 Chose no.\n",
         ))

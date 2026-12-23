@@ -76,7 +76,7 @@ fn titanium_ttell_follows_the_programs_tests_by_target_kind() {
     // A creature's name has a `_`: refused with the program's line.
     assert_eq!(
         aimed(&mut online, Some(9), "/ttell hi"),
-        Some(Targeted::Say(Line::Refused))
+        Some(Targeted::Say(Refusal::Refused))
     );
     // A player's corpse: cut at the apostrophe, so the owner gets the tell.
     assert_eq!(
@@ -92,14 +92,14 @@ fn titanium_ttell_follows_the_programs_tests_by_target_kind() {
     for target in [7, 12] {
         assert_eq!(
             aimed(&mut online, Some(target), "/ttell hi"),
-            Some(Targeted::Say(Line::ToSelf)),
+            Some(Targeted::Say(Refusal::ToSelf)),
             "{target}"
         );
     }
     // This client's guard: a name that cannot be carried as a typed line.
     assert_eq!(
         aimed(&mut online, Some(13), "/ttell hi"),
-        Some(Targeted::Say(Line::Refused))
+        Some(Targeted::Say(Refusal::Refused))
     );
 }
 
@@ -139,9 +139,8 @@ fn titanium_whotarget_lists_any_target_by_its_name_and_ignores_words() {
     };
     assert_eq!(
         who("Friend"),
-        Some(Targeted::Who(
-            crate::chat::zone_who_request("/who Friend").unwrap()
-        ))
+        crate::chat::commands::testing::asked("/who Friend")
+            .map(|crate::who::Zone(filter)| Targeted::Who(Ok(filter)))
     );
     for line in ["/whotarget", "/whotarget all wiz"] {
         assert_eq!(aimed(&mut online, Some(8), line), who("Friend"), "{line}");
@@ -177,16 +176,19 @@ fn the_unread_programs_keep_this_clients_own_rules() {
 #[test]
 fn ttell_says_the_programs_lines() {
     for (line, fallback) in [
-        (Line::Refused, "You cannot send a tell to that target."),
-        (Line::ToSelf, "You cannot send a tell to yourself."),
+        (Refusal::Refused, "You cannot send a tell to that target."),
+        (Refusal::ToSelf, "You cannot send a tell to yourself."),
     ] {
         let mut app = App::new();
-        app.init_resource::<ChatState>();
+        app.init_resource::<ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>();
         app.add_systems(Update, say);
-        app.world_mut().resource_mut::<ChatState>().targeted_line = Some(line);
+        app.world_mut()
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(line);
         app.update();
         let chat = app.world().resource::<ChatState>();
-        assert!(chat.targeted_line.is_none());
+        assert!(crate::chat::commands::testing::waiting::<Refusal>(&app).is_none());
         let said = format!(
             "{:?}",
             chat.history.lines(eq_client_core::chat::ChatTab::All)

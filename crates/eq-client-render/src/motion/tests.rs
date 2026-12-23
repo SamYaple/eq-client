@@ -929,6 +929,7 @@ pub(crate) fn fixture() -> (App, mpsc::Receiver<ClientCommand>) {
     controls.vertical.climb_sent = Some((11, fixture_climb()));
     app.insert_resource(state)
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::hud::messages::Messages>()
         .init_resource::<crate::ViewerSettings>()
         .init_resource::<crate::navigation::NavigationKeys>()
@@ -1280,8 +1281,8 @@ fn move_from_with_surface(
             );
             online.select_target(Some(5));
             app.world_mut()
-                .resource_mut::<crate::chat::ChatState>()
-                .follow_asked = Some(FollowAsked);
+                .resource_mut::<eq_client_state::asks::Asks>()
+                .ask(crate::motion::Follow);
         }
     }
     let mut seen = Vec::new();
@@ -1838,8 +1839,8 @@ fn follow_kind_to(app: &mut App, origin: Vec3, distance: f32, kind: eq_client_co
         online.select_target(Some(5));
     }
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .follow_asked = Some(FollowAsked);
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::motion::Follow);
 }
 
 #[test]

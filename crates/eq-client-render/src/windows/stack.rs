@@ -9,6 +9,7 @@ use super::{
 use crate::controls_base::Interaction;
 use crate::theme;
 use bevy::prelude::*;
+use eq_client_state::{ask, asks::Asks};
 use std::collections::BTreeSet;
 
 /// The floating windows from the back to the front.
@@ -342,13 +343,19 @@ pub(crate) fn restack_popups(stack: Res<Stack>, mut frames: Query<(&WindowId, &m
     }
 }
 
+/// A window a slash command or a script opens or closes, waiting for
+/// [`toggle`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Toggled(pub(crate) WindowId);
+ask!(Toggled, Replaces, Taken, AnyWorld);
+
 /// Opens and closes the windows the player toggles, from the selector,
 /// their key or a slash command, and closes one when Escape picks it; hides
 /// and shows the ones something else opens the same way. A window shown
 /// comes to the front.
 pub(crate) fn toggle(
     keys: crate::keys::Keys,
-    (escape, mut chat): (Res<crate::escape::Escape>, ResMut<crate::chat::ChatState>),
+    (escape, mut asks): (Res<crate::escape::Escape>, ResMut<Asks>),
     buttons: crate::clicks::Clicks<SelectorButton>,
     (mut latency, clock): (
         Option<ResMut<super::latency::Trace>>,
@@ -362,7 +369,7 @@ pub(crate) fn toggle(
     {
         shown.close(id);
     }
-    let typed = chat.toggled.take();
+    let typed = asks.take::<Toggled>().map(|Toggled(id)| id);
     let pressed = WindowId::ALL.into_iter().filter(|id| {
         id.describe().toggle != Toggle::Never
             && (*id != WindowId::AlternateAdvancement

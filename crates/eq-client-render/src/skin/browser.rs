@@ -3,12 +3,12 @@ use super::{LoadSkin, UiSkin};
 use crate::controls_base::Button;
 use crate::{
     ViewerSettings,
-    chat::ChatState,
     clicks::Clicks,
     theme,
     windows::{Shown, WindowId},
 };
 use bevy::prelude::*;
+use eq_client_state::asks::Asks;
 
 #[derive(Component, Clone, Copy)]
 pub(crate) enum Action {
@@ -104,7 +104,7 @@ pub(super) fn input(
     options: Option<Res<crate::options::OptionsState>>,
     mut selected: ResMut<Selection>,
     mut shown: ResMut<Shown>,
-    mut chat: Option<ResMut<ChatState>>,
+    mut asks: ResMut<Asks>,
 ) {
     if shown.displayed(WindowId::LoadSkin) {
         for folder in rows.iter() {
@@ -118,8 +118,8 @@ pub(super) fn input(
                 shown.open(WindowId::LoadSkin);
             }
             Action::Apply if shown.displayed(WindowId::LoadSkin) => {
-                if let (Some(folder), Some(chat)) = (&selected.0, chat.as_mut()) {
-                    chat.load_skin = Some(LoadSkin::Skin(
+                if let Some(folder) = &selected.0 {
+                    asks.ask(LoadSkin::Skin(
                         folder.clone(),
                         options.as_ref().is_none_or(|s| s.options.keep_skin_layout),
                     ));

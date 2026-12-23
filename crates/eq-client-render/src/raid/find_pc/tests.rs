@@ -178,6 +178,7 @@ fn find_pc_end_is_local_and_late_geometry_waits_for_a_new_request() {
         .init_resource::<Inbox>()
         .init_resource::<Guide>()
         .init_resource::<ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(Wording::parse("EQST0002\n0 1\n6779 No route\n"))
         .add_systems(
             Update,

@@ -11,6 +11,7 @@ fn app_saving(install: &Path, ui_skin: Option<&str>, saves: Option<&Path>) -> Ap
     app.init_resource::<UiSkin>()
         .init_resource::<Loaded>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<super::super::profile_files::Profile>()
         .insert_resource(super::super::online::OnlineState::new(true))
         .insert_resource(super::super::ViewerSettings(super::super::ViewerConfig {
@@ -120,10 +121,9 @@ fn world(app: &mut App, short_name: &str) {
 }
 
 fn load_skin(app: &mut App, line: &str) -> Vec<String> {
-    let mut chat = app
-        .world_mut()
-        .resource_mut::<super::super::chat::ChatState>();
-    chat.load_skin = LoadSkin::typed(line);
+    if let Some(asked) = LoadSkin::typed(line) {
+        crate::chat::commands::testing::ask(app, asked);
+    }
     app.update();
     app.world()
         .resource::<super::super::chat::ChatState>()
@@ -244,11 +244,12 @@ fn loadskin_reads_a_skin_name_and_the_official_clients_number() {
     // do, and the chat line leaves it for the skin to load.
     let spelled = crate::commands::spelled("/loadsk default").unwrap();
     let mut chat = super::super::chat::ChatState::default();
+    let mut asks = eq_client_state::asks::Asks::default();
     assert!(matches!(
-        super::super::chat::client_request(&spelled, &mut chat),
+        crate::chat::commands::testing::request(&spelled, (&mut chat, &mut asks)),
         Some(Ok(()))
     ));
-    assert_eq!(chat.load_skin, Some(LoadSkin::Skin("default".into(), true)));
+    assert_eq!(asks.take(), Some(LoadSkin::Skin("default".into(), true)));
 }
 
 #[test]

@@ -626,8 +626,8 @@ fn memspellset_applies_the_set_as_the_apply_button_does_and_opens_the_book() {
         .close(WindowId::Spellbook);
     app.update();
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .spell_set_asked = Some("tra".into());
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::spellbook::sets::Asked("tra".into()));
     app.update();
     assert!(app.world().resource::<Shown>().is_open(WindowId::Spellbook));
     for _ in 0..3 {
@@ -647,13 +647,11 @@ fn memspellset_applies_the_set_as_the_apply_button_does_and_opens_the_book() {
     // While it applies, another is dropped without a line.
     let before = app.world().resource::<crate::chat::ChatState>().newest();
     app.world_mut()
-        .resource_mut::<crate::chat::ChatState>()
-        .spell_set_asked = Some("1".into());
+        .resource_mut::<eq_client_state::asks::Asks>()
+        .ask(crate::spellbook::sets::Asked("1".into()));
     app.update();
     assert_eq!(
-        app.world()
-            .resource::<crate::chat::ChatState>()
-            .spell_set_asked,
+        crate::chat::commands::testing::waiting::<crate::spellbook::sets::Asked>(&app),
         None
     );
     assert_eq!(
@@ -672,8 +670,8 @@ fn memspellset_with_no_match_says_the_programs_line_and_sends_nothing() {
         .insert("Travel".into(), [None; 8]);
     for words in ["", "nothing", "2"] {
         app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .spell_set_asked = Some(words.into());
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(crate::spellbook::sets::Asked(words.into()));
         app.update();
         assert_eq!(
             app.world().resource::<crate::chat::ChatState>().newest(),
@@ -694,11 +692,7 @@ fn a_typed_or_scripted_memspellset_line_with_no_match_gets_the_programs_line() {
         .resource_mut::<Sets>()
         .saved
         .insert("Travel".into(), [None; 8]);
-    let queued = crate::chat::client_request_in_scope(
-        "/memspellset nothing",
-        &mut app.world_mut().resource_mut::<crate::chat::ChatState>(),
-        None,
-    );
+    let queued = crate::chat::commands::testing::request_in(&mut app, "/memspellset nothing");
     assert_eq!(queued, Some(Ok(())));
     app.update();
     assert_eq!(

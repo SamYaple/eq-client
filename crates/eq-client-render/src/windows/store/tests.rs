@@ -313,6 +313,7 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
         .init_resource::<super::super::DragState>()
         .init_resource::<crate::profile_files::Profile>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(online)
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig {
             settings_directory: Some(directory.clone()),

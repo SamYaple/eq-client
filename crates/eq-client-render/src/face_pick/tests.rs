@@ -6,11 +6,12 @@ const POP_ONLY: Option<Expansions> = Some(Expansions(0x8));
 
 #[test]
 fn the_word_is_facepick_in_any_case_with_or_without_words() {
-    assert!(typed("/facepick"));
-    assert!(typed("/FacePick now"));
-    assert!(!typed("/facepicks"));
-    assert!(!typed("facepick"));
-    assert!(!typed("/face"));
+    let asked = crate::chat::commands::testing::asked::<Asked>;
+    assert!(asked("/facepick").is_some());
+    assert!(asked("/FacePick now").is_some());
+    assert!(asked("/facepicks").is_none());
+    assert!(asked("facepick").is_none());
+    assert!(asked("/face").is_none());
 }
 
 #[test]

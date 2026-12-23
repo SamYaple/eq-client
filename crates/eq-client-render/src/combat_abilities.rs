@@ -10,7 +10,6 @@
 //! (recording checklist 6.488).
 use crate::controls_base::Button;
 use crate::{
-    chat::ChatState,
     hud::hotbar,
     online::OnlineState,
     spellbook::SpellNames,
@@ -19,6 +18,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use eq_client_core::{hotbar::Binding, world::ClientWorld};
+use eq_client_state::asks::Asks;
 use std::time::Instant;
 
 /// The window's size, in logical pixels.
@@ -184,10 +184,9 @@ pub(crate) fn present(
 }
 
 /// A clicked row uses its discipline.
-pub(crate) fn input(mut chat: ResMut<ChatState>, rows: crate::clicks::Clicks<Entry>) {
+pub(crate) fn input(mut asks: ResMut<Asks>, rows: crate::clicks::Clicks<Entry>) {
     for Entry(spell) in rows.iter() {
-        chat.disciplines
-            .push(crate::disciplines::Asked::Use(*spell));
+        asks.ask(crate::disciplines::Asked::Use(*spell));
     }
 }
 

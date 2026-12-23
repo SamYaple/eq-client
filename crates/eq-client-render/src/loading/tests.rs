@@ -302,7 +302,8 @@ fn the_bar_fills_with_the_move_and_says_the_messages_first_sentence() {
         app.update();
         assert_eq!(bar(&mut app).0, percent(filled));
     }
-    app.init_resource::<crate::chat::ChatState>();
+    app.init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>();
     app.update();
     // A chat with no message of the day yet keeps the string table's line.
     assert_eq!(bar(&mut app).1, "Example line");

@@ -185,11 +185,7 @@ fn fastdrop_modes_survive_the_saved_character_options_and_restart() {
         ("/fastdrop off", NoSafeDrop::Ask),
     ] {
         assert_eq!(
-            crate::chat::client_request_in_scope(
-                command,
-                &mut app.world_mut().resource_mut::<crate::chat::ChatState>(),
-                None,
-            ),
+            crate::chat::commands::testing::request_in(&mut app, command),
             Some(Ok(()))
         );
         app.update();

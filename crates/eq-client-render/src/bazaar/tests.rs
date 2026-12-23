@@ -166,7 +166,7 @@ fn bazaar_open_reset_close_and_reopen_never_send_or_clear_pending_pacing() {
         .resource_mut::<Shown>()
         .close(WindowId::BazaarSearch);
     app.update();
-    app.world_mut().resource_mut::<ChatState>().bazaar.pending = true;
+    crate::chat::commands::testing::ask(&mut app, Open);
     at(&mut app, start + Duration::from_secs(5));
     assert!(
         app.world()
@@ -337,11 +337,10 @@ fn bazaar_seller_rows_keep_exact_incarnation_and_explicit_timeout_discards_parti
 fn bazaar_admission_and_dialect_changes_clear_queued_form_work_without_sending() {
     let (mut app, received, _) = app();
     {
-        let mut chat = app.world_mut().resource_mut::<ChatState>();
-        chat.bazaar.pending = true;
-        chat.bazaar.titanium = true;
-        chat.forget_admission();
-        assert!(!chat.bazaar.pending && !chat.bazaar.titanium);
+        let mut asks = app.world_mut().resource_mut::<Asks>();
+        asks.ask(Open);
+        asks.forget(eq_client_state::asks::Moment::SessionEnded);
+        assert_eq!(asks.waiting::<Open>(), None);
     }
     let _ = query(&mut app);
     {
@@ -349,7 +348,7 @@ fn bazaar_admission_and_dialect_changes_clear_queued_form_work_without_sending()
         form.submit = true;
         form.editing = Some(Field::Name);
     }
-    app.world_mut().resource_mut::<ChatState>().bazaar.pending = true;
+    crate::chat::commands::testing::ask(&mut app, Open);
     testing::admit(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         2,
@@ -358,14 +357,23 @@ fn bazaar_admission_and_dialect_changes_clear_queued_form_work_without_sending()
     app.update();
     assert_eq!(app.world().resource::<Form>().words(Field::Name), "");
     assert!(!app.world().resource::<Form>().submit);
-    assert!(!app.world().resource::<ChatState>().bazaar.pending);
+    assert_eq!(crate::chat::commands::testing::waiting::<Open>(&app), None);
     assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
     testing::generation(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         GameDialect::EqMac,
     );
     app.update();
-    assert!(!app.world().resource::<ChatState>().bazaar.titanium);
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .close(WindowId::BazaarSearch);
+    crate::chat::commands::testing::ask(&mut app, Open);
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::BazaarSearch)
+    );
     assert!(received.try_recv().is_err());
 }
 

@@ -80,6 +80,7 @@ fn nearby_doors_reuse_meshes_and_disappear_on_disconnect_or_model_change() {
     let (sender, receiver) = std::sync::mpsc::sync_channel(4);
     app.init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
         .add_systems(Update, crate::interact::input);
     // The nearest rule answers the key only where the player keeps it;

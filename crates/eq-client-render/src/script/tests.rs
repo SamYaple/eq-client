@@ -1001,6 +1001,8 @@ fn scripted_keyboard() -> App {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<Queued>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::windows::pointer::Wheel>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .insert_resource(online)
@@ -1085,11 +1087,7 @@ fn a_scripts_enter_never_submits_a_social_command_and_the_players_does() {
         for _ in 0..2 {
             run_keys(&mut app, &[(KeyCode::Enter, true), (KeyCode::Enter, false)]);
         }
-        let chat = app.world().resource::<crate::chat::ChatState>();
-        let cancelled = chat
-            .socials
-            .request
-            .as_ref()
+        let cancelled = crate::chat::commands::testing::waiting::<crate::socials::Queued>(&app)
             .is_some_and(|queued| matches!(queued.request, crate::socials::Request::Cancel));
         assert_eq!(cancelled, !scripted);
     }
@@ -2568,6 +2566,8 @@ fn confirmation(app: &mut App, yes: bool) {
 
     app.init_resource::<Asked>()
         .init_resource::<crate::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
+        .insert_resource(crate::slash_commands::all())
         .init_resource::<crate::spellbook::SpellNames>()
         .add_systems(
             Update,
@@ -6248,6 +6248,8 @@ fn a_script_presses_the_button_of_the_server_dialog_it_names() {
         app.insert_resource(crate::outbox::Outbox::new(Some(tx)))
             .insert_resource(online)
             .init_resource::<crate::chat::ChatState>()
+            .init_resource::<eq_client_state::asks::Asks>()
+            .insert_resource(crate::slash_commands::all())
             .add_systems(Update, dialogs::buttons.after(guard_scope));
         app.world_mut()
             .resource_mut::<crate::windows::Shown>()

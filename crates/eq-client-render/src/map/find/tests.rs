@@ -166,11 +166,12 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
     target.position = eq_client_core::world_position([10.0, 3.75, 0.0], 0.0);
     testing::spawns(&mut online, vec![target]);
     let mut chat = ChatState::default();
+    let mut asks = eq_client_state::asks::Asks::default();
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     let outbox = crate::outbox::Outbox::new(Some(tx));
-    crate::chat::submit_typed_line(
+    crate::chat::commands::testing::typed(
         "/find Guard Alrik",
-        &mut chat,
+        (&mut chat, &mut asks),
         &mut online,
         &outbox,
         &eq_client_core::qol::Settings::default(),
@@ -180,6 +181,8 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
     crate::clicks::testing::install(&mut app);
     app.insert_resource(online)
         .insert_resource(chat)
+        .insert_resource(asks)
+        .insert_resource(crate::slash_commands::all())
         .insert_resource(outbox)
         .insert_resource(Collision(Some(floor())))
         .init_resource::<ViewerSettings>()

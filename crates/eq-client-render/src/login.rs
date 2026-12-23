@@ -7,7 +7,12 @@
 //! The screens are the installation's own where it has them
 //! ([`official`]), and else the client's own windows, whose look and words
 //! are ours.
+use crate::chat::commands::{Handled, Line};
 use crate::controls_base::{Button, Interaction};
+use eq_client_state::{
+    ask,
+    asks::{Asks, Moment},
+};
 mod form;
 mod official;
 pub(super) mod silence;
@@ -684,12 +689,43 @@ pub(super) enum Departure {
     Desktop,
 }
 
+ask!(Departure, Replaces, Taken, AnyWorld);
+
+/// These local commands never go through chat, the game queue, or camp.
+pub(crate) fn typed_departure(input: &str) -> Option<Result<Departure, String>> {
+    let command = input.strip_prefix('/')?;
+    let (name, words) = command
+        .split_once(char::is_whitespace)
+        .unwrap_or((command, ""));
+    let (destination, command) = match name.to_ascii_lowercase().as_str() {
+        "ex" | "exi" | "exit" => (Departure::Desktop, "/exit"),
+        "q" | "qu" | "qui" | "quit" => (Departure::Login, "/quit"),
+        _ => return None,
+    };
+    Some(if words.trim().is_empty() {
+        Ok(destination)
+    } else {
+        Err(format!("Use {command} without arguments"))
+    })
+}
+
+/// `/quit` and `/exit`, which also stop the social that runs.
+pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
+    Some(match typed_departure(line.text)? {
+        Ok(departure) => {
+            line.asks.ask(crate::socials::Stop);
+            line.ask(departure)
+        }
+        Err(usage) => Err(usage.into()),
+    })
+}
+
 /// Handles chat's disconnect before the rest of the frame's gameplay input.
 /// Closing a transport may send a disconnect notice; no camp or logout
 /// request is queued and the front end doesn't wait for a server reply.
 pub(super) fn depart(
     mut commands: Commands,
-    mut chat: ResMut<super::chat::ChatState>,
+    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     (mut front, mut online, mut link): (ResMut<FrontEnd>, ResMut<OnlineState>, Link),
     (mut panels, mut scene): (super::online::Panels, super::zone::Scene),
     mut typing: ResMut<super::keys::Typing>,
@@ -697,10 +733,14 @@ pub(super) fn depart(
     real: crate::real_clock::RealClock,
 ) {
     let lost = std::mem::take(&mut front.lost_in_world);
-    let Some(destination) = chat.departure.take().or(lost.then_some(Departure::Login)) else {
+    let Some(destination) = asks
+        .take::<Departure>()
+        .or(lost.then_some(Departure::Login))
+    else {
         return;
     };
     chat.forget_admission();
+    asks.forget(Moment::SessionEnded);
     // A lost session's reason was kept by [`watch`]; ending again keeps it.
     front.end(None, &mut link);
     online.disconnect(&mut panels, &mut scene, &mut commands, real.now());

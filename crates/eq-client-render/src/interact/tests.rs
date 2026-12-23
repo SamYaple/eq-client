@@ -224,6 +224,7 @@ fn eqmac_f_queues_one_ordinary_click_without_predicting_an_open_door() {
     crate::keys::testing::install(&mut app);
     app.init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
         .insert_resource(state)
         .add_systems(Update, input);
@@ -323,6 +324,7 @@ fn pressing_f_near_an_item_queues_a_pickup_only_where_use_picks_nearest() {
     crate::keys::testing::install(&mut app);
     app.init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<super::super::chat::ChatState>()
+        .init_resource::<eq_client_state::asks::Asks>()
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
         .insert_resource(state)
         .add_systems(Update, input);

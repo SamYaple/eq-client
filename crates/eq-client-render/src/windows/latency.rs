@@ -454,8 +454,8 @@ mod tests {
         key(&mut app, KeyCode::KeyI, ButtonState::Released, false);
         app.update();
         app.world_mut()
-            .resource_mut::<crate::chat::ChatState>()
-            .toggled = Some(WindowId::Inventory);
+            .resource_mut::<eq_client_state::asks::Asks>()
+            .ask(crate::windows::Toggled(WindowId::Inventory));
         key(&mut app, KeyCode::KeyI, ButtonState::Pressed, false);
         app.update();
         assert!(!app.world().resource::<Shown>().is_open(WindowId::Inventory));
