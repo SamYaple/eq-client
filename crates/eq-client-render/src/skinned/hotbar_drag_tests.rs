@@ -102,8 +102,7 @@ fn fixture() -> pointer_tests::Fixture {
         Startup,
         move |mut commands: Commands, mut art: crate::sheets::Art| {
             let context = Context {
-                id: WindowId::Actions,
-                paperdoll: None,
+                owner: crate::window_skins::owner(WindowId::Actions),
                 depth: 0,
                 tab_frame: None,
             };
@@ -187,8 +186,7 @@ fn empty_hotbutton_uses_the_paired_skin_background_until_bound() {
         Startup,
         move |mut commands: Commands, mut art: crate::sheets::Art| {
             let context = Context {
-                id: WindowId::Actions,
-                paperdoll: None,
+                owner: crate::window_skins::owner(WindowId::Actions),
                 depth: 0,
                 tab_frame: None,
             };
@@ -197,16 +195,18 @@ fn empty_hotbutton_uses_the_paired_skin_background_until_bound() {
             });
         },
     )
-    .add_systems(Update, buttons);
+    .add_systems(Update, (stand, buttons).chain());
     for (binding, expected) in [
         (None, &blank),
-        (Some(hotbar::Action::Sit), &filled),
+        (Some(crate::hud::hotbar::Action::Sit), &filled),
         (None, &blank),
     ] {
-        app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = binding;
+        app.world_mut()
+            .resource_mut::<crate::hud::hotbar::Bindings>()
+            .0[0] = binding;
         app.update();
         let world = app.world_mut();
-        let mut slots = world.query::<(&hotbar::Slot, &ImageNode)>();
+        let mut slots = world.query::<(&crate::hud::hotbar::Slot, &ImageNode)>();
         let mut drawn: Vec<_> = slots
             .iter(world)
             .map(|(slot, image)| (slot.0, image.image.id()))

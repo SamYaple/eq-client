@@ -394,7 +394,14 @@ mod tests {
         let mut app = crate::testing::app();
         app.add_message::<KeyboardInput>()
             .init_resource::<ButtonInput<Key>>()
-            .add_systems(Update, (crate::chat::input, input).chain());
+            .add_systems(
+                Update,
+                (
+                    crate::chat::input.in_set(crate::keys::Keyboard::Line),
+                    input,
+                )
+                    .chain(),
+            );
         app.world_mut()
             .resource_mut::<Typing>()
             .set(Holder::MapSearch, true);

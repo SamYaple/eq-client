@@ -10,6 +10,7 @@ pub(crate) mod context;
 mod defaults_tests;
 #[cfg(test)]
 mod dialog_tests;
+pub(crate) mod groups;
 mod latency;
 mod layout;
 pub(super) mod menu;
@@ -17,10 +18,11 @@ pub(super) mod pointer;
 mod registry;
 pub(crate) mod resize;
 pub(crate) mod selector;
-mod show;
+pub(crate) mod show;
 #[cfg(test)]
 mod skin_tests;
 mod stack;
+pub(crate) use groups::{Groups, HoldsGroups};
 mod store;
 pub(crate) use layout::Constrained;
 pub(super) use layout::Layouts;
@@ -37,14 +39,28 @@ pub(crate) use store::Store as LayoutFiles;
 #[derive(Component)]
 pub(crate) struct KeepsPress;
 
+/// An item's place: a press on it picks the item up or puts the cursor's
+/// down as it begins, unless a hold picks up from it.
+#[derive(Component)]
+#[require(crate::clicks::OnPress)]
+pub(crate) struct SlotButton(pub(crate) eq_client_core::inventory::InventorySlot);
+
+/// The close button of a chat window other than the main one.
+#[derive(Component)]
+pub(crate) struct CloseGroup(pub(crate) WindowId);
+
 /// Prevents pointer dragging without disabling the window's contents.
 #[derive(Component)]
 pub(crate) struct PositionLocked;
 
 /// Restores saved positions before layout and constrains measured frames afterward;
 /// placements persist between runs per character. Orders the floating windows,
-/// opens and closes the toggled ones and hides the ones the player hid.
-pub(super) fn register_layout(app: &mut App) {
+/// opens and closes the toggled ones and hides the ones the player hid. `Chat`
+/// holds the chat windows, whose tabs are kept with their places.
+pub(super) fn register_layout<Chat>(app: &mut App)
+where
+    Chat: HoldsGroups + Component<Mutability = bevy::ecs::component::Mutable>,
+{
     app.init_resource::<ShownFiles>()
         .init_resource::<LayoutFiles>();
     latency::install(app);
@@ -61,10 +77,10 @@ pub(super) fn register_layout(app: &mut App) {
             stack::restack,
         )
             .chain()
-            .after(super::escape::route)
+            .after(super::escape::Routed)
             .in_set(super::Stage::Route),
     );
-    app.add_systems(Update, store::persist.in_set(super::Slot::Ahead));
+    app.add_systems(Update, store::persist::<Chat>.in_set(super::Slot::Ahead));
     // Once the profile follows the character playing and before anything
     // opens a window this frame, so a character's windows start as they
     // were left and a pet arriving with the character still opens its own.
@@ -72,7 +88,6 @@ pub(super) fn register_layout(app: &mut App) {
         Update,
         show::persist
             .after(crate::profile_files::follow)
-            .before(crate::dialogs::note::sync)
             .in_set(super::Stage::Settings),
     );
     app.add_systems(
@@ -585,7 +600,7 @@ pub(crate) fn title_bar_with_label(
                 });
             } else if matches!(id, WindowId::ChatGroup(_)) {
                 button
-                    .insert((crate::chat::CloseGroup(id), id.close_tooltip()))
+                    .insert((CloseGroup(id), id.close_tooltip()))
                     .with_children(|button| {
                         button.spawn(theme::text("×", Size::Body, theme::INK_BRIGHT));
                     });
@@ -616,7 +631,7 @@ pub(super) fn input(
     locked: Query<(), With<PositionLocked>>,
     profile: Option<Res<crate::profile_files::Profile>>,
     skin: Option<Res<crate::skin::UiSkin>>,
-    presses: Option<Res<crate::hud::hotbar::carry::Presses>>,
+    holds: Option<Res<crate::clicks::Holds>>,
     scale: Option<Res<UiScale>>,
 ) {
     drag.dropped = None;
@@ -700,7 +715,7 @@ pub(super) fn input(
         drag.cursor = Some(drag_cursor(edges));
     }
     if mouse.just_pressed(MouseButton::Left)
-        && !presses.as_ref().is_some_and(|presses| presses.taken())
+        && !holds.as_ref().is_some_and(|holds| holds.taken)
         && let Some(pointer::Point {
             at: cursor,
             scripted,

@@ -1,10 +1,12 @@
 //! Authored controls in the Titanium tracking window (`eqgame.exe` 0x566a0b..0x566b02).
 use super::{Choices, TrackOption, ranger};
-use crate::hud::messages::Messages;
+use crate::{hud::messages::Messages, online::OnlineState, options::OptionsState};
+use bevy::prelude::{Entity, World};
 use eq_client_core::{
     track_options::{TrackPlayers, TrackSort},
     world::ClientWorld,
 };
+use eq_client_state::asks::Asks;
 
 const FILTERS: [(&str, &str, u8); 6] = [
     ("TRW_FilterRedButton", "/trackfilter R", 16),
@@ -102,6 +104,48 @@ impl Select {
     }
 }
 
+impl crate::skinned::Chooses for Select {
+    fn listed(&self, _authored: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn choices(&self, world: &mut World, _authored: &[String]) -> Option<Vec<String>> {
+        self.available(world.get_resource::<OnlineState>()?.world())
+            .then(|| Self::choices(*self, world.get_resource::<Messages>()))
+    }
+
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        let available = world
+            .get_resource::<OnlineState>()
+            .is_some_and(|online| self.available(online.world()));
+        if available && let Some(option) = self.action(index, world.get_resource::<Messages>()) {
+            world.resource_mut::<Asks>().ask(option);
+        }
+    }
+
+    fn chosen(&self, world: &World, _drop_down: &crate::skinned::DropDown) -> Option<String> {
+        self.selected(
+            Choices::of(world.get_resource::<OptionsState>()),
+            world.get_resource::<Messages>(),
+        )
+    }
+}
+
+/// Down while the list shows its colour, and greyed out for a class that
+/// cannot filter.
+fn filter_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let bit = world
+        .get::<crate::skinned::SlashButton>(button)
+        .and_then(|command| filter_bit(command.0))
+        .unwrap_or_default();
+    let shown = world.resource::<OptionsState>().track_filter.0;
+    let online = world.resource::<OnlineState>();
+    crate::skinned::Standing {
+        greyed: !Select::Sort.available(online.world()),
+        ..crate::skinned::Standing::on(shown & bit != 0)
+    }
+}
+
 /// How the track window binds its skin's buttons: Track follows the spawn
 /// chosen, the filter buttons run their commands, and Cancel closes the
 /// window as any Done does and stops tracking too, as `/stoptracking`
@@ -114,15 +158,15 @@ impl crate::skinned::SkinWindow for Skin {
         &self,
         id: &str,
         _owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
+    ) -> Option<crate::skinned::Choice> {
         match id {
-            "TRW_TrackPlayersCombobox" => Some(crate::skinned::Choosing::Track(Select::Players)),
-            "TRW_TrackSortCombobox" => Some(crate::skinned::Choosing::Track(Select::Sort)),
+            "TRW_TrackPlayersCombobox" => Some(crate::skinned::choice(Select::Players)),
+            "TRW_TrackSortCombobox" => Some(crate::skinned::choice(Select::Sort)),
             _ => None,
         }
     }
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "TRW_TrackingList").then_some(crate::skinned::Listing::Tracking)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "TRW_TrackingList").then(|| crate::skinned::Listed::carries(super::TrackRows::new))
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
@@ -145,7 +189,9 @@ impl crate::skinned::SkinWindow for Skin {
                     SkinButton(site.button.look.clone()),
                 ));
             }),
-            _ => filter_command(id).map_or_else(Bound::nothing, crate::skinned::runs),
+            _ => filter_command(id).map_or_else(Bound::nothing, |command| {
+                crate::skinned::runs(command).and(crate::skinned::Stands(filter_stands))
+            }),
         })
     }
 }

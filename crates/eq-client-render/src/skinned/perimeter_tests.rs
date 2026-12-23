@@ -5,7 +5,7 @@ mod capture;
 mod capture_pixels;
 mod color_field;
 mod hover;
-pub(in crate::skinned) mod tabbed;
+pub(crate) mod tabbed;
 mod text_background;
 
 use super::*;
@@ -331,8 +331,7 @@ fn resize_reflows_real_nested_chat_widgets_clips_and_perimeter_without_replaceme
                             &screen,
                             &mut art,
                             &Context {
-                                id,
-                                paperdoll: None,
+                                owner: crate::window_skins::owner(id),
                                 depth: 0,
                                 tab_frame: None,
                             },
@@ -375,7 +374,7 @@ fn resize_reflows_real_nested_chat_widgets_clips_and_perimeter_without_replaceme
         let old_input = bounds(world, input);
         let old_lines = bounds(world, lines);
         let divider = world
-            .query_filtered::<Entity, With<super::tree::ChatDivider>>()
+            .query_filtered::<Entity, With<crate::chat::boxes::ChatDivider>>()
             .single(world)
             .unwrap();
         // The divider runs along the input's top across its container's
@@ -835,7 +834,13 @@ fn a_lists_rows_end_where_its_scrollbar_begins() {
                         width: 200.0,
                         height: 100.0,
                     };
-                    controls::listbox(root, &mut art, &list, &inside, owner);
+                    controls::listbox(
+                        root,
+                        &mut art,
+                        &list,
+                        &inside,
+                        crate::window_skins::owner(owner),
+                    );
                 });
                 root.id()
             })
@@ -897,8 +902,7 @@ fn check_map_reflow(screen: Screen) {
                     &screen,
                     &mut art,
                     &Context {
-                        id: WindowId::Map,
-                        paperdoll: None,
+                        owner: crate::window_skins::owner(WindowId::Map),
                         depth: 0,
                         tab_frame: None,
                     },
@@ -965,7 +969,10 @@ fn installed_map_skins_reflow_through_the_real_window_tree() {
         let screen = library
             .window(&directory, skin, "EQUI_MapViewWnd.xml", "MapViewWnd")
             .unwrap();
-        assert!(reflow::eligible_scope(skin, WindowId::Map, &screen).is_some());
+        assert!(
+            reflow::eligible_scope(skin, crate::window_skins::owner(WindowId::Map), &screen)
+                .is_some()
+        );
         check_map_reflow(screen);
         text_background::check_installed_frame_backdrops(&directory, skin);
     }

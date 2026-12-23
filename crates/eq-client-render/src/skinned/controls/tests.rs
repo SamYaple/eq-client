@@ -1,37 +1,15 @@
 use super::*;
-use crate::keys::Holder;
-
-#[test]
-fn raid_loot_menu_preserves_authored_labels_and_keeps_unknown_received_modes_unselected() {
-    let labels = raid_choices(&[
-        "First".into(),
-        "Second".into(),
-        "Third".into(),
-        "Extra".into(),
-    ]);
-    assert_eq!(labels, ["First", "Second", "Third"]);
-    assert_eq!(
-        raid_choices(&["Custom".into(), " ".into()]),
-        ["Custom", "2", "3"]
-    );
-    let mut raid = eq_client_core::world::Raid::default();
-    assert_eq!(raid_label(&raid, &labels), None);
-    for mode in [0, 4, u32::MAX] {
-        raid.loot_type = Some(mode);
-        assert_eq!(raid_label(&raid, &labels), None);
-    }
-    raid.loot_type = Some(2);
-    assert_eq!(raid_label(&raid, &labels).as_deref(), Some("Second"));
-    raid.requested_loot_type = Some(eq_client_core::raid::LootType::Selected);
-    assert_eq!(raid_label(&raid, &labels).as_deref(), Some("Third"));
-    assert_eq!(raid.loot_type, Some(2));
-}
+use crate::options_windows::{
+    OptionChoice,
+    key_rows::{self, KEY_FILTER, KEY_LIST},
+};
+use crate::windows::WindowId;
+use eq_client_core::options::DisplayChoice;
 
 #[test]
 fn the_run_speed_slider_updates_the_setting_and_value_label() {
     let mut app = App::new();
     app.init_resource::<OptionsState>()
-        .init_resource::<InventoryState>()
         .insert_resource(crate::online::OnlineState::new(false))
         .add_systems(Update, (slide, show_sliders).chain());
     let slider = SkinSlider::test_level(Level::RunSpeed);
@@ -83,7 +61,6 @@ fn count_changes(state: Res<OptionsState>, mut changes: ResMut<Changes>) {
 fn scale_slider() -> (App, Entity, Entity) {
     let mut app = App::new();
     app.init_resource::<OptionsState>()
-        .init_resource::<InventoryState>()
         .init_resource::<Changes>()
         .init_resource::<ButtonInput<MouseButton>>()
         .insert_resource(crate::online::OnlineState::new(false))
@@ -255,66 +232,11 @@ fn the_held_interface_scale_waits_for_the_left_button() {
 }
 
 #[test]
-fn camera_key_rows_offer_editable_bindings_and_show_the_captured_key() {
-    use crate::keys::{Act, bindings};
-    let mut app = crate::testing::app();
-    app.world_mut()
-        .resource_mut::<crate::windows::Shown>()
-        .open(WindowId::Options);
-    app.world_mut().resource_mut::<KeyFilter>().0 = Some("Camera".to_owned());
-    let list = app
-        .world_mut()
-        .spawn((
-            Node::default(),
-            ListRows {
-                listing: Listing::Keys,
-                columns: vec![180.0, 90.0, 90.0],
-                filled: false,
-                filter: None,
-            },
-        ))
-        .id();
-    app.add_systems(Update, (bindings::capture, fill_lists).chain());
-    app.update();
-    // Free Camera and its movement, the look keys, zoom and the attached views.
-    assert_eq!(app.world().get::<Children>(list).unwrap().len(), 11);
-    let world = app.world_mut();
-    let mut cells = world.query::<(Entity, &bindings::Assignment)>();
-    let (button, _) = cells
-        .iter(world)
-        .find(|(_, cell)| cell.act == Act::FreeCamera && cell.slot == 0)
-        .unwrap();
-    assert_eq!(crate::list_cells::words(world, button), "");
-    crate::clicks::testing::click(&mut app, button);
-    let world = app.world_mut();
-    assert!(
-        world
-            .query::<&Text>()
-            .iter(world)
-            .any(|text| text.0 == "Press key...")
-    );
-    world
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::F8);
-    app.update();
-    let world = app.world_mut();
-    assert!(
-        world
-            .query::<(Entity, &bindings::Assignment)>()
-            .iter(world)
-            .any(|(entity, cell)| cell.act == Act::FreeCamera
-                && cell.slot == 0
-                && crate::list_cells::words(world, entity) == "F8")
-    );
-}
-
-#[test]
 fn a_scripted_press_lands_where_the_setting_is() {
     let slider = SkinSlider {
-        sets: Sets::Level(Level::MaxFps),
         width: 100.0,
         thumb: 10.0,
-        held: None,
+        ..SkinSlider::test_level(Level::MaxFps)
     };
     for fraction in [0.0, 0.25, 1.0] {
         assert!((slider.fraction(slider.across(fraction)) - fraction).abs() < 1e-6);
@@ -324,10 +246,9 @@ fn a_scripted_press_lands_where_the_setting_is() {
 #[test]
 fn the_thumbs_middle_follows_the_pointer() {
     let slider = SkinSlider {
-        sets: Sets::Level(Level::ClipPlane),
         width: 100.0,
         thumb: 10.0,
-        held: None,
+        ..SkinSlider::test_level(Level::ClipPlane)
     };
     // The pointer at the left edge holds the thumb against it.
     assert!(slider.fraction(-0.5) < 0.0);
@@ -340,34 +261,29 @@ fn the_thumbs_middle_follows_the_pointer() {
 #[test]
 fn only_the_controls_the_client_keeps_something_for_are_wired() {
     assert_eq!(
-        slider_sets(Some("ODP_MaxFPSSlider"), WindowId::Options),
-        Some(Sets::Level(Level::MaxFps))
+        slider_level(Some("ODP_MaxFPSSlider"), WindowId::Options),
+        Some(Level::MaxFps)
     );
     assert_eq!(
-        slider_sets(Some("OGP_SoundVolumeSlider"), WindowId::Options),
-        Some(Sets::Level(Level::SoundVolume))
+        slider_level(Some("OGP_SoundVolumeSlider"), WindowId::Options),
+        Some(Level::SoundVolume)
     );
     assert_eq!(
-        slider_sets(Some("OGP_SoundRealismSlider"), WindowId::Options),
-        Some(Sets::Level(Level::SoundRealism))
+        slider_level(Some("OGP_SoundRealismSlider"), WindowId::Options),
+        Some(Level::SoundRealism)
     );
     assert_eq!(
-        slider_sets(Some("OGP_MusicVolumeSlider"), WindowId::Options),
-        Some(Sets::Level(Level::MusicVolume))
+        slider_level(Some("OGP_MusicVolumeSlider"), WindowId::Options),
+        Some(Level::MusicVolume)
     );
     assert_eq!(
-        slider_sets(Some("ODP_GammaSlider"), WindowId::Options),
-        Some(Sets::Level(Level::Gamma))
+        slider_level(Some("ODP_GammaSlider"), WindowId::Options),
+        Some(Level::Gamma)
     );
     assert_eq!(
-        slider_sets(Some("ODP_MaxFPSSlider"), WindowId::Inventory),
+        slider_level(Some("ODP_MaxFPSSlider"), WindowId::Inventory),
         None
     );
-    assert_eq!(
-        slider_sets(Some(QUANTITY_SLIDER), WindowId::Quantity),
-        Some(Sets::Quantity)
-    );
-    assert_eq!(slider_sets(Some(QUANTITY_SLIDER), WindowId::Options), None);
     assert!(matches!(
         value_label("OMP_MouseSensitivityValueLabel", WindowId::Options),
         Some(ValueLabel::Shows(Level::MouseSensitivity))
@@ -379,170 +295,35 @@ fn only_the_controls_the_client_keeps_something_for_are_wired() {
     assert!(value_label("ODP_GammaLabel", WindowId::Options).is_none());
     assert_eq!(
         choosing(Some(KEY_FILTER), WindowId::Options),
-        Some(Choosing::KeyFilter)
+        Some(OptionChoice::KeyFilter)
     );
     assert_eq!(
         choosing(Some("ODP_SkyCombobox"), WindowId::Options),
-        Some(Choosing::Display(DisplayChoice::Sky))
+        Some(OptionChoice::Display(DisplayChoice::Sky))
     );
     assert_eq!(
         choosing(
             Some("ADOW_SkyReflectionSizeCombobox"),
             WindowId::AdvancedDisplay
         ),
-        Some(Choosing::Display(DisplayChoice::SkyReflectionSize))
+        Some(OptionChoice::Display(DisplayChoice::SkyReflectionSize))
     );
     assert_eq!(
-        slider_sets(Some("ADOW_ActorClipPlaneSlider"), WindowId::AdvancedDisplay),
-        Some(Sets::Level(Level::ActorClipPlane))
+        slider_level(Some("ADOW_ActorClipPlaneSlider"), WindowId::AdvancedDisplay),
+        Some(Level::ActorClipPlane)
     );
     assert_eq!(
         choosing(Some("OGP_FontSelector"), WindowId::Options),
-        Some(Choosing::Font)
+        Some(OptionChoice::Font)
     );
-    assert_eq!(
-        choosing(Some("BugTypes"), WindowId::BugReport),
-        Some(Choosing::BugType)
-    );
-    assert_eq!(choosing(Some("BugTypes"), WindowId::Options), None);
-    assert_eq!(
-        listing(Some(KEY_LIST), WindowId::Options),
-        Some(Listing::Keys)
-    );
-    assert_eq!(
-        listing(Some("OFP_FilterList"), WindowId::Options),
-        Some(Listing::FilterCategories)
-    );
-    assert_eq!(listing(Some("FilterList"), WindowId::Inventory), None);
-    assert_eq!(
-        listing(Some("MemberList"), WindowId::Guild),
-        Some(Listing::Guild)
-    );
-    assert_eq!(listing(Some("NoteList"), WindowId::Guild), None);
-    assert_eq!(listing(Some("TributeList"), WindowId::Guild), None);
-}
-
-#[test]
-fn the_number_box_has_the_keyboard_as_the_window_opens() {
-    use eq_client_core::money::{Coin, CoinPlace};
-    let mut app = crate::testing::app();
-    app.add_systems(Update, (type_amount, show_amount).chain());
-    let number_box = app
-        .world_mut()
-        .spawn((Button, AmountBox, Interaction::None))
-        .id();
-    let number = app.world_mut().spawn((Amount, Text::default())).id();
-    crate::online::testing::news(
-        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
-        [eq_client_core::WorldEvent::Coins(eq_client_core::Coins {
-            gold: 40,
-            ..Default::default()
-        })],
-    );
-    let pick = |app: &mut App| {
-        app.world_mut()
-            .resource_mut::<InventoryState>()
-            .select_coins(CoinPlace::Purse, Coin::Gold, 40);
-        app.update();
-    };
-    let press = |app: &mut App, key: KeyCode| {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-    };
-    let shown = |app: &App| app.world().get::<Text>(number).unwrap().0.clone();
-    let picked = |app: &App| app.world().resource::<InventoryState>().picked();
-    let counting = |app: &App| app.world().resource::<Typing>().has(Holder::Quantity);
-    let highlighted = |app: &App| {
-        app.world()
-            .get::<bevy::text::TextBackgroundColor>(number)
-            .is_some()
-    };
-    // Opening it gives the box the keyboard, with no click, and selects the
-    // number; the game's keys wait.
-    app.world_mut().resource_mut::<Typing>().composing = true;
-    pick(&mut app);
-    app.update();
-    assert!(counting(&app));
-    assert!(!app.world().resource::<Typing>().composing);
-    let mut keys = bevy::ecs::system::SystemState::<crate::keys::Keys>::new(app.world_mut());
-    assert!(!keys.get(app.world()).unwrap().has_keyboard());
-    assert_eq!(shown(&app), "40");
-    assert!(highlighted(&app));
-    // The first digit replaces it; typing goes on from its end, and a
-    // letter types nothing.
-    press(&mut app, KeyCode::Numpad1);
-    assert_eq!(shown(&app), "1|");
-    app.update();
-    assert!(!highlighted(&app));
-    press(&mut app, KeyCode::KeyI);
-    press(&mut app, KeyCode::Digit2);
-    assert_eq!(picked(&app), Some((12, 40)));
-    assert_eq!(shown(&app), "12|");
-    // Escape closes it and takes nothing, and nothing else takes the press.
-    press(&mut app, KeyCode::Escape);
-    assert!(!counting(&app));
-    assert!(app.world().resource::<Typing>().escape_taken());
-    assert!(picked(&app).is_none());
-    // Opened again, it has the keyboard and its number selected again:
-    // Backspace empties it. A click on the box puts the caret at the end.
-    pick(&mut app);
-    assert!(counting(&app));
-    press(&mut app, KeyCode::Backspace);
-    assert_eq!(shown(&app), "|");
-    pick(&mut app);
-    *app.world_mut().get_mut::<Interaction>(number_box).unwrap() = Interaction::Pressed;
-    app.update();
-    assert!(counting(&app));
-    assert_eq!(shown(&app), "40|");
-    // Enter accepts the number: the coins go to the cursor.
-    press(&mut app, KeyCode::Backspace);
-    press(&mut app, KeyCode::Backspace);
-    press(&mut app, KeyCode::Digit7);
-    press(&mut app, KeyCode::Enter);
-    assert!(!counting(&app));
-    assert!(picked(&app).is_none());
-    let taken = app
-        .world_mut()
-        .resource_mut::<InventoryState>()
-        .take_coins()
-        .unwrap();
-    assert_eq!((taken.coin, taken.amount), (Coin::Gold, 7));
-}
-
-#[test]
-fn the_filters_names_choose_their_groups_and_all_chooses_none() {
-    assert_eq!(
-        KeyGroup::named("Spell casting"),
-        Some(KeyGroup::SpellCasting)
-    );
-    assert_eq!(KeyGroup::named("Hotbar 1"), Some(KeyGroup::Hotbar(1)));
-    assert_eq!(KeyGroup::named("All"), None);
-    // The key list keeps every act under one of the filter's groups.
-    let keys = KeyMap::default();
-    for (act, _) in keys.assignments() {
-        let group = act.group();
-        assert!(!act.command().is_empty(), "{act:?}");
-        assert!(
-            [
-                "Movement",
-                "Commands",
-                "Spell casting",
-                "Target",
-                "Camera",
-                "Chat",
-                "UI",
-                "Hotbar 1",
-            ]
-            .iter()
-            .any(|name| KeyGroup::named(name) == Some(group)),
-            "{act:?}"
-        );
-    }
+    assert!(drops_down("BugTypes", WindowId::BugReport));
+    assert!(!drops_down("BugTypes", WindowId::Options));
+    assert!(listed(Some(KEY_LIST), WindowId::Options));
+    assert!(listed(Some("OFP_FilterList"), WindowId::Options));
+    assert!(!listed(Some("FilterList"), WindowId::Inventory));
+    assert!(listed(Some("MemberList"), WindowId::Guild));
+    assert!(!listed(Some("NoteList"), WindowId::Guild));
+    assert!(!listed(Some("TributeList"), WindowId::Guild));
 }
 
 /// Every list the client fills, by the window and the name the skin gives it.
@@ -582,7 +363,13 @@ fn the_wheel_scrolls_every_list_the_client_fills() {
     use crate::windows::pointer::{TakesWheel, Wheel, scroll};
     use bevy::ecs::system::RunSystemOnce;
     for (owner, id) in LISTS {
-        assert!(owner.skin().list(id, owner).is_some(), "{owner:?} {id}");
+        assert!(
+            crate::window_skins::owner(owner)
+                .skin
+                .list(id, owner)
+                .is_some(),
+            "{owner:?} {id}"
+        );
         let mut app = crate::testing::app();
         app.init_resource::<Wheel>().add_systems(Update, scroll);
         app.world_mut()
@@ -608,7 +395,13 @@ fn the_wheel_scrolls_every_list_the_client_fills() {
                     header: None,
                 };
                 commands.spawn(Node::default()).with_children(|window| {
-                    listbox(window, &mut art, &list, &area, owner);
+                    listbox(
+                        window,
+                        &mut art,
+                        &list,
+                        &area,
+                        crate::window_skins::owner(owner),
+                    );
                 });
             })
             .unwrap();
@@ -635,4 +428,55 @@ fn the_wheel_scrolls_every_list_the_client_fills() {
             "{owner:?} {id}"
         );
     }
+}
+
+#[test]
+fn camera_key_rows_offer_editable_bindings_and_show_the_captured_key() {
+    use crate::keys::{Act, bindings};
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::windows::Shown>()
+        .open(WindowId::Options);
+    app.world_mut()
+        .resource_mut::<crate::options_windows::KeyFilter>()
+        .0 = Some("Camera".to_owned());
+    let list = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            key_rows::KeyRows::new(vec![180.0, 90.0, 90.0]),
+        ))
+        .id();
+    app.add_systems(Update, (bindings::capture, key_rows::fill).chain());
+    app.update();
+    // Free Camera and its movement, the look keys, zoom and the attached views.
+    assert_eq!(app.world().get::<Children>(list).unwrap().len(), 11);
+    let world = app.world_mut();
+    let mut cells = world.query::<(Entity, &bindings::Assignment)>();
+    let (button, _) = cells
+        .iter(world)
+        .find(|(_, cell)| cell.act == Act::FreeCamera && cell.slot == 0)
+        .unwrap();
+    assert_eq!(crate::list_cells::words(world, button), "");
+    crate::clicks::testing::click(&mut app, button);
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "Press key...")
+    );
+    world
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::F8);
+    app.update();
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<(Entity, &bindings::Assignment)>()
+            .iter(world)
+            .any(|(entity, cell)| cell.act == Act::FreeCamera
+                && cell.slot == 0
+                && crate::list_cells::words(world, entity) == "F8")
+    );
 }

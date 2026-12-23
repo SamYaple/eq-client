@@ -70,7 +70,7 @@ pub(crate) fn app() -> App {
             (
                 crate::profile_files::follow,
                 super::super::page::input,
-                crate::escape::route,
+                crate::escape_route::route,
                 route,
                 record,
                 crate::windows::toggle,
@@ -637,7 +637,7 @@ fn pickup_persists_only_the_source_profile_and_cannot_edit_the_next_profile() {
             Update,
             super::super::persist
                 .after(crate::profile_files::follow)
-                .before(crate::escape::route),
+                .before(crate::escape_route::route),
         );
         enter(&mut fixture, 3, "First");
         fixture.app.update();

@@ -527,71 +527,6 @@ impl WindowId {
         (22..=29).chain(2000..=2015).map(Self::Bag)
     }
 
-    /// `EQType` identifies the source even when a skin embeds the gauge in another window.
-    pub(crate) fn hp_gauge_owner(kind: u32) -> Option<&'static dyn crate::skinned::SkinWindow> {
-        match kind {
-            6 => Some(Self::Target.skin()),
-            _ => None,
-        }
-    }
-
-    /// How the window binds the controls its skin draws: the one table that
-    /// names each window's module, so the skin toolkit names none.
-    pub(crate) fn skin(self) -> &'static dyn crate::skinned::SkinWindow {
-        match self {
-            Self::BazaarSearch => &crate::bazaar::Skin,
-            Self::AlternateAdvancement => &crate::purchases::aa_skin::Skin,
-            Self::Map => &crate::map::Skin,
-            Self::MapToolbar => &crate::map::ToolbarSkin,
-            Self::EditLabel => &crate::map::LabelSkin,
-            Self::ColorPicker => &crate::map::PickerSkin,
-            Self::Alarm => &crate::alarm::Skin,
-            Self::Story => &crate::story::Skin,
-            Self::Help => &crate::help::Skin,
-            Self::Tips => &crate::tips::Skin,
-            Self::MusicPlayer => &crate::music_player::Skin,
-            Self::FileSelection => &crate::file_window::Skin,
-            Self::Friends => &crate::contacts::window::Skin,
-            Self::BugReport | Self::Feedback => &crate::report_windows::Skin,
-            Self::SocialEdit => &crate::socials::editor::Skin,
-            Self::Loot | Self::Merchant => &crate::trade::Skin,
-            Self::Inventory => &crate::inventory::Skin,
-            Self::Quantity => &crate::inventory::QuantitySkin,
-            Self::Item => &crate::items::Skin,
-            Self::Training => &crate::training::Skin,
-            Self::TaskOffer => &crate::task_offer::Skin,
-            Self::TaskJournal => &crate::task_journal::Skin,
-            Self::Confirmation => &crate::confirm::Skin,
-            Self::PetInfo => &crate::pet::Skin,
-            Self::Group => &crate::group::Skin,
-            Self::Raid => &crate::raid::Skin,
-            Self::RaidOptions => &crate::raid::colors::Skin,
-            Self::Spellbook => &crate::spellbook::skinned::Skin,
-            Self::CharacterSelect => &crate::character_select::Skin,
-            Self::Selector => &crate::windows::selector::Skin,
-            Self::Tracking => &crate::tracking::skin::Skin,
-            Self::Effects => &crate::buffs::Skin(eq_client_core::buffs::EffectWindow::Long),
-            Self::ShortEffects => &crate::buffs::Skin(eq_client_core::buffs::EffectWindow::Short),
-            Self::Actions => &crate::hud::hotbar::Skin,
-            Self::Book => &crate::reading::Skin,
-            Self::Bank => &crate::coins::BankSkin,
-            Self::Give | Self::Trade => &crate::give::Skin,
-            Self::LoadSkin => &crate::skin::browser::Skin,
-            Self::ActionsWindow => &crate::skinned::actions_main::Skin,
-            Self::Bag(_) | Self::WorldContainer => &crate::skinned::BagSkin,
-            Self::Spells => &crate::skinned::gem::Skin,
-            Self::Options => &crate::skinned::options_window::Skin,
-            Self::AdvancedDisplay => &crate::skinned::options_window::AdvancedSkin,
-            Self::Target => &crate::target::Skin,
-            Self::Compass => &crate::compass::Skin,
-            Self::Note => &crate::reading::NoteSkin,
-            Self::PlayerNotes => &crate::player_notes::Skin,
-            Self::Guild => &crate::guild::Skin,
-            Self::Skills | Self::SkillSelect => &crate::skills::Skin,
-            _ => &crate::skinned::Plain,
-        }
-    }
-
     /// Windows with no frame until they open: built when they open and gone
     /// when they close.
     pub(crate) const fn framed_while_open(self) -> bool {
@@ -1304,7 +1239,7 @@ mod tests {
     #[test]
     fn a_window_the_player_resizes_has_pages_that_follow_it() {
         for id in WindowId::ALL {
-            let skin = id.skin();
+            let skin = crate::window_skins::owner(id).skin;
             assert!(
                 skin.resizing().is_none() || skin.tabs().is_none_or(|tabs| tabs.wraps),
                 "{id:?}"

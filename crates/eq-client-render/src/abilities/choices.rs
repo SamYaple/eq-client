@@ -290,7 +290,7 @@ pub(crate) fn assigned(
             None => Ability::from_skill(skill).map(Binding::Ability),
         },
         Slot::Discipline(spell) => (world.can(Capability::UsingDisciplines)
-            && crate::disciplines::knows(world, spell))
+            && crate::outbox::knows_discipline(world, spell))
         .then_some(Binding::Discipline(spell)),
     }
 }

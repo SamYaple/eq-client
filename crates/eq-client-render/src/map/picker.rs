@@ -15,6 +15,7 @@
 use super::labels::Dialog;
 use crate::controls_base::Interaction;
 use crate::keys::{Holder, Keyboard};
+use crate::skinned::SkinSlider;
 use crate::{
     clicks::Clicks,
     keys::Typing,
@@ -74,6 +75,10 @@ pub(crate) struct Paint(pub(crate) Control);
 /// keyboard.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ChannelBox(pub(crate) usize);
+
+/// The slider of a channel.
+#[derive(Component, Clone, Copy)]
+pub(super) struct ChannelSlider(pub(super) usize);
 
 /// The words in a channel box.
 #[derive(Component, Clone, Copy, Debug)]
@@ -406,6 +411,17 @@ fn show(
     }
 }
 
+/// Sets a channel from a press on its slider, and puts its thumb where the
+/// channel is.
+fn slide(mut picker: ResMut<Picker>, mut sliders: Query<(&ChannelSlider, &mut SkinSlider)>) {
+    for (&ChannelSlider(channel), mut slider) in &mut sliders {
+        if let Some(along) = slider.pressed() {
+            picker.slide(channel, along);
+        }
+        SkinSlider::stand(&mut slider, picker.along(channel));
+    }
+}
+
 /// Registers the picker's systems.
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Picker>()
@@ -428,6 +444,7 @@ pub(super) fn install(app: &mut App) {
                 .after(super::labels::follow)
                 .in_set(crate::Slot::Buttons),
         )
+        .add_systems(Update, slide.in_set(crate::skinned::Slid))
         .add_systems(Update, show.in_set(crate::Slot::Fill));
 }
 

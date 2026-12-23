@@ -61,7 +61,10 @@ fn loot_grant_pending_escape_leaves_an_unrelated_visible_popup_first() {
             .init_resource::<crate::windows::Stack>()
             .init_resource::<crate::windows::menu::Menu>()
             .init_resource::<crate::login::FrontEnd>()
-            .add_systems(Update, crate::escape::route.before(crate::trade::input));
+            .add_systems(
+                Update,
+                crate::escape_route::route.before(crate::trade::input),
+            );
         host.open();
         assert_eq!(host.world().generation(), dialect);
         let modal = host
@@ -123,7 +126,10 @@ fn loot_grant_pending_escape_never_answers_or_closes_an_unrelated_server_dialog(
             .init_resource::<crate::windows::Stack>()
             .init_resource::<crate::windows::menu::Menu>()
             .init_resource::<crate::login::FrontEnd>()
-            .add_systems(Update, crate::escape::route.before(crate::trade::input));
+            .add_systems(
+                Update,
+                crate::escape_route::route.before(crate::trade::input),
+            );
         host.open();
         assert_eq!(host.world().generation(), dialect);
         assert!(host.world().loot().is_some_and(|loot| !loot.granted));
@@ -303,7 +309,10 @@ fn loot_grant_pending_escape_cancels_without_a_frame_or_a_late_reopen() {
             .init_resource::<crate::windows::Stack>()
             .init_resource::<crate::windows::menu::Menu>()
             .init_resource::<crate::login::FrontEnd>()
-            .add_systems(Update, crate::escape::route.before(crate::trade::input));
+            .add_systems(
+                Update,
+                crate::escape_route::route.before(crate::trade::input),
+            );
         host.open();
         assert_eq!(frames(&mut host), Vec::<Entity>::new());
         host.app

@@ -526,12 +526,13 @@ impl crate::skinned::SkinWindow for Skin {
         }
     }
 
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        match id {
-            "FriendsList" => Some(crate::skinned::Listing::Contacts(Page::Friends)),
-            "IgnoreList" => Some(crate::skinned::Listing::Contacts(Page::Ignore)),
-            _ => None,
-        }
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        let page = match id {
+            "FriendsList" => Page::Friends,
+            "IgnoreList" => Page::Ignore,
+            _ => return None,
+        };
+        Some(crate::skinned::Listed::carries(move |_| Rows::new(page)))
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {

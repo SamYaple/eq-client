@@ -264,9 +264,9 @@ fn a_click_elsewhere_throws_the_hotkey_away_and_does_nothing_else() {
     pick_up(&mut app, gem);
     press(&mut app, None);
     assert_eq!(hotkey(&app), None);
-    assert!(app.world().resource::<Presses>().taken());
+    assert!(app.world().resource::<crate::clicks::Holds>().taken);
     release(&mut app, None);
-    assert!(!app.world().resource::<Presses>().taken());
+    assert!(!app.world().resource::<crate::clicks::Holds>().taken);
     // A click on a gem with no hotkey left casts again.
     press(&mut app, Some(gem));
     release(&mut app, Some(gem));

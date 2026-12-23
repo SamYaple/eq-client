@@ -12,7 +12,13 @@ pub(crate) const OUTLINES_TOOLTIP: &str = "Outline tracked names through walls i
 
 /// The Options checkbox for the Map's per-profile outline preference.
 #[derive(Component)]
+#[require(crate::skinned::Stands(outline_stands))]
 pub(crate) struct OutlineCheckbox;
+
+/// Checked while tracked names are outlined.
+fn outline_stands(world: &World, _button: Entity) -> crate::skinned::Standing {
+    crate::skinned::Standing::on(world.resource::<Presentation>().outlines())
+}
 
 const FILES: FileKind = FileKind::new("map-view").sanitized().shared("map-view.txt");
 /// Neutral dark backing for a map left over the world, faded by the BG control.

@@ -31,7 +31,7 @@ pub(super) struct HudState {
 #[derive(Component)]
 pub(super) struct HudRoot;
 #[derive(Component)]
-#[require(crate::skinned::gem::Refresh)]
+#[require(crate::spell_gems::Refresh)]
 pub(crate) struct SpellGem(pub(crate) u8);
 
 #[derive(Component)]
@@ -303,7 +303,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         let slot = slot(commands, gems, &number.to_string(), 38.0, true);
         commands.entity(slot).with_child((
             super::spell_icons::artwork(super::spell_icons::Source::Gem(number - 1), 30.0),
-            crate::skinned::gem::GemPiece::Icon,
+            crate::spell_gems::GemPiece::Icon,
         ));
         let gem = u8::try_from(number - 1).expect("eight gems");
         commands.entity(slot).insert((
@@ -407,7 +407,7 @@ pub(super) fn spell_details(
     mut gems: Query<(
         &Interaction,
         &SpellGem,
-        &crate::skinned::gem::Refresh,
+        &crate::spell_gems::Refresh,
         Option<&FallbackGem>,
         &mut BackgroundColor,
     )>,

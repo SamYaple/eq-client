@@ -84,6 +84,7 @@ pub(crate) fn parse(text: &str) -> Vec<String> {
 
 /// A button of the skin's Tip of the Day window.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(control_stands))]
 pub(crate) enum Control {
     /// Close: hides the window.
     Close,
@@ -93,6 +94,16 @@ pub(crate) enum Control {
     NoShow,
     /// "Don't show this tip again", which this window hides.
     NoShowThis,
+}
+
+/// Its box is checked while no tips show.
+fn control_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let on = world.get::<Control>(button) == Some(&Control::NoShow)
+        && !world
+            .resource::<OptionsState>()
+            .options
+            .get(Toggle::ShowTipOfTheDay);
+    crate::skinned::Standing::on(on)
 }
 
 impl Control {

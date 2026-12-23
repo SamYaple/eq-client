@@ -109,7 +109,7 @@ fn social_palette_reads_the_referenced_editor_buttons_from_the_active_skin() {
 
 #[test]
 fn actions_social_captions_keep_dark_color_choices_and_leave_other_surfaces_alone() {
-    use crate::skinned::actions_main::Caption as ActionsCaption;
+    use crate::actions_window::Caption as ActionsCaption;
     let mut app = crate::testing::app();
     app.insert_resource(records()).add_systems(Update, present);
     let marked = app

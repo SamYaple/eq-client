@@ -5,7 +5,7 @@
 //!
 //! The original never has a second row: it draws equal tabs in one and cuts
 //! their names short (0x5a3c80). Keeping whole names is this client's choice.
-use super::{SkinPage, WindowId, controls, extensions, frame::Insets, reflow};
+use super::{Owner, SkinPage, controls, frame::Insets, reflow, tree};
 use bevy::prelude::*;
 use eq_client_assets::{
     sidl::{Anchor, Anchors, Element},
@@ -40,7 +40,7 @@ impl Inside {
 /// A page's pieces as they follow its height, from `height` inside its frame
 /// as the skin places them, with the least height they need. A list the skin
 /// gives a fixed place follows the page's bottom when nothing lies below it.
-pub(super) fn following(pieces: &[Piece], height: f32, owner: WindowId) -> (Vec<Piece>, f32) {
+pub(super) fn following(pieces: &[Piece], height: f32, owner: Owner) -> (Vec<Piece>, f32) {
     let placed: Vec<Area> = pieces
         .iter()
         .filter_map(|(_, element)| area(element, height))
@@ -85,14 +85,14 @@ const fn anchors(element: &Element) -> Option<Anchors> {
 /// Where a piece lies in a page this high; None for one that fills it.
 fn area(element: &Element, height: f32) -> Option<Area> {
     anchors(element).map_or_else(
-        || extensions::placed(element),
+        || tree::placed(element),
         |anchors| Some(anchors.within(0.0, height)),
     )
 }
 
 /// Whether the page's bottom moves the piece's, as the skin anchors it and
 /// as the window's pieces are drawn.
-fn follows(element: &Element, owner: WindowId) -> bool {
+fn follows(element: &Element, owner: Owner) -> bool {
     let kept = match element {
         Element::Listbox(_) => controls::lists_follow(owner),
         Element::Button(_) | Element::View(_) | Element::TextBox(_) => {
@@ -113,7 +113,7 @@ fn follows(element: &Element, owner: WindowId) -> bool {
 /// The least page height that shows enough of a piece: all of one that stays
 /// where it is drawn, and a list's first rows, with what the skin leaves
 /// below it.
-fn least(element: &Element, height: f32, owner: WindowId) -> Option<f32> {
+fn least(element: &Element, height: f32, owner: Owner) -> Option<f32> {
     let follows = follows(element, owner);
     match (element, area(element, height)) {
         (Element::Listbox(_), None) => Some(LEAST_LIST),
@@ -156,6 +156,7 @@ pub(crate) fn fit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::WindowId;
     use eq_client_assets::sidl::{Align, Label};
 
     /// Only the chat's labels move with their page, so one anchored to the
@@ -185,7 +186,7 @@ mod tests {
             client_value: None,
         });
         let pieces = [("Example".to_owned(), label)];
-        let least = |owner| following(&pieces, 160.0, owner).1;
+        let least = |owner| following(&pieces, 160.0, crate::window_skins::owner(owner)).1;
         assert_eq!(least(WindowId::AlternateAdvancement), 150.0);
         assert_eq!(least(WindowId::Chat), 0.0);
     }

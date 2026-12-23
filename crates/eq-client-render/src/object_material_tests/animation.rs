@@ -410,7 +410,7 @@ fn reload_fixture() -> App {
 fn reload_scene(zone: ZoneAsset) -> App {
     let mut app = App::new();
     app.init_resource::<ViewerSettings>()
-        .init_resource::<skinned::pack_options::Browser>()
+        .init_resource::<crate::options_windows::pack_options::Browser>()
         .init_resource::<outfit::Wardrobe>()
         .init_resource::<item_models::ItemLibrary>()
         .insert_resource(online::OnlineState::new(false))
@@ -419,7 +419,8 @@ fn reload_scene(zone: ZoneAsset) -> App {
         })
         .add_systems(
             Update,
-            skinned::pack_refresh::poll.run_if(resource_exists::<skinned::pack_refresh::Pending>),
+            crate::options_windows::pack_refresh::poll
+                .run_if(resource_exists::<crate::options_windows::pack_refresh::Pending>),
         );
     let settings = &mut app.world_mut().resource_mut::<ViewerSettings>().0;
     settings.eq_directory = Some("fixture".into());
@@ -434,7 +435,7 @@ fn active(app: &App) -> &[String] {
 
 #[test]
 fn applying_graphics_keeps_the_last_good_scene_until_a_matching_result() {
-    use skinned::pack_refresh::stage;
+    use crate::options_windows::pack_refresh::stage;
     let mut app = reload_fixture();
     let original = ground_image(&mut app);
     let fresh = |red| {
@@ -463,7 +464,7 @@ fn applying_graphics_keeps_the_last_good_scene_until_a_matching_result() {
         assert_eq!(ground_image(&mut app)[0], red);
         assert!(
             !app.world()
-                .contains_resource::<skinned::pack_refresh::Pending>()
+                .contains_resource::<crate::options_windows::pack_refresh::Pending>()
         );
     }
 }
@@ -471,7 +472,7 @@ fn applying_graphics_keeps_the_last_good_scene_until_a_matching_result() {
 #[test]
 fn a_new_admission_directory_or_scene_cannot_receive_a_previous_refresh() {
     use crate::online::testing;
-    use skinned::pack_refresh::stage;
+    use crate::options_windows::pack_refresh::stage;
     let mut app = reload_fixture();
     let before = ground_image(&mut app);
     stage(app.world_mut(), &["other"], Ok(textured_zone(true)));
@@ -545,7 +546,7 @@ fn lit_door() -> (App, Entity, Entity) {
                 rich_light::follow_frames,
             )
                 .chain()
-                .after(skinned::pack_refresh::poll),
+                .after(crate::options_windows::pack_refresh::poll),
         );
     app.update();
     let world = app.world_mut();
@@ -589,7 +590,7 @@ fn applying_and_clearing_graphics_refresh_the_drawn_lit_door_in_place() {
     };
     check(&app, 30);
     for (order, red) in [(&["pack"][..], 81), (&[][..], 30)] {
-        skinned::pack_refresh::stage(app.world_mut(), order, Ok(door_zone(red)));
+        crate::options_windows::pack_refresh::stage(app.world_mut(), order, Ok(door_zone(red)));
         app.update();
         assert_eq!(active(&app), order);
         check(&app, red);

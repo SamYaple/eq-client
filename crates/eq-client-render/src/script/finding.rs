@@ -298,12 +298,15 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             ClickTarget::GroupJoin => join,
             ClickTarget::Option(toggle) => checkbox.is_some_and(|checkbox| checkbox.0 == toggle),
             ClickTarget::Filter(category) => filter.is_some_and(|button| button.0 == category),
-            ClickTarget::Slider(name, _) => slider.is_some_and(|slider| slider.sets == sets(name)),
+            ClickTarget::Slider(name, _) => slider.is_some_and(|slider| slides(name, slider)),
             ClickTarget::KeyFilter => drop_down.is_some_and(|drop_down| {
-                drop_down.choosing() == crate::skinned::Choosing::KeyFilter
+                drop_down.chooses() == Some(&crate::options_windows::OptionChoice::KeyFilter)
             }),
-            ClickTarget::BugType => drop_down
-                .is_some_and(|drop_down| drop_down.choosing() == crate::skinned::Choosing::BugType),
+            ClickTarget::BugType => drop_down.is_some_and(|drop_down| {
+                drop_down
+                    .chooses::<crate::report_windows::BugType>()
+                    .is_some()
+            }),
             ClickTarget::ReportBox(report) => report_box.is_some_and(|boxed| boxed.0 == report),
             ClickTarget::Choice(index) => choice.is_some_and(|choice| choice.index == index),
             ClickTarget::Answer(_)
@@ -414,12 +417,11 @@ pub(super) fn effects_button(
     shows == Some(&crate::skinned::Shows::Buff(window, index))
 }
 
-/// What a slider a script names sets.
-pub(super) const fn sets(name: SliderClick) -> crate::skinned::Sets {
-    use crate::skinned::Sets;
+/// Whether this is the slider a script names.
+fn slides(name: SliderClick, (slider, amount): (&crate::skinned::SkinSlider, bool)) -> bool {
     match name {
-        SliderClick::Level(level) => Sets::Level(level),
-        SliderClick::Quantity => Sets::Quantity,
+        SliderClick::Level(level) => slider.level == Some(level),
+        SliderClick::Quantity => amount,
     }
 }
 

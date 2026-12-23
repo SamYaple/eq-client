@@ -11,11 +11,30 @@ pub(crate) use session_choices::tell as tell_choices;
 
 /// An Options window checkbox: a click turns its option the other way.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(option_stands))]
 pub(crate) struct OptionCheckbox(pub(crate) Toggle);
+
+/// Checked while its option is on.
+fn option_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let on = world
+        .get::<OptionCheckbox>(button)
+        .is_some_and(|checkbox| world.resource::<OptionsState>().on(checkbox.0));
+    crate::skinned::Standing::on(on)
+}
 
 /// A server-owned corpse auto-consent checkbox.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(consent_stands))]
 pub(crate) struct AutoConsent(pub(crate) eq_client_core::corpses::ConsentAudience);
+
+/// Checked while the server consents its audience.
+fn consent_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let online = world.resource::<crate::online::OnlineState>();
+    let on = world
+        .get::<AutoConsent>(button)
+        .and_then(|consent| consent.checked(online.world()));
+    crate::skinned::Standing::on(on.unwrap_or(false))
+}
 
 impl AutoConsent {
     pub(crate) fn checked(self, world: &eq_client_core::world::ClientWorld) -> Option<bool> {
@@ -50,7 +69,17 @@ pub(crate) fn corpse_auto_consent(
 /// A Filters page button: a click steps its kind to the next mode the
 /// generation's packet takes for it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(filter_stands))]
 pub(crate) struct FilterButton(pub(crate) eq_client_core::filters::FilterCategory);
+
+/// On while its kind shows every line.
+fn filter_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let on = world.get::<FilterButton>(button).is_some_and(|filter| {
+        let filters = &world.resource::<OptionsState>().options.chat_filters;
+        filters.get(filter.0) == eq_client_core::filters::FilterMode::Show
+    });
+    crate::skinned::Standing::on(on)
+}
 
 /// A Filters page label: it says its kind's mode.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

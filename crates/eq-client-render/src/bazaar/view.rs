@@ -223,7 +223,15 @@ fn fallback_filters(window: &mut ChildSpawnerCommands) {
     for (index, filter) in Filter::ALL.into_iter().enumerate() {
         let x = 8.0 + f32::from(u16::try_from(index % 3).unwrap_or_default()) * 174.0;
         let y = 124.0 + f32::from(u16::try_from(index / 3).unwrap_or_default()) * 30.0;
-        crate::skinned::bazaar_combo(window, filter, at(x, y, 165.0, 24.0));
+        crate::skinned::plain_drop_down(
+            window,
+            crate::skinned::SkinId {
+                window: WindowId::BazaarSearch,
+                id: filter.id().into(),
+            },
+            filter,
+            at(x, y, 165.0, 24.0),
+        );
     }
 }
 

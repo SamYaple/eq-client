@@ -292,7 +292,7 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
         (WindowId::Chat, saved(px(71), false)),
         (detached, saved(px(255), false)),
     ]);
-    let groups = crate::chat::Groups::read("chat-tabs\tchat-group-1 Guild Guild Tell\n");
+    let groups = crate::windows::Groups::read("chat-tabs\tchat-group-1 Guild Guild Tell\n");
     std::fs::write(
         directory.join("windows-ExampleWorld-Example.txt"),
         profile_text(&Layouts(chat.clone()), Some(&groups)),
@@ -319,7 +319,14 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
             settings_directory: Some(directory.clone()),
             ..Default::default()
         }))
-        .add_systems(Update, (crate::profile_files::follow, persist).chain());
+        .add_systems(
+            Update,
+            (
+                crate::profile_files::follow,
+                persist::<crate::chat::ChatState>,
+            )
+                .chain(),
+        );
     app.update();
     let loaded = app.world().resource::<Layouts>().0.clone();
     assert_eq!(
@@ -352,11 +359,11 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
         px(12)
     );
     assert_eq!(decode(&written).0[&detached].edges[0], px(255));
-    assert_eq!(crate::chat::Groups::read(&written), groups);
+    assert_eq!(crate::windows::Groups::read(&written), groups);
     assert!(other.is_empty());
     assert_eq!(
         app.world().resource::<crate::chat::ChatState>().groups,
-        crate::chat::Groups::default()
+        crate::windows::Groups::default()
     );
 }
 
@@ -412,7 +419,7 @@ fn a_newer_layout_file_is_left_alone_and_unread_lines_stay_in_ours() {
                 settings_directory: Some(directory.0.clone()),
                 ..Default::default()
             }))
-            .add_systems(Update, persist);
+            .add_systems(Update, persist::<crate::chat::ChatState>);
         app.update();
         app.world_mut()
             .resource_mut::<Layouts>()

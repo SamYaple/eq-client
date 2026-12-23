@@ -1,6 +1,8 @@
 //! Raid Find PC requests select one received entity. A reply carries only
 //! geometry and admission, never the selected entity or a request token.
 use super::{RaidChoice, find_player::admission};
+#[cfg(test)]
+use crate::outbox::finds_raid_members as eligible;
 use crate::{
     Slot,
     chat::{ChatState, system_line},
@@ -95,10 +97,6 @@ impl Inbox {
             self.requested = Some(session);
         }
     }
-}
-
-pub(crate) fn eligible(world: &ClientWorld) -> bool {
-    admission(world).is_some() && world.can_find_raid_member()
 }
 
 pub(super) fn install(app: &mut App) {

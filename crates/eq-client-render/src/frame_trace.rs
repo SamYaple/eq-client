@@ -2,7 +2,7 @@
 //! in First and closes in the next First, including any intervening wait.
 //! No stage owns the residual. In particular it is not a GPU measurement.
 
-use crate::{Stage, bench::Figures};
+use crate::{Stage, figures::Figures};
 use bevy::{
     prelude::*,
     tasks::{IoTaskPool, Task, TaskPool, block_on, poll_once},

@@ -410,7 +410,8 @@ fn custom_width(
         screens
             .screens
             .insert((key, "BazaarSearchWnd"), Some(screen));
-        app.insert_resource(screens);
+        app.insert_resource(screens)
+            .insert_resource(crate::window_skins::all());
     });
     assert!(received.try_recv().is_err());
     (app, received)

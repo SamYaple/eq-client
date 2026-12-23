@@ -1,7 +1,7 @@
 use super::*;
+use crate::actions_window::{Button as ActionsButton, show as show_actions};
 use crate::controls_base::Interaction;
 use crate::online::testing;
-use crate::skinned::actions_main::{Button as ActionsButton, show as show_actions};
 
 fn spawn(id: u16, name: &str) -> eq_client_core::SpawnState {
     eq_client_core::SpawnState {
@@ -190,7 +190,7 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
         .init_resource::<Guide>()
         .add_systems(
             Update,
-            (crate::skinned::slash, update, show_actions).chain(),
+            (crate::actions_window::press, update, show_actions).chain(),
         );
     app.world_mut().spawn((
         Player,

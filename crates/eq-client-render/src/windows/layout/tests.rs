@@ -1541,7 +1541,7 @@ mod apart {
             world.get_mut::<Frame>(entity).unwrap().placed = true;
         }
         let viewport = Vec2::new(800., 600.);
-        world.run_system_once(crate::skinned::frames).unwrap();
+        world.run_system_once(crate::item_slots::frames).unwrap();
         assert_unmeasured_owner_defaults(&mut world);
         assert!(
             world.get_entity(songs).is_ok(),
@@ -1572,7 +1572,7 @@ mod apart {
         world
             .resource_mut::<crate::windows::Shown>()
             .close(WindowId::ShortEffects);
-        world.run_system_once(crate::skinned::frames).unwrap();
+        world.run_system_once(crate::item_slots::frames).unwrap();
         assert_unmeasured_owner_defaults(&mut world);
         assert!(
             world.get_entity(songs).is_err(),

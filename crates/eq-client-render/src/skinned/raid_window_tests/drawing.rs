@@ -20,7 +20,7 @@ pub(super) fn prepare(app: &mut App) {
         (
             crate::raid::buttons.in_set(crate::Slot::Buttons),
             crate::raid::fill.in_set(crate::Slot::Fill),
-            crate::skinned::show.in_set(crate::Stage::Present),
+            crate::readouts::show.in_set(crate::Stage::Present),
         ),
     );
     testing::news(

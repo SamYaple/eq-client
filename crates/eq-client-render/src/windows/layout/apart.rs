@@ -21,7 +21,7 @@ type PackSlots<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static crate::inventory::SlotButton,
+        &'static super::super::SlotButton,
         &'static Node,
         &'static ComputedNode,
         &'static UiGlobalTransform,

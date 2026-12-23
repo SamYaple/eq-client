@@ -405,6 +405,26 @@ pub(crate) fn button_with<'a>(
     button
 }
 
+/// Centers a line in its box. Auto margins absorb spare room and leave an
+/// oversized name at the left edge so clipping keeps the start readable.
+pub(crate) fn centered_line(parent: &mut ChildSpawnerCommands, bounds: Node, text: impl Bundle) {
+    parent
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            overflow: Overflow::clip(),
+            ..bounds
+        })
+        .with_child((
+            text,
+            Node {
+                flex_shrink: 0.0,
+                margin: UiRect::axes(Val::Auto, px(0)),
+                ..default()
+            },
+            TextLayout::new(Justify::Left, LineBreak::NoWrap),
+        ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

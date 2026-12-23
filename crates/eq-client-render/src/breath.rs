@@ -315,14 +315,10 @@ pub(super) fn seconds(
 #[derive(Component)]
 pub(super) struct Fallback;
 
-/// The installed skin supplied an air gauge for this frame.
-#[derive(Component)]
-pub(super) struct NativeGauge;
-
 pub(super) fn fallback(
     mut commands: Commands,
     state: Res<State>,
-    native: Query<(), With<NativeGauge>>,
+    native: Query<(), With<crate::skinned::NativeGauge>>,
     panel: Query<Entity, With<Fallback>>,
 ) {
     let visible = state.air().is_some() && native.is_empty();

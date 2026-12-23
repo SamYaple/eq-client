@@ -975,7 +975,7 @@ fn installed_buff_frames(path: &std::path::Path, names: &SpellNames) {
             .open(windows::WindowId::Effects);
         app.add_systems(
             Update,
-            (update, crate::skinned::apply, crate::skinned::show, frames).chain(),
+            (update, crate::skinned::apply, crate::readouts::show, frames).chain(),
         );
         for ids in [[717, 312, 278, 202, 14], [14, 278, 312, 717, 202]] {
             let mut table = vec![None; 25];
@@ -1104,7 +1104,7 @@ fn missing_buff_fixture() -> (
             spell_icons::update,
             skinned_details,
             skinned_labels,
-            crate::skinned::show,
+            crate::readouts::show,
         ),
     );
     (app, button, icon, label, receiver)

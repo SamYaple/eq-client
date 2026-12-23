@@ -366,7 +366,7 @@ fn the_feedback_window_sends_quietly_and_its_cancel_clears_it() {
 
 #[test]
 fn the_category_drop_down_lists_every_category_in_order() {
-    let names = category_names();
+    let names = crate::skinned::Chooses::listed(&BugType, &[]);
     assert_eq!(names.len(), BugCategory::ALL.len());
     assert_eq!(names[0], BugCategory::ALL[0].name());
     let mut form = BugForm {
@@ -394,6 +394,7 @@ fn without_an_installation_the_command_says_there_is_no_window() {
     app.init_resource::<ChatState>()
         .init_resource::<eq_client_state::asks::Asks>()
         .init_resource::<crate::skinned::Screens>()
+        .insert_resource(crate::window_skins::all())
         .add_systems(Update, open);
     app.world_mut()
         .resource_mut::<eq_client_state::asks::Asks>()

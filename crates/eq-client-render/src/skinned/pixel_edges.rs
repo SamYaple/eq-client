@@ -8,12 +8,12 @@ use bevy::{prelude::*, ui::ui_surface::UiSurface};
 use std::collections::BTreeMap;
 
 #[derive(Component)]
-pub(super) struct Frame;
+pub(crate) struct Frame;
 
 #[derive(Component)]
 pub(crate) struct Piece(pub(super) Rect);
 
-pub(super) type Relations<'w, 's> = Query<
+pub(crate) type Relations<'w, 's> = Query<
     'w,
     's,
     (
@@ -24,7 +24,7 @@ pub(super) type Relations<'w, 's> = Query<
 >;
 
 #[derive(Clone, Copy)]
-pub(super) struct Grid {
+pub(crate) struct Grid {
     origin: Vec2,
     cumulative: Vec2,
     scale: f32,
@@ -36,14 +36,14 @@ impl Grid {
     }
 
     /// An unrounded layout offset already expressed in physical pixels.
-    pub(super) fn physical_point(self, offset: Vec2) -> Vec2 {
+    pub(crate) fn physical_point(self, offset: Vec2) -> Vec2 {
         self.origin + (self.cumulative + offset).round() - self.cumulative.round()
     }
 }
 
 /// Applies only to the plain, rounded layout used by installed skin frames.
 /// An explicit unrounded layout or UI transform keeps Bevy's own geometry.
-pub(super) fn grid(
+pub(crate) fn grid(
     entity: Entity,
     node: &ComputedNode,
     transform: &UiGlobalTransform,
@@ -106,7 +106,7 @@ type Pictures<'w, 's> = Query<
     Without<Frame>,
 >;
 
-pub(super) fn snap(
+pub(crate) fn snap(
     frames: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Frame>>,
     mut pictures: Pictures,
     relations: Relations,

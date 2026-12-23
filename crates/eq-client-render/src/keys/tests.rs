@@ -216,15 +216,15 @@ fn unsupported_native_commands_reserve_keys_against_unrelated_defaults() {
         [Chord::ctrl(KeyCode::KeyA)]
     );
     assert_eq!(
-        titanium.chords(Act::Chat(crate::key_commands::ChatKey::Tell)),
+        titanium.chords(Act::Chat(crate::keys::ChatKey::Tell)),
         [Chord::key(KeyCode::KeyT)]
     );
     assert_eq!(
-        titanium.chords(Act::Chat(crate::key_commands::ChatKey::Emote)),
+        titanium.chords(Act::Chat(crate::keys::ChatKey::Emote)),
         [Chord::shift(KeyCode::Semicolon)]
     );
     assert_eq!(
-        titanium.chords(Act::Chat(crate::key_commands::ChatKey::Channel)),
+        titanium.chords(Act::Chat(crate::keys::ChatKey::Channel)),
         [Chord::key(KeyCode::Semicolon)]
     );
 }
@@ -452,11 +452,9 @@ fn a_safe_lock_holds_only_the_keys_that_need_the_player_able_to_act() {
     app.insert_resource(crate::safe_lock::SafeLocked(true));
     assert_eq!(press(&mut app), [false, true]);
     assert!(super::needs_to_act(Act::CombatSlot(3)));
-    assert!(super::needs_to_act(Act::Line(
-        crate::key_lines::KeyLine::Camp
-    )));
+    assert!(super::needs_to_act(Act::Line(crate::keys::KeyLine::Camp)));
     assert!(!super::needs_to_act(Act::Line(
-        crate::key_lines::KeyLine::StopCast
+        crate::keys::KeyLine::StopCast
     )));
 }
 

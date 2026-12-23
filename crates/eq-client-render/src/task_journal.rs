@@ -30,7 +30,7 @@ use crate::{
     hud::messages::Messages,
     online::OnlineState,
     outbox::{Needs, Outbox},
-    skinned::{Bound, Labelled, Listing},
+    skinned::{Bound, Labelled, Listed},
     spellbook::SpellNames,
     task_offer::{self, TaskRow},
     task_words, theme,
@@ -749,18 +749,14 @@ impl crate::skinned::SkinWindow for Skin {
         Some(crate::skinned::Resizing::Declared)
     }
 
-    fn list(&self, id: &str, _owner: WindowId) -> Option<Listing> {
-        list(id).map(|_| Listing::Window)
-    }
-
-    fn list_rows(&self, id: &str, columns: Vec<f32>, rows: &mut EntityCommands<'_>) {
-        if let Some(list) = list(id) {
-            rows.insert(Rows {
+    fn list(&self, id: &str, _owner: WindowId) -> Option<Listed> {
+        list(id).map(|list| {
+            Listed::carries(move |columns| Rows {
                 list,
                 columns,
                 drawn: Vec::new(),
-            });
-        }
+            })
+        })
     }
 
     fn text_words(&self, id: Option<&str>, _owner: WindowId, words: &mut EntityCommands<'_>) {

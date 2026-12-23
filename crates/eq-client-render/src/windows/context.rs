@@ -27,7 +27,7 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<ContextMenu>().add_systems(
         Update,
         input
-            .after(crate::escape::route)
+            .after(crate::escape::Routed)
             .in_set(crate::Stage::Route),
     );
 }

@@ -183,7 +183,7 @@ impl Plugin for LogsPlugin {
                 .after(crate::buffs::skinned_details)
                 .after(crate::buffs::short_window)
                 .after(crate::buffs::cancel)
-                .before(crate::outbox::show)
+                .before(crate::chat::refusals::show)
                 .before(crate::inventory::say_refusals)
                 .in_set(crate::Stage::Present),
         );

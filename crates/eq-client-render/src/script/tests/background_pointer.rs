@@ -983,7 +983,7 @@ fn named_end_find_clicks_release_only_the_requested_window_button() {
         let (mut app, _, map, actions) = fixture(steps);
         app.world_mut().entity_mut(map).insert(EndFind);
         app.world_mut().entity_mut(actions).insert((
-            crate::skinned::actions_main::Button::EndFind,
+            crate::actions_window::Button::EndFind,
             SkinId {
                 window: WindowId::ActionsWindow,
                 id: "AMP_EndFindButton".into(),
@@ -1517,7 +1517,7 @@ fn a_scripts_click_neither_opens_nor_closes_the_chat_line_for_the_player() {
         Step::Wait(Duration::from_secs(1)),
         Step::Click(ClickTarget::Give),
     ]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     // The player's pointer rests on the chat window's line.
     let chat = crate::windows::WindowId::Chat;
     app.world_mut()
@@ -1576,7 +1576,7 @@ fn a_scripts_key_waits_while_the_player_has_a_chat_line_open() {
     let draft = |app: &App| app.world().resource::<ChatState>().draft().to_owned();
     // The player opens the line and leaves it open.
     let (mut app, window, _, other) = fixture(vec![Step::Wait(Duration::from_millis(100)), key()]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     app.world_mut().entity_mut(other).insert(line());
     let press = |app: &mut App, ms: u64, at: Vec2| {
         app.world_mut()
@@ -1608,7 +1608,7 @@ fn a_scripts_key_waits_while_the_player_has_a_chat_line_open() {
     assert_eq!(draft(&app), "");
     // A line the script opened takes the script's keys.
     let (mut app, _, target, _) = fixture(vec![Step::Click(ClickTarget::Give), key()]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     app.world_mut().entity_mut(target).insert(line());
     for ms in (0..1_000).step_by(10) {
         frame_at(&mut app, ms);
@@ -1629,7 +1629,7 @@ fn words_the_player_adds_to_a_scripts_line_make_it_theirs() {
         key(KeyCode::Enter),
         key(KeyCode::KeyX),
     ]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     app.world_mut().entity_mut(target).insert((
         Panel,
         InputBox,
@@ -1693,7 +1693,7 @@ fn words_the_player_adds_to_a_scripts_line_make_it_theirs() {
 fn a_scripts_key_waits_for_a_line_the_player_opened_within_one_frame() {
     use crate::chat::{self, ChatState, InGroup, InputBox, Panel};
     let (mut app, window, _, other) = fixture(vec![Step::Press(vec![KeyCode::KeyX])]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     app.world_mut().entity_mut(other).insert((
         Panel,
         InputBox,
@@ -1740,7 +1740,7 @@ fn a_script_opens_an_empty_line_and_never_sends_the_words_the_player_left() {
         key(KeyCode::Escape),
         Step::Click(ClickTarget::Give),
     ]);
-    app.add_systems(Update, chat::input);
+    app.add_systems(Update, chat::input.in_set(crate::keys::Keyboard::Line));
     app.world_mut()
         .entity_mut(target)
         .insert(Send(crate::windows::WindowId::Chat));

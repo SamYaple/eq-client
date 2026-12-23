@@ -357,7 +357,7 @@ fn bar_app(tx: std::sync::mpsc::SyncSender<ClientCommand>) -> App {
         .init_resource::<crate::ViewerSettings>()
         .init_resource::<messages::Messages>()
         .init_resource::<crate::spellbook::BookHand>()
-        .add_systems(Update, (actions, crate::outbox::show).chain());
+        .add_systems(Update, (actions, crate::chat::refusals::show).chain());
     app.world_mut().spawn((
         Window {
             focused: true,
@@ -383,7 +383,7 @@ fn dimmed_normal_and_skinned_gems_still_print_the_normal_click_warning() {
         }
         app.add_systems(
             Update,
-            (crate::skinned::gem::refresh, crate::skinned::gem::pieces)
+            (crate::spell_gems::refresh, crate::spell_gems::pieces)
                 .chain()
                 .before(actions),
         );
@@ -394,7 +394,7 @@ fn dimmed_normal_and_skinned_gems_still_print_the_normal_click_warning() {
         let icon = app
             .world_mut()
             .spawn((
-                crate::skinned::gem::GemPiece::Icon,
+                crate::spell_gems::GemPiece::Icon,
                 Node::default(),
                 ImageNode::default(),
             ))

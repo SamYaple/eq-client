@@ -1022,7 +1022,7 @@ pub(super) fn present(
         commands.entity(entity).despawn();
     }
     // The skin's loot window, once the skin draws it, needs only its frame:
-    // its places show the corpse's items (`skinned::loot`).
+    // its places show the corpse's items (`crate::item_slots::loot`).
     if loot.is_some() && skinned.has(windows::WindowId::Loot) {
         if loot_frame.is_none() {
             let frame = windows::frame(&mut commands, windows::WindowId::Loot, Node::default());
@@ -1328,7 +1328,7 @@ impl crate::skinned::SkinWindow for Skin {
     ) -> bool {
         use crate::skinned::{at, picture};
         if owner == crate::windows::WindowId::Loot {
-            crate::skinned::loot_slot(window, art, slot, inside);
+            crate::item_slots::loot_slot(window, art, slot, inside);
             return true;
         }
         let Some(place) = slot.slot.and_then(MerchantSlot::from_eq_type) else {
@@ -1369,9 +1369,9 @@ impl crate::skinned::SkinWindow for Skin {
         true
     }
 
-    fn list(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+    fn list(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
         (owner == crate::windows::WindowId::Merchant && id == "ItemList")
-            .then_some(crate::skinned::Listing::Merchant)
+            .then(|| crate::skinned::Listed::carries(MerchantRows::new))
     }
 
     fn label(

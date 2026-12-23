@@ -24,8 +24,7 @@ pub(crate) use controls::{input as search_input, update as update_controls};
 pub(crate) use entities::{finite as placeable, inspect, update as update_entities};
 pub(crate) use items::update as update_items;
 pub(crate) use labels::{
-    Control as LabelControl, Dialog as LabelDialog, TextBox as LabelBox, Words as LabelWords,
-    bind_box as label_box,
+    Control as LabelControl, TextBox as LabelBox, Words as LabelWords, bind_box as label_box,
 };
 pub(crate) use landmarks::{
     Landmarks, actions as landmark_actions, draw as draw_landmarks, follow as follow_landmarks,
@@ -44,7 +43,7 @@ pub(crate) use presentation::{
 };
 pub(crate) use target::{input as target_input, show as show_target};
 pub(crate) use watch::{WatchState, alert as watch_alert, persist as persist_watches};
-pub(crate) use window::{FallbackMap, ensure_window};
+pub(crate) use window::ensure_window;
 #[cfg(test)]
 pub(crate) use {
     controls::{Control, chrome as control_chrome},
@@ -156,6 +155,17 @@ pub(crate) fn is_control(
         Named::Lock => matches!(style, Some(Style::Lock)),
         Named::Outlines => matches!(style, Some(Style::Outlines)),
     }
+}
+
+/// A map button, on for a box that is checked and for the layer being edited.
+fn bound(button: MapButton) -> crate::skinned::Bound {
+    crate::skinned::Bound::carries(button).and(crate::skinned::Stands(|world, button| {
+        let on = world
+            .get::<MapButton>(button)
+            .zip(world.get_resource::<MapView>())
+            .and_then(|(button, view)| view.checked(*button));
+        crate::skinned::Standing::on(on.unwrap_or(false))
+    }))
 }
 
 /// The map toolbar action of a skin's button, by screen ID, in the map window.
@@ -1038,7 +1048,7 @@ impl crate::skinned::SkinWindow for Skin {
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
-        button_for_screen(id).map(crate::skinned::Bound::carries)
+        button_for_screen(id).map(bound)
     }
 }
 
@@ -1047,7 +1057,7 @@ pub(crate) struct ToolbarSkin;
 
 impl crate::skinned::SkinWindow for ToolbarSkin {
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
-        button_for_screen(id).map(crate::skinned::Bound::carries)
+        button_for_screen(id).map(bound)
     }
 }
 
@@ -1108,7 +1118,8 @@ impl crate::skinned::SkinWindow for PickerSkin {
     }
 
     fn slider(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
-        picker_slider(owner, id).map(crate::skinned::Sets::Channel)
+        picker_slider(owner, id)
+            .map(|channel| crate::skinned::Sets::carries(picker::ChannelSlider(channel)))
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {

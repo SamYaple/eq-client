@@ -56,7 +56,7 @@ pub(super) fn spawn(commands: &mut Commands) {
     super::windows::passive(commands, frame);
     super::windows::identify(commands, frame, super::windows::WindowId::Target);
     commands.entity(frame).with_children(|panel| {
-        centered_line(
+        theme::centered_line(
             panel,
             Node::default(),
             (
@@ -86,7 +86,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                     BackgroundColor(theme::HP),
                 ));
             });
-        centered_line(
+        theme::centered_line(
             panel,
             Node::default(),
             (
@@ -95,26 +95,6 @@ pub(super) fn spawn(commands: &mut Commands) {
             ),
         );
     });
-}
-
-/// Centers a line in its box. Auto margins absorb spare room and leave an
-/// oversized name at the left edge so clipping keeps the start readable.
-pub(super) fn centered_line(parent: &mut ChildSpawnerCommands, bounds: Node, text: impl Bundle) {
-    parent
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..bounds
-        })
-        .with_child((
-            text,
-            Node {
-                flex_shrink: 0.0,
-                margin: UiRect::axes(Val::Auto, px(0)),
-                ..default()
-            },
-            TextLayout::new(Justify::Left, LineBreak::NoWrap),
-        ));
 }
 
 /// Picks visible model triangles or cycles the stable ID order of nearby rendered entities.
@@ -139,11 +119,11 @@ pub(super) fn input(
     mut online: ResMut<OnlineState>,
     (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     outbox: ResMut<Outbox>,
-    (ui, escape, target_clear, presses, mut trade, messages, options): (
+    (ui, escape, target_clear, holds, mut trade, messages, options): (
         super::windows::pointer::PointerUi,
         Res<super::escape::Escape>,
         Option<Res<super::escape::TargetClear>>,
-        Res<super::hud::hotbar::carry::Presses>,
+        Res<crate::clicks::Holds>,
         ResMut<super::trade::TradeState>,
         Option<Res<super::hud::messages::Messages>>,
         Option<Res<crate::options::OptionsState>>,
@@ -243,7 +223,7 @@ pub(super) fn input(
         } else {
             ui.contains(physical)
         };
-        (keys.escape_free() && !presses.taken() && !chat.hovered && !covered).then_some(at)
+        (keys.escape_free() && !holds.taken && !chat.hovered && !covered).then_some(at)
     });
     let door_cursor = cursor.filter(|_| {
         !mouse.pressed(MouseButton::Right)
@@ -1255,7 +1235,7 @@ const EMPTY_TARGET_NAME: &str = "Use /target Name";
 
 /// Own reserve presentation is valid only for a current available self-target.
 /// This uses the existing signed own count, not an actor cache or life-state guess.
-fn own_hp_gauge(
+pub(crate) fn own_hp_gauge(
     world: &eq_client_core::world::ClientWorld,
 ) -> Option<eq_client_core::world::HpGauge> {
     if world.target_stale()
@@ -1335,7 +1315,7 @@ pub(super) fn update(
         }
     }
     let own_fraction = own_hp_gauge(online.world())
-        .and_then(|_| crate::skinned::hit_point_fraction(online.world(), None));
+        .and_then(|_| crate::readouts::hit_point_fraction(online.world(), None));
     let width = own_fraction.map_or(f32::from(hp.unwrap_or(0)), |fraction| fraction * 100.0);
     let tint = own_hp_tint(online.world()).unwrap_or(theme::HP);
     for (mut bar, color) in &mut bars {
@@ -1388,13 +1368,6 @@ fn joined(parts: &[&str]) -> String {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
-    fn own_hp_gauge(
-        &self,
-        world: &eq_client_core::world::ClientWorld,
-    ) -> Option<eq_client_core::world::HpGauge> {
-        own_hp_gauge(world)
-    }
-
     fn centers(&self, kind: Option<u32>) -> bool {
         kind == Some(28)
     }

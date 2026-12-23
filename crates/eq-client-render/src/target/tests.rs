@@ -239,7 +239,7 @@ fn a_refused_spawn_keeps_the_target_by_click_or_cycle_and_a_name_matching_none_c
 )]
 fn keyboard_cycles_only_rendered_entities_and_keeps_targets_until_they_are_gone() {
     let mut app = crate::testing::app();
-    app.add_systems(Update, (super::super::escape::route, input).chain());
+    app.add_systems(Update, (crate::escape_route::route, input).chain());
     // Titanium's Tab is Toggle Target, so cycling is an explicit user
     // assignment both ways.
     crate::keys::testing::bind(
@@ -780,7 +780,7 @@ fn target_app() -> (
         .init_resource::<super::super::trade::TradeState>()
         .init_resource::<super::super::escape::Escape>()
         .init_resource::<super::super::escape::TargetClear>()
-        .init_resource::<super::super::hud::hotbar::carry::Presses>()
+        .init_resource::<crate::clicks::Holds>()
         .init_resource::<super::ScenePointer>()
         .init_resource::<crate::inventory::InventoryState>()
         .init_resource::<crate::confirm::Asked>()
@@ -3117,13 +3117,13 @@ fn common_escape_app(
         .add_systems(
             Update,
             (
-                crate::escape::route,
+                crate::escape_route::route,
                 crate::windows::toggle,
                 crate::inventory::input,
                 input,
                 crate::skinned::close,
                 crate::inventory::update,
-                crate::skinned::frames,
+                crate::item_slots::frames,
             )
                 .chain(),
         );

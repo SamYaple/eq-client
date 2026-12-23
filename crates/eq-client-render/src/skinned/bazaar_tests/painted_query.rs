@@ -51,19 +51,21 @@ fn painted_app_at_dpi(
             screens
                 .screens
                 .insert((key, "BazaarSearchWnd"), Some(screen));
-            app.insert_resource(screens);
+            app.insert_resource(screens)
+                .insert_resource(crate::window_skins::all());
             crate::sheets::testing::sheet(
                 app,
                 "query-fit-test.tga",
                 image::RgbaImage::from_pixel(8, 16, image::Rgba([40, 90, 150, 255])),
             );
         }
-        crate::windows::register_layout(app);
+        crate::windows::register_layout::<crate::chat::ChatState>(app);
         app.add_systems(Update, crate::windows::input.before(apply));
     });
     layout_at_scale_and_dpi(&mut app, scale, viewport, dpi);
     // Use the production registration and its real layout/clipping sets.
     register_border_pixels(&mut app);
+    crate::bazaar::fit::register(&mut app);
     app.update();
     app.update();
     (app, received)

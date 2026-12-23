@@ -302,7 +302,7 @@ fn the_fallback_follows_air_without_duplicating_a_native_gauge() {
     sample(&mut app, wet);
     assert_eq!(visible(&mut app), 1);
 
-    let native = app.world_mut().spawn(NativeGauge).id();
+    let native = app.world_mut().spawn(crate::skinned::NativeGauge).id();
     app.world_mut().spawn(Fallback);
     app.update();
     assert_eq!(visible(&mut app), 0);

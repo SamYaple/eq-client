@@ -116,7 +116,7 @@ fn native_raid_button_mapping_covers_all_groups_and_both_motd_spellings() {
     for id in ["UpdateMOTDButton", "RAID_UpdateMOTDButton"] {
         let control = Control::of(id).unwrap();
         assert_eq!(control.kind, Kind::Update(details::EditAction::Motd));
-        assert!(!control.enabled());
+        assert!(!crate::clicks::Enabled::default().0);
     }
 }
 

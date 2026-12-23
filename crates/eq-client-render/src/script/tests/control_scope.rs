@@ -890,7 +890,7 @@ fn late_scope_refusal_cancels_only_the_owned_pending_or_just_released_click() {
                 .clicked(own)
         );
         assert!(!app.world().resource::<Presses>().pending());
-        assert!(!app.world().resource::<Presses>().clicked(own));
+        assert!(!app.world().resource::<crate::clicks::Holds>().clicked(own));
         assert_eq!(
             app.world().get::<Interaction>(own),
             Some(&Interaction::None)
@@ -1023,7 +1023,9 @@ fn synthetic_enter_stamps_its_draft_without_changing_native_chat() {
     app.insert_resource(crate::outbox::Outbox::new(Some(queue)))
         .add_systems(
             Update,
-            crate::chat::input.after(super::super::super::guard_scope),
+            crate::chat::input
+                .in_set(crate::keys::Keyboard::Line)
+                .after(super::super::super::guard_scope),
         );
     scoped(
         &mut app,

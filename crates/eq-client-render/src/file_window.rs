@@ -564,6 +564,36 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(Update, (fill, show).in_set(crate::Slot::Fill));
 }
 
+/// The window's folder: its drop-down lists the folders from the top down to
+/// the one shown.
+#[derive(Clone, Copy, Debug)]
+struct Folder;
+
+impl crate::skinned::Chooses for Folder {
+    fn listed(&self, _authored: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn choices(&self, world: &mut World, _authored: &[String]) -> Option<Vec<String>> {
+        Some(
+            world
+                .get_resource::<FileWindow>()
+                .map(FileWindow::chain)
+                .unwrap_or_default(),
+        )
+    }
+
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        if let Some(mut files) = world.get_resource_mut::<FileWindow>() {
+            files.jump(index);
+        }
+    }
+
+    fn chosen(&self, world: &World, _drop_down: &crate::skinned::DropDown) -> Option<String> {
+        world.get_resource::<FileWindow>().map(FileWindow::current)
+    }
+}
+
 /// How the file window binds its skin's buttons.
 pub(crate) struct Skin;
 
@@ -593,11 +623,11 @@ impl crate::skinned::SkinWindow for Skin {
         &self,
         id: &str,
         _owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
-        (id == "DirHistory").then_some(crate::skinned::Choosing::Folder)
+    ) -> Option<crate::skinned::Choice> {
+        (id == "DirHistory").then(|| crate::skinned::choice(Folder))
     }
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "FileList").then_some(crate::skinned::Listing::Files)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "FileList").then(|| crate::skinned::Listed::carries(|_| FileRows::default()))
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {

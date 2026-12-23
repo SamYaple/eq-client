@@ -45,8 +45,7 @@ fn draw_trade(mut commands: Commands, mut art: crate::sheets::Art) {
             &screen,
             &mut art,
             &Context {
-                id: WindowId::Trade,
-                paperdoll: None,
+                owner: crate::window_skins::owner(WindowId::Trade),
                 depth: 0,
                 tab_frame: None,
             },
@@ -98,10 +97,11 @@ impl Host {
                 (
                     crate::online::receive,
                     give::buttons,
-                    items::close,
+                    close,
                     give::window,
+                    stand,
                     buttons,
-                    crate::outbox::show,
+                    crate::chat::refusals::show,
                 )
                     .chain(),
             );

@@ -27,9 +27,15 @@ pub(crate) enum Page {
 
 /// One of the Actions window's ability buttons: its page and its place on it.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(ability_stands))]
 pub(crate) struct AbilityButton {
     pub(crate) page: Page,
     pub(crate) index: usize,
+}
+
+/// Down while its stealth ability is selected.
+fn ability_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    crate::skinned::Standing::on(world.get::<StealthSelected>(button).is_some())
 }
 
 /// The words on an ability button: its ability's name.
@@ -43,13 +49,8 @@ pub(crate) struct StealthSelected;
 pub(crate) mod choices;
 pub(crate) mod picker;
 
+pub(crate) use crate::outbox::knight;
 pub(crate) use choices::{Choices, assigned};
-
-/// The class ability that belongs to the admitted player, if any.
-pub(crate) fn knight(world: &ClientWorld) -> Option<KnightAbility> {
-    let player = world.player()?;
-    KnightAbility::for_player(player.class, player.level)
-}
 
 /// Build the same request from a button, hotbar or a named command.
 pub(super) fn knight_command(
@@ -303,7 +304,7 @@ type AbilityLabels<'w, 's> = Query<
         &'static AbilityLabel,
         &'static mut Text,
         &'static mut TextColor,
-        Option<&'static crate::skinned::actions_main::Caption>,
+        Option<&'static crate::actions_window::Caption>,
     ),
 >;
 

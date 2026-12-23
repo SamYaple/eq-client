@@ -50,7 +50,7 @@ fn app_queued(level: u8, room: usize) -> (App, Receiver<ClientCommand>, [Entity;
                 confirm::settle,
                 confirm::buttons,
                 command,
-                crate::outbox::show,
+                crate::chat::refusals::show,
                 confirm::window,
                 confirm::show,
             )

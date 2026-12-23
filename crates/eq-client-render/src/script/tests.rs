@@ -1019,7 +1019,7 @@ fn scripted_keyboard() -> App {
                         }
                     }
                 },
-                crate::chat::input,
+                crate::chat::input.in_set(crate::keys::Keyboard::Line),
             )
                 .chain(),
         );
@@ -3762,11 +3762,7 @@ fn scripted_give_stops_before_the_next_line_when_the_offer_is_inapplicable() {
 
 #[test]
 fn scripted_give_reports_a_full_or_closed_queue_only_in_the_script_result() {
-    use crate::{
-        chat::ChatState,
-        online::OnlineState,
-        outbox::{self, Refusal},
-    };
+    use crate::{chat::ChatState, online::OnlineState, outbox::Refusal};
     use bevy::ecs::system::RunSystemOnce;
     use eq_client_core::chat::ChatTab;
 
@@ -3776,7 +3772,9 @@ fn scripted_give_reports_a_full_or_closed_queue_only_in_the_script_result() {
         let rx = (refusal == Refusal::Busy).then_some(rx);
         assert_give_stops(&mut app, refusal.text());
         assert!(rx.is_none_or(|rx| rx.try_recv().is_err()));
-        app.world_mut().run_system_once(outbox::show).unwrap();
+        app.world_mut()
+            .run_system_once(crate::chat::refusals::show)
+            .unwrap();
         assert!(
             !app.world()
                 .resource::<ChatState>()
@@ -4207,7 +4205,7 @@ fn scripts_set_each_combat_color_through_the_ordinary_slider_input() {
             .add_systems(Update, slide.after(drive));
         app.world_mut().spawn((
             Button,
-            crate::skinned::color_picker::ScriptChannel,
+            crate::options_windows::color_picker::ScriptChannel,
             SkinSlider::channel(level),
             RelativeCursorPosition::default(),
             laid_out(Vec2::new(240.0, 360.0), 80.0, 1),
@@ -4294,28 +4292,31 @@ fn scale_script(line: &str, start: u16) -> (Vec<u16>, Phase) {
 #[test]
 fn a_scripts_click_reaches_both_ends_of_a_slider() {
     use crate::{
-        inventory::InventoryState,
+        inventory::{
+            InventoryState,
+            quantity::{self, AmountSlider},
+        },
         online::{OnlineState, testing},
         options::OptionsState,
-        skinned::{Sets, SkinSlider, slide},
+        skinned::{SkinSlider, slide},
     };
     use bevy::ui::RelativeCursorPosition;
     use eq_client_core::{WorldEvent, inventory::InventoryUpdate, options::Level};
 
-    let quantity = |app: &App| {
+    let picked = |app: &App| {
         app.world()
             .resource::<InventoryState>()
             .picked()
             .map_or(0, |(amount, _)| u16::try_from(amount).unwrap())
     };
     for (name, sets, low, high) in [
-        ("ui_scale", Sets::Level(Level::UiScale), 50, 200),
-        ("run_boost", Sets::Level(Level::RunSpeed), 100, 140),
-        ("quantity", Sets::Quantity, 1, 20),
+        ("ui_scale", Some(Level::UiScale), 50, 200),
+        ("run_boost", Some(Level::RunSpeed), 100, 140),
+        ("quantity", None, 1, 20),
     ] {
         let value = |app: &App| match sets {
-            Sets::Level(level) => app.world().resource::<OptionsState>().options.level(level),
-            _ => quantity(app),
+            Some(level) => app.world().resource::<OptionsState>().options.level(level),
+            None => picked(app),
         };
         for (percent, expected) in [(0, low), (100, high)] {
             let mut online = OnlineState::new(true);
@@ -4342,26 +4343,29 @@ fn a_scripts_click_reaches_both_ends_of_a_slider() {
             app.insert_resource(Script::from_program(
                 Program::parse(&line, Path::new(".")).unwrap(),
             ))
-            .add_systems(Update, slide);
+            .add_systems(Update, (slide, quantity::slide).chain());
             let world = app.world_mut();
             world
                 .resource_mut::<InventoryState>()
                 .select_split(slot, online.world().inventory());
             // Neither end is where the slider starts.
             world.resource_mut::<InventoryState>().slide_amount(0.5);
-            if let Sets::Level(level) = sets {
+            if let Some(level) = sets {
                 world
                     .resource_mut::<OptionsState>()
                     .options
                     .set_level(level, level.at(0.5));
             }
             app.insert_resource(online);
-            app.world_mut().spawn((
+            let mut slider = app.world_mut().spawn((
                 Button,
                 SkinSlider::test(sets),
                 RelativeCursorPosition::default(),
                 laid_out(Vec2::new(240.0, 360.0), 80.0, 1),
             ));
+            if sets.is_none() {
+                slider.insert(AmountSlider);
+            }
             assert!(value(&app) != low && value(&app) != high, "{name}");
             for ms in (0..=600).step_by(10) {
                 frame_at(&mut app, ms);

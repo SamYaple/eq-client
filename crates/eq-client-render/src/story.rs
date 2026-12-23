@@ -329,7 +329,14 @@ pub(crate) struct Row(usize);
 
 /// The window's checkbox: "Automatically display when new item exists."
 #[derive(Component, Clone, Copy, Debug)]
+#[require(crate::skinned::Stands(automatic_stands))]
 pub(crate) struct AutomaticButton;
+
+/// Checked while a new story opens the window.
+fn automatic_stands(world: &World, _button: Entity) -> crate::skinned::Standing {
+    let stories = world.get_resource::<Stories>();
+    crate::skinned::Standing::on(stories.is_some_and(Stories::automatic))
+}
 
 /// The Display box's words.
 #[derive(Component, Clone, Copy, Debug)]
@@ -480,8 +487,8 @@ impl crate::skinned::SkinWindow for Skin {
         }
     }
 
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "StoryList").then_some(crate::skinned::Listing::Story)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "StoryList").then(|| crate::skinned::Listed::carries(StoryRows::new))
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {

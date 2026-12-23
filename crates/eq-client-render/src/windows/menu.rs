@@ -220,7 +220,7 @@ type PopupNodes<'w, 's> =
 fn present(
     menu: Res<Menu>,
     shown: Res<Shown>,
-    (front, online): (Res<crate::login::FrontEnd>, Res<crate::online::OnlineState>),
+    online: Res<crate::online::OnlineState>,
     mut panels: PopupNodes,
     mut entries: Query<(&Entry, &mut Node)>,
     mut marks: Query<(&Mark, &mut BackgroundColor)>,
@@ -229,7 +229,7 @@ fn present(
     for mut node in &mut panels {
         node.show(menu.open);
     }
-    let in_world = front.screen(&online) == crate::login::Screen::World;
+    let in_world = online.shows_world();
     for mut layer in &mut launchers {
         layer.set_if_neq(GlobalZIndex(launcher_layer(in_world)));
     }

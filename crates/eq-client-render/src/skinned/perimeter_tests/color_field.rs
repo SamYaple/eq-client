@@ -2,7 +2,7 @@
 use super::{app, bounds, fixture};
 use crate::controls_base::Interaction;
 use crate::keys::Holder;
-use crate::skinned::color_picker::{self, CLIENT_COLORS, HexEdit, Paint, Part};
+use crate::options_windows::color_picker::{self, CLIENT_COLORS, HexEdit, Paint, Part};
 use crate::{
     keys::Typing,
     options::OptionsState,
@@ -326,7 +326,7 @@ fn clicking_another_options_control_dismisses_the_open_picker() {
 
 #[test]
 fn physical_click_on_a_stock_list_sample_edits_its_own_chat_color() {
-    use crate::skinned::option_lists::{ColorSample, chat_rows};
+    use crate::options_windows::option_lists::{ColorSample, chat_rows};
     let mut form = form();
     let app = &mut form.app;
     let window = form.window;

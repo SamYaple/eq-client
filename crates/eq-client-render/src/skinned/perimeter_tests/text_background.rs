@@ -13,7 +13,15 @@ fn draw_box(app: &mut App, owner: WindowId, mut field: TextBox) -> Entity {
         .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
             commands
                 .spawn(at(8.0, 8.0, inside.width, inside.height))
-                .with_children(|parent| tree::text_box(parent, &mut art, &field, &inside, owner))
+                .with_children(|parent| {
+                    tree::text_box(
+                        parent,
+                        &mut art,
+                        &field,
+                        &inside,
+                        crate::window_skins::owner(owner),
+                    );
+                })
                 .id()
         })
         .unwrap();
@@ -564,10 +572,14 @@ fn read_only_multiline_and_custom_text_fields_keep_the_existing_layout_path() {
     for single_line in [false, true] {
         let mut app = edit_text_app(1.0, false);
         let mut field = synthetic("Editbox", "", SHEET);
-        field.id = Some(AMOUNT_BOX.into());
+        field.id = Some("QTYW_SliderInput".into());
         field.single_line = single_line;
         let outer = draw_box(&mut app, WindowId::Quantity, field);
-        assert!(app.world().get::<controls::AmountBox>(outer).is_some());
+        assert!(
+            app.world()
+                .get::<crate::inventory::quantity::AmountBox>(outer)
+                .is_some()
+        );
         let world = app.world_mut();
         assert_eq!(
             world
@@ -597,8 +609,7 @@ fn draw_frame(app: &mut App, owner: WindowId, screen: Screen) -> (Entity, Option
                         &screen,
                         &mut art,
                         &Context {
-                            id: owner,
-                            paperdoll: None,
+                            owner: crate::window_skins::owner(owner),
                             depth: 0,
                             tab_frame: None,
                         },
@@ -1123,7 +1134,10 @@ fn scripted_edit_scene() -> App {
         .add_message::<AppExit>()
         .add_systems(PreUpdate, (script::drive, clicks::track).chain())
         .add_systems(Update, script::observe.in_set(crate::Stage::Receive))
-        .add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing))
+        .add_systems(
+            Update,
+            crate::chat::input.in_set(crate::keys::Keyboard::Line),
+        )
         .add_systems(PostUpdate, crate::windows::block_clicks);
     let window = app
         .world_mut()

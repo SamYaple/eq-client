@@ -94,10 +94,10 @@ impl crate::skinned::SkinWindow for Skin {
             // Decline still answers the outstanding invitation.
             match (binding, answers) {
                 (Binding::Invite, false) => {
-                    Bound::makes(command, || crate::skinned::actions_main::Button::Invite)
+                    Bound::makes(command, || crate::actions_window::Button::Invite)
                 }
                 (Binding::Disband, false) => {
-                    Bound::makes(command, || crate::skinned::actions_main::Button::Disband)
+                    Bound::makes(command, || crate::actions_window::Button::Disband)
                 }
                 _ => crate::skinned::runs(command),
             }
@@ -149,7 +149,7 @@ mod tests {
         let mut online = OnlineState::new(true);
         testing::admit(&mut online, 1, testing::player(7));
         app.insert_resource(online)
-            .add_systems(Update, (super::join, crate::skinned::frames).chain());
+            .add_systems(Update, (super::join, crate::item_slots::frames).chain());
         app.update();
         // Shown with no group and no invitation.
         assert_eq!(group_frames(&mut app), 1);

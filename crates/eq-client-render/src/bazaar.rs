@@ -27,6 +27,7 @@ use std::time::Instant;
 
 mod choices;
 mod editor;
+pub(crate) mod fit;
 use editor::{edit, focus};
 pub(crate) use editor::{native_focus, spawn as editor_field};
 mod form;
@@ -145,6 +146,42 @@ impl Action {
     }
 }
 
+impl crate::skinned::Chooses for Filter {
+    fn listed(&self, _authored: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn choices(&self, world: &mut World, _authored: &[String]) -> Option<Vec<String>> {
+        let choices = world.try_resource_scope(|world, mut form: Mut<Form>| {
+            world.get_resource::<OnlineState>().map(|online| {
+                form.open_choices(
+                    *self,
+                    online.world(),
+                    world.get_resource::<crate::hud::messages::Messages>(),
+                )
+            })
+        });
+        Some(choices.flatten().unwrap_or_default())
+    }
+
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        world.try_resource_scope(|world, mut form: Mut<Form>| {
+            if let Some(online) = world.get_resource::<OnlineState>() {
+                form.choose(*self, index, online.world());
+            }
+        });
+    }
+
+    fn chosen(&self, world: &World, _drop_down: &crate::skinned::DropDown) -> Option<String> {
+        let online = world.get_resource::<OnlineState>()?;
+        Some(world.get_resource::<Form>()?.chosen(
+            *self,
+            online.world(),
+            world.get_resource::<crate::hud::messages::Messages>(),
+        ))
+    }
+}
+
 /// Forget queued UI work at the same admission/connection boundary as the form.
 fn follow(
     mut commands: Commands,
@@ -153,13 +190,15 @@ fn follow(
     shown: Res<Shown>,
     mut asks: ResMut<Asks>,
     mut typing: ResMut<Typing>,
-    mut dropdowns: Query<&mut crate::skinned::DropDown>,
+    mut dropdowns: Query<(&mut crate::skinned::DropDown, &crate::skinned::SkinId)>,
 ) {
     if form.follow(online.connection_revision, online.world()) {
         asks.withdraw::<Open>();
         typing.set(Holder::Bazaar, false);
-        for mut dropdown in &mut dropdowns {
-            dropdown.clear_bazaar(&mut commands);
+        for (mut dropdown, id) in &mut dropdowns {
+            if id.window == WindowId::BazaarSearch {
+                dropdown.clear(&mut commands);
+            }
         }
     }
     if !shown.displayed(WindowId::BazaarSearch) {
@@ -298,7 +337,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             availability
                 .after(crate::skinned::apply)
-                .after(crate::skinned::show)
+                .after(crate::readouts::show)
                 .before(crate::skinned::buttons)
                 .in_set(crate::Stage::Present),
         )
@@ -338,11 +377,11 @@ impl crate::skinned::SkinWindow for Skin {
     }
 
     fn min_height(&self, screen: &eq_client_assets::sidl::Screen) -> Option<f32> {
-        crate::skinned::bazaar_minimum_height(screen)
+        fit::minimum_height(screen)
     }
 
     fn client(&self, area: &mut bevy::ecs::system::EntityCommands<'_>) {
-        crate::skinned::bazaar_client(area);
+        area.insert(fit::Client);
     }
 
     fn text_box(
@@ -391,11 +430,11 @@ impl crate::skinned::SkinWindow for Skin {
         &self,
         id: &str,
         owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
-        Filter::of(owner, Some(id)).map(crate::skinned::Choosing::Bazaar)
+    ) -> Option<crate::skinned::Choice> {
+        Filter::of(owner, Some(id)).map(crate::skinned::choice)
     }
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "BZR_ItemList").then_some(crate::skinned::Listing::Bazaar)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "BZR_ItemList").then(|| crate::skinned::Listed::carries(Rows::new))
     }
     fn resizes_lists(&self) -> bool {
         true

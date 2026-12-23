@@ -137,7 +137,7 @@ type Captions<'w, 's> = Query<
         &'static Caption,
         &'static mut Text,
         &'static mut TextColor,
-        Option<&'static crate::skinned::actions_main::Caption>,
+        Option<&'static crate::actions_window::Caption>,
     ),
 >;
 

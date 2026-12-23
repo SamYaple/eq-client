@@ -44,6 +44,7 @@
 //! starts over \[I\].
 use crate::chat::commands::{Handled, Line};
 use crate::controls_base::Interaction;
+use crate::skinned::SkinSlider;
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::{
     audio::{AudioSink, AudioSinkPlayback, PlaybackMode, Volume},
@@ -412,11 +413,33 @@ impl Playlist {
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HoldsZoneMusic(pub(crate) bool);
 
-/// Plays the song chosen in the window's drop-down, counted from 0 in
-/// playing order.
-pub(crate) fn choose(list: Option<&mut Playlist>, index: usize) {
-    if let Some(list) = list {
-        list.play(Some(index + 1));
+/// The song that plays: its drop-down lists the playlist, in playing order.
+#[derive(Clone, Copy, Debug)]
+struct Song;
+
+impl crate::skinned::Chooses for Song {
+    fn listed(&self, _authored: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn choices(&self, world: &mut World, _authored: &[String]) -> Option<Vec<String>> {
+        Some(
+            world
+                .get_resource::<Playlist>()
+                .map(Playlist::names)
+                .unwrap_or_default(),
+        )
+    }
+
+    /// Plays the song chosen.
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        if let Some(mut list) = world.get_resource_mut::<Playlist>() {
+            list.play(Some(index + 1));
+        }
+    }
+
+    fn chosen(&self, world: &World, _drop_down: &crate::skinned::DropDown) -> Option<String> {
+        world.get_resource::<Playlist>()?.current_name()
     }
 }
 
@@ -824,6 +847,7 @@ const WINDOW: WindowId = WindowId::MusicPlayer;
 
 /// A button of the skin's Music Player window, by its screen ID.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(control_stands))]
 pub(crate) enum Control {
     Play,
     /// Pauses or resumes.
@@ -843,6 +867,15 @@ pub(crate) enum Control {
     Clear,
     /// Opens the file window to save the list as `.m3u`.
     Save,
+}
+
+/// Its Random box is checked while the songs play in random order.
+fn control_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let random = world
+        .get_resource::<Playlist>()
+        .is_some_and(Playlist::random);
+    let on = world.get::<Control>(button) == Some(&Control::Random) && random;
+    crate::skinned::Standing::on(on)
 }
 
 impl Control {
@@ -1139,6 +1172,24 @@ fn play(
     }
 }
 
+/// The slider of the list's own volume.
+#[derive(Component, Clone, Copy)]
+struct VolumeSlider;
+
+/// Sets the list's own volume from a press on its slider, and puts the thumb
+/// where the volume is.
+fn slide_volume(
+    mut playlist: ResMut<Playlist>,
+    mut sliders: Query<&mut SkinSlider, With<VolumeSlider>>,
+) {
+    for mut slider in &mut sliders {
+        if let Some(along) = slider.pressed() {
+            playlist.set_volume(along);
+        }
+        SkinSlider::stand(&mut slider, playlist.volume());
+    }
+}
+
 /// Registers the playlist.
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Playlist>()
@@ -1154,7 +1205,8 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(
             Update,
             (buttons, chosen_files).chain().in_set(crate::Slot::Buttons),
-        );
+        )
+        .add_systems(Update, slide_volume.in_set(crate::skinned::Slid));
 }
 
 /// How the Music Player binds its skin's buttons.
@@ -1165,15 +1217,26 @@ impl crate::skinned::SkinWindow for Skin {
         is_song_timer(name).then_some(crate::skinned::Shows::SongTime)
     }
 
+    /// A click on the timer seeks the song to where it lands.
+    fn gauge_frame(&self, name: &str, frame: &mut bevy::ecs::system::EntityCommands<'_>) {
+        if is_song_timer(name) {
+            frame.insert((
+                Interaction::default(),
+                bevy::ui::RelativeCursorPosition::default(),
+                SongTimer,
+            ));
+        }
+    }
+
     fn slider(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
-        (id == "Volume").then_some(crate::skinned::Sets::SongVolume)
+        (id == "Volume").then(|| crate::skinned::Sets::carries(VolumeSlider))
     }
     fn drop_down(
         &self,
         id: &str,
         _owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
-        matches!(id, "SongSelector" | "MPW_SongSelector").then_some(crate::skinned::Choosing::Song)
+    ) -> Option<crate::skinned::Choice> {
+        matches!(id, "SongSelector" | "MPW_SongSelector").then(|| crate::skinned::choice(Song))
     }
 
     fn label(

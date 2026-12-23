@@ -1,6 +1,5 @@
 //! Authored Raid controls through the normal release path, without a renderer.
 use super::*;
-use crate::raid::controls::Control;
 use std::fmt::Write as _;
 
 const BUTTONS: &[&str] = &[
@@ -61,7 +60,7 @@ fn setup() -> (App, mpsc::Receiver<ClientCommand>) {
 fn state(app: &mut App, id: &str, enabled: bool, shown: bool) {
     let entity = named(app, WindowId::Raid, id);
     assert_eq!(
-        app.world().get::<Control>(entity).unwrap().enabled(),
+        app.world().get::<crate::clicks::Enabled>(entity).unwrap().0,
         enabled,
         "{id}"
     );

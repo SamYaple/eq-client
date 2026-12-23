@@ -41,8 +41,8 @@ fn ordinary(mut commands: Commands) {
 
 fn skinned(mut commands: Commands, mut art: crate::sheets::Art) {
     commands.spawn(Node::default()).with_children(|parent| {
-        crate::skinned::testing_loot_slot(parent, &mut art, 0);
-        crate::skinned::testing_loot_slot(parent, &mut art, 1);
+        crate::item_slots::testing_loot_slot(parent, &mut art, 0);
+        crate::item_slots::testing_loot_slot(parent, &mut art, 1);
     });
 }
 

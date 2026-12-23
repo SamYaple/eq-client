@@ -81,13 +81,16 @@ impl crate::skinned::SkinWindow for Skin {
         &self,
         id: &str,
         _owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
-        (id == "RAIDOPTIONS_SetLootTypeCombo").then_some(crate::skinned::Choosing::RaidLoot)
+    ) -> Option<crate::skinned::Choice> {
+        (id == "RAIDOPTIONS_SetLootTypeCombo")
+            .then(|| crate::skinned::choice(super::details::LootRule))
     }
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "RAIDOPTIONS_LooterList").then_some(crate::skinned::Listing::Raid(
-            crate::raid::RaidList::Looters,
-        ))
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "RAIDOPTIONS_LooterList").then(|| {
+            crate::skinned::Listed::carries(|columns| {
+                super::RaidRows::new(super::RaidList::Looters, columns)
+            })
+        })
     }
 
     fn label(

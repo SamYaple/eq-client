@@ -177,7 +177,10 @@ fn the_clock_says_minutes_and_two_digit_seconds_and_nothing_without_a_song() {
 fn choosing_a_song_in_the_drop_down_plays_it() {
     let mut list = Playlist::default();
     list.add(["a.mp3", "b.mp3", "c.mp3"].map(PathBuf::from));
-    choose(Some(&mut list), 1);
+    let mut world = World::new();
+    world.insert_resource(list);
+    crate::skinned::Chooses::choose(&Song, &mut world, 1, "b.mp3");
+    let list = world.resource::<Playlist>();
     assert_eq!(list.state(), State::Playing);
     assert_eq!(list.current_name().as_deref(), Some("b.mp3"));
 }

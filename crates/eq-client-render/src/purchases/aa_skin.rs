@@ -323,8 +323,9 @@ impl crate::skinned::SkinWindow for Skin {
         }
     }
 
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        list_kind(id).map(crate::skinned::Listing::Advancement)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        list_kind(id)
+            .map(|kind| crate::skinned::Listed::carries(move |columns| Rows::new(kind, columns)))
     }
 
     fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {

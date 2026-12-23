@@ -63,11 +63,63 @@ pub(super) fn loot_feedback(
     }
 }
 
-pub(crate) fn loot_choice(index: usize) -> Option<LootType> {
-    [LootType::Leader, LootType::GroupLeaders, LootType::Selected]
-        .get(index)
-        .copied()
+/// Who may loot the raid's kills, which its leader chooses.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LootRule;
+
+impl LootRule {
+    /// The rule at this place in the list.
+    fn at(index: usize) -> Option<LootType> {
+        [LootType::Leader, LootType::GroupLeaders, LootType::Selected]
+            .get(index)
+            .copied()
+    }
 }
+
+impl crate::skinned::Chooses for LootRule {
+    /// The skin's words for the three rules, or their numbers.
+    fn listed(&self, authored: &[String]) -> Vec<String> {
+        ["1", "2", "3"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, number)| {
+                authored
+                    .get(index)
+                    .filter(|label| !label.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| number.to_owned())
+            })
+            .collect()
+    }
+
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        if let Some(rule) = Self::at(index) {
+            world.resource_mut::<Asks>().ask(Asked::Loot(rule));
+        }
+    }
+
+    fn chosen(&self, world: &World, drop_down: &crate::skinned::DropDown) -> Option<String> {
+        loot_label(
+            world.get_resource::<OnlineState>()?.world().raid()?,
+            drop_down.choices(),
+        )
+    }
+
+    fn mark(&self, drop_down: &mut EntityCommands) {
+        drop_down.insert(crate::outbox::Needs::RaidLeader);
+    }
+}
+
+/// The rule asked for, or the raid's.
+fn loot_label(raid: &eq_client_core::world::Raid, choices: &[String]) -> Option<String> {
+    let mode = raid
+        .requested_loot_type
+        .map(LootType::value)
+        .or(raid.loot_type)?;
+    let index = usize::try_from(mode.checked_sub(1)?).ok()?;
+    choices.get(index).cloned()
+}
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditAction {
     Motd,
@@ -538,10 +590,37 @@ mod tests {
         assert!(
             matches!(recv.try_recv(), Ok(ClientCommand::Raid(s)) if s.command == RaidCommand::SetLooter { name: "Friend".into(), allowed: true })
         );
-        assert_eq!(loot_choice(0), Some(LootType::Leader));
-        assert_eq!(loot_choice(2), Some(LootType::Selected));
-        assert_eq!(loot_choice(3), None);
+        assert_eq!(LootRule::at(0), Some(LootType::Leader));
+        assert_eq!(LootRule::at(2), Some(LootType::Selected));
+        assert_eq!(LootRule::at(3), None);
     }
+    #[test]
+    fn raid_loot_menu_preserves_authored_labels_and_keeps_unknown_received_modes_unselected() {
+        use crate::skinned::Chooses;
+        let labels = LootRule.listed(&[
+            "First".into(),
+            "Second".into(),
+            "Third".into(),
+            "Extra".into(),
+        ]);
+        assert_eq!(labels, ["First", "Second", "Third"]);
+        assert_eq!(
+            LootRule.listed(&["Custom".into(), " ".into()]),
+            ["Custom", "2", "3"]
+        );
+        let mut raid = eq_client_core::world::Raid::default();
+        assert_eq!(loot_label(&raid, &labels), None);
+        for mode in [0, 4, u32::MAX] {
+            raid.loot_type = Some(mode);
+            assert_eq!(loot_label(&raid, &labels), None);
+        }
+        raid.loot_type = Some(2);
+        assert_eq!(loot_label(&raid, &labels).as_deref(), Some("Second"));
+        raid.requested_loot_type = Some(LootType::Selected);
+        assert_eq!(loot_label(&raid, &labels).as_deref(), Some("Third"));
+        assert_eq!(raid.loot_type, Some(2));
+    }
+
     #[test]
     fn missing_looter_buttons_do_not_enqueue_an_empty_member_or_invent_words() {
         use crate::chat::ChatState;

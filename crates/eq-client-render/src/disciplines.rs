@@ -15,6 +15,7 @@
 //! With a word, it uses the first known discipline whose name the word
 //! begins.
 use crate::chat::commands::{Handled, Line};
+use crate::outbox::{DISCIPLINE_CLASSES as CLASSES, known_disciplines as known};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
@@ -37,10 +38,6 @@ pub(crate) enum Asked {
     /// Actions window button or a hotkey.
     Use(u32),
 }
-
-/// The classes `/discipline` serves (0x46fc1b): warrior, paladin, ranger,
-/// shadow knight, monk, bard, rogue, beastlord and berserker.
-pub(crate) const CLASSES: [u32; 9] = [1, 3, 4, 5, 7, 8, 9, 15, 16];
 
 /// The line for a class `/discipline` does not serve (0x46fc1b).
 const CLASS_GATE: u32 = 0x16d0;
@@ -187,17 +184,6 @@ fn use_one(
     }
 }
 
-/// The known disciplines in list order, empty slots skipped.
-fn known(world: &ClientWorld) -> impl Iterator<Item = u32> + '_ {
-    world
-        .player()
-        .and_then(|player| player.disciplines.as_deref())
-        .unwrap_or_default()
-        .iter()
-        .copied()
-        .filter(|spell| *spell != 0)
-}
-
 /// The time left on a discipline's own timer, while it runs.
 fn time_left(world: &ClientWorld, spell: &DisciplineSpell, now: Instant) -> Option<Duration> {
     world
@@ -336,12 +322,6 @@ pub(crate) fn waits(world: &ClientWorld, names: &SpellNames, spell: u32, now: In
     names.discipline(spell).is_some_and(|discipline| {
         time_left(world, &discipline, now).is_some() || (discipline.timed_self && slot_taken(world))
     })
-}
-
-/// Whether the player knows a discipline, which is what a button or hotkey
-/// holding it needs.
-pub(crate) fn knows(world: &ClientWorld, spell: u32) -> bool {
-    known(world).any(|known| known == spell)
 }
 
 /// What a hotkey or button holding a discipline says on hover: its name and

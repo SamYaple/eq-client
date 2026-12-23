@@ -14,9 +14,11 @@ use eq_client_core::qol::Fix;
 use std::collections::{BTreeMap, HashSet};
 
 pub(crate) mod bindings;
+mod commands;
 mod installed;
 pub(crate) mod modifiers;
 pub(crate) mod movement;
+pub(crate) use commands::{ChatKey, KeyLine};
 pub(crate) mod presses;
 pub(crate) mod search;
 
@@ -97,9 +99,9 @@ pub(crate) enum Act {
     ToggleQol(Fix),
     /// Runs a slash command, as the Titanium key commands that share one's
     /// handler do ([`crate::key_lines`]).
-    Line(crate::key_lines::KeyLine),
+    Line(KeyLine),
     /// Opens the chat line with words in it ([`crate::key_commands`]).
-    Chat(crate::key_commands::ChatKey),
+    Chat(ChatKey),
     /// Shows the Actions window on this tab, from 0: Main, Abilities,
     /// Combat, Socials.
     ActionsPage(u8),
@@ -126,7 +128,10 @@ pub(crate) enum KeyGroup {
 
 impl Act {
     /// The installed command name where its string ID is known.
-    pub(crate) fn command_label(self, messages: Option<&crate::hud::messages::Messages>) -> String {
+    pub(crate) fn command_label(
+        self,
+        messages: Option<&eq_client_state::messages::Messages>,
+    ) -> String {
         if self == Self::Toggle(WindowId::Compass)
             && let Some(messages) = messages
         {
@@ -432,7 +437,7 @@ fn wasd(read: &mut BTreeMap<Act, [Option<Chord>; 2]>) {
 
 /// The act a program key command asks for, where this client has it.
 const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
-    use crate::key_lines::KeyLine;
+    use KeyLine;
     use eq_client_assets::keys::Command;
     Some(match command {
         Command::Autorun => Act::Autorun,
@@ -495,11 +500,11 @@ const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
         Command::Camp => Act::Line(KeyLine::Camp),
         Command::ReplyTarget => Act::Line(KeyLine::ReplyTarget),
         Command::StopCast => Act::Line(KeyLine::StopCast),
-        Command::Tell => Act::Chat(crate::key_commands::ChatKey::Tell),
-        Command::Reply => Act::Chat(crate::key_commands::ChatKey::Reply),
-        Command::SayLine => Act::Chat(crate::key_commands::ChatKey::Say),
-        Command::EmoteLine => Act::Chat(crate::key_commands::ChatKey::Emote),
-        Command::ChannelLine => Act::Chat(crate::key_commands::ChatKey::Channel),
+        Command::Tell => Act::Chat(ChatKey::Tell),
+        Command::Reply => Act::Chat(ChatKey::Reply),
+        Command::SayLine => Act::Chat(ChatKey::Say),
+        Command::EmoteLine => Act::Chat(ChatKey::Emote),
+        Command::ChannelLine => Act::Chat(ChatKey::Channel),
         Command::Screenshot => Act::Screenshot,
         Command::ActionsPage(page) if page < 4 => Act::ActionsPage(page),
         Command::CombatSlot(slot) if slot < 8 => Act::CombatSlot(slot),
@@ -851,6 +856,8 @@ pub(crate) enum Holder {
 /// box its turn, so two boxes never answer the same key in either order.
 #[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Keyboard {
+    /// The chat line reads.
+    Line,
     /// The box takes the keyboard or gives it back, before the chat line
     /// reads.
     Claims(Holder),
@@ -913,11 +920,12 @@ pub(crate) fn order_keyboard(app: &mut App) {
     }
     chain(app, Keyboard::CLAIMS.into_iter().map(Keyboard::Claims));
     chain(app, Keyboard::READS.into_iter().map(Keyboard::Reads));
+    app.configure_sets(Update, Keyboard::Line.in_set(crate::Stage::Typing));
     for holder in Keyboard::CLAIMS {
-        app.configure_sets(Update, Keyboard::Claims(holder).before(crate::chat::input));
+        app.configure_sets(Update, Keyboard::Claims(holder).before(Keyboard::Line));
     }
     for holder in Keyboard::READS {
-        app.configure_sets(Update, Keyboard::Reads(holder).after(crate::chat::input));
+        app.configure_sets(Update, Keyboard::Reads(holder).after(Keyboard::Line));
     }
 }
 
@@ -1137,12 +1145,7 @@ const fn needs_to_act(act: Act) -> bool {
         act,
         Act::ToggleTarget
             | Act::ActionsPage(_)
-            | Act::Line(
-                crate::key_lines::KeyLine::Who
-                    | crate::key_lines::KeyLine::InviteFollow
-                    | crate::key_lines::KeyLine::Disband
-                    | crate::key_lines::KeyLine::Camp
-            )
+            | Act::Line(KeyLine::Who | KeyLine::InviteFollow | KeyLine::Disband | KeyLine::Camp)
             | Act::Screenshot
             | Act::ClearTarget
             | Act::CombatSlot(_)
@@ -1155,11 +1158,10 @@ const fn needs_to_act(act: Act) -> bool {
 /// which this client's key table leaves reserved. The `;` line (249) opens
 /// only while the line is shut too (0x4619cd).
 fn held_back_while_typing(act: Act) -> bool {
-    use crate::key_commands::ChatKey;
     matches!(
         act,
         Act::ToggleTarget
-            | Act::Line(crate::key_lines::KeyLine::ReplyTarget)
+            | Act::Line(KeyLine::ReplyTarget)
             | Act::Chat(
                 ChatKey::Tell | ChatKey::Reply | ChatKey::Say | ChatKey::Emote | ChatKey::Channel
             )
@@ -1310,6 +1312,10 @@ impl Typing {
     }
 }
 
+/// Whether the safe lock holds now ([`crate::safe_lock`]).
+#[derive(Resource, Default)]
+pub(crate) struct SafeLocked(pub(crate) bool);
+
 /// The keyboard as the game sees it: the bindings, and whether the game has
 /// the keyboard at all (the chat is not being typed in and no login screen is
 /// up). Systems that take keys read them through this.
@@ -1325,7 +1331,7 @@ pub(crate) struct Keys<'w> {
     pub(crate) presses: Res<'w, presses::Presses>,
     typing: Res<'w, Typing>,
     script: Option<Res<'w, crate::script::Script>>,
-    safe_lock: Option<Res<'w, crate::safe_lock::SafeLocked>>,
+    safe_lock: Option<Res<'w, SafeLocked>>,
 }
 
 impl Keys<'_> {
@@ -1492,7 +1498,7 @@ pub(crate) fn release_on_focus_loss(
     windows: Query<Entity, With<PrimaryWindow>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
-    look: Option<ResMut<crate::camera::MouseLook>>,
+    look: Option<ResMut<crate::mouse::MouseLook>>,
     handedness: Option<ResMut<crate::mouse::Handedness>>,
 ) {
     if focus
@@ -1502,7 +1508,7 @@ pub(crate) fn release_on_focus_loss(
         keys.reset_all();
         buttons.reset_all();
         if let Some(mut look) = look {
-            *look = crate::camera::MouseLook::default();
+            *look = crate::mouse::MouseLook::default();
         }
         if let Some(mut handedness) = handedness {
             handedness.let_go();

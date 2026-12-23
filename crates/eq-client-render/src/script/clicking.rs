@@ -199,7 +199,7 @@ pub(super) fn aim_click(
                 .ok_or("the map does not show that spot")?,
         ),
         ClickTarget::Slider(_, percent) => match buttons.get(heading) {
-            Ok((.., (Some(slider), ..))) => {
+            Ok((.., (Some((slider, _)), ..))) => {
                 aim.across(heading, slider.across(f32::from(percent) / 100.0))
             }
             _ => None,

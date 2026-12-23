@@ -1,17 +1,65 @@
 //! The one way the client's commands leave for the session
-//! ([`eq_client_state::outbox`]), and the renderer's side of it: refusals
-//! said in the chat, and controls greyed out while the session does not
-//! offer what they need.
+//! ([`eq_client_state::outbox`]), and the renderer's side of it: controls
+//! greyed out while the session does not offer what they need.
 use crate::theme;
 use bevy::prelude::*;
 use eq_client_core::{Capability, world::ClientWorld};
 pub(crate) use eq_client_state::outbox::*;
 
-/// Says this frame's last refusal queued for chat.
-pub(crate) fn show(outbox: ResMut<Outbox>, mut chat: ResMut<super::chat::ChatState>) {
-    if let Some(refusal) = outbox.take_refused().pop() {
-        chat.refuse(refusal.text());
+/// Whether the session trains alternate advancement.
+pub(crate) fn aa_available(world: &ClientWorld) -> bool {
+    let titanium = crate::generations::dialect(world.generation()).aa_purchases;
+    titanium && world.connected() && world.can(Capability::AlternateAdvancement)
+}
+
+/// Opening the AA window never grants permission to train or activate a rank.
+pub(crate) fn aa_window_available(world: &ClientWorld) -> bool {
+    if !crate::generations::dialect(world.generation()).aa_profile_window {
+        return aa_available(world);
     }
+    world.in_world()
+        && world.player().is_some_and(|player| {
+            player
+                .titanium_profile_expansions
+                .is_some_and(|mask| mask.0 & 0x04 != 0)
+                || player.titanium_aa_game_master == Some(true)
+        })
+}
+
+/// The class ability that belongs to the admitted player, if any.
+pub(crate) fn knight(world: &ClientWorld) -> Option<eq_client_core::knights::KnightAbility> {
+    let player = world.player()?;
+    eq_client_core::knights::KnightAbility::for_player(player.class, player.level)
+}
+
+/// The known disciplines in list order, empty slots skipped.
+pub(crate) fn known_disciplines(world: &ClientWorld) -> impl Iterator<Item = u32> + '_ {
+    world
+        .player()
+        .and_then(|player| player.disciplines.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .filter(|spell| *spell != 0)
+}
+
+/// Whether the player knows a discipline, which is what a button or hotkey
+/// holding it needs.
+pub(crate) fn knows_discipline(world: &ClientWorld, spell: u32) -> bool {
+    known_disciplines(world).any(|known| known == spell)
+}
+
+/// The classes `/discipline` serves (0x46fc1b): warrior, paladin, ranger,
+/// shadow knight, monk, bard, rogue, beastlord and berserker.
+pub(crate) const DISCIPLINE_CLASSES: [u32; 9] = [1, 3, 4, 5, 7, 8, 9, 15, 16];
+
+/// Whether the player may ask where a raid member is, in the zone they are in.
+pub(crate) fn finds_raid_members(world: &ClientWorld) -> bool {
+    crate::generations::dialect(world.generation()).raid_find_player
+        && world.in_world()
+        && offered(world, Capability::Raiding)
+        && world.session_id().is_some()
+        && world.can_find_raid_member()
 }
 
 /// What a control needs of the session: greyed out under a veil, with the
@@ -74,12 +122,12 @@ impl Needs {
                 offered(world, Capability::CorpseAutoConsent)
                     && world.corpse_auto_consent(audience).is_some()
             }
-            Self::InteractiveAa => crate::purchases::aa_available(world),
+            Self::InteractiveAa => aa_available(world),
             Self::RaidLeader => offered(world, Capability::Raiding) && world.leads_raid(),
             Self::RaidDelegate(role) => {
                 offered(world, Capability::Raiding) && world.can_delegate_raid_role(role)
             }
-            Self::RaidFind => crate::raid::find_pc::eligible(world),
+            Self::RaidFind => finds_raid_members(world),
             Self::RaidLooter => {
                 Self::RaidLeader.offered(world)
                     && world.raid().is_some_and(|r| {
@@ -97,12 +145,10 @@ impl Needs {
                 offered(world, Capability::Abilities) && world.ability_offered(ability)
             }
             Self::KnightAbility(ability) => {
-                offered(world, Capability::KnightAbilities)
-                    && super::abilities::knight(world) == Some(ability)
+                offered(world, Capability::KnightAbilities) && knight(world) == Some(ability)
             }
             Self::Discipline(spell) => {
-                offered(world, Capability::UsingDisciplines)
-                    && super::disciplines::knows(world, spell)
+                offered(world, Capability::UsingDisciplines) && knows_discipline(world, spell)
             }
             Self::TitaniumBreath => {
                 crate::generations::dialect(world.generation()).breath_departure

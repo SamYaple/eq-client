@@ -491,7 +491,7 @@ impl Outbox {
     }
 
     /// Sends a command, or refuses it with one reason, which the chat says
-    /// (the renderer's `outbox::show`).
+    /// (the renderer's `chat::refusals::show`).
     ///
     /// # Errors
     /// Refuses a command the session cannot take now.

@@ -250,7 +250,7 @@ type OtherItem = (Entity, u64, u16, u8, u32);
 pub(crate) fn inspect_theirs(
     mouse: Res<ButtonInput<MouseButton>>,
     online: Res<OnlineState>,
-    slots: Query<(Entity, &Interaction, &crate::skinned::TheirSlot)>,
+    slots: Query<(Entity, &Interaction, &crate::item_slots::TheirSlot)>,
     mut items: ResMut<crate::items::ItemState>,
     mut press: Local<crate::inventory::right_button::Press<OtherItem>>,
     clock: crate::real_clock::RealClock,

@@ -72,6 +72,7 @@ pub(crate) struct Words(pub(crate) Field);
 
 /// A button of the skin's Alarm window (`EQUI_AlarmWnd.xml`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(control_stands))]
 pub(crate) enum Control {
     /// "Do not show this window again."
     NeverAgain,
@@ -79,6 +80,15 @@ pub(crate) enum Control {
     Skip,
     /// Set Time: arms the alarm and closes the window.
     SetTime,
+}
+
+/// Its box is checked while the alarm is not to show again.
+fn control_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let on = world
+        .get::<Control>(button)
+        .zip(world.get_resource::<Alarm>())
+        .and_then(|(control, alarm)| alarm.checked(*control));
+    crate::skinned::Standing::on(on.unwrap_or(false))
 }
 
 impl Control {

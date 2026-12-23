@@ -10,6 +10,7 @@ pub(crate) use eq_client_state::character_select::*;
 #[derive(Component)]
 pub(super) struct Root;
 #[derive(Component)]
+#[require(crate::skinned::Stands(choice_stands))]
 pub(super) enum Action {
     Choose(u8),
     Enter,
@@ -17,6 +18,20 @@ pub(super) enum Action {
     /// The skin's Quit: back to the login screen, or out of the game in a
     /// run without one (`login::quit`).
     Quit,
+}
+
+/// On while the character in its slot is chosen.
+fn choice_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let chosen = world
+        .resource::<OnlineState>()
+        .selection
+        .as_ref()
+        .and_then(Selection::chosen);
+    let on = matches!(
+        world.get::<Action>(button),
+        Some(Action::Choose(slot)) if chosen == Some(*slot)
+    );
+    crate::skinned::Standing::on(on)
 }
 
 /// The words on a skin's character button: the name of the character in its

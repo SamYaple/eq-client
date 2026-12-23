@@ -1305,7 +1305,7 @@ type Buttons<'w, 's> = Query<
             Option<&'static super::coins::CoinBox>,
             Option<&'static super::inventory::SplitAction>,
             Option<&'static super::skinned::scrollbar::ScrollArrow>,
-            Has<super::skinned::AmountBox>,
+            Has<super::inventory::quantity::AmountBox>,
         ),
         (
             Option<&'static super::windows::SelectorButton>,
@@ -1318,7 +1318,10 @@ type Buttons<'w, 's> = Query<
             Option<&'static super::options::FilterButton>,
         ),
         (
-            Option<&'static super::skinned::SkinSlider>,
+            Option<(
+                &'static super::skinned::SkinSlider,
+                Has<super::inventory::quantity::AmountSlider>,
+            )>,
             Option<&'static super::skinned::DropDown>,
             Option<&'static super::skinned::DropDownChoice>,
             (
@@ -1421,7 +1424,14 @@ type Observed<'w, 's> = (
         Option<Res<'w, crate::report_windows::ReportWindows>>,
         Option<Res<'w, crate::select_preview::Preview>>,
         crate::skills::ListInputs<'w>,
-        Query<'w, 's, (&'static crate::skinned::pack_options::Line, &'static Text)>,
+        Query<
+            'w,
+            's,
+            (
+                &'static crate::options_windows::pack_options::Line,
+                &'static Text,
+            ),
+        >,
         Option<Res<'w, super::doors::Models>>,
         Option<ResMut<'w, crate::zone_ways::ZoneWays>>,
     ),
@@ -1693,6 +1703,9 @@ fn cancel_pointer_presses(
                     world.get_resource_mut::<crate::hud::hotbar::carry::Presses>()
                 {
                     presses.cancel_target(target);
+                }
+                if let Some(mut holds) = world.get_resource_mut::<crate::clicks::Holds>() {
+                    holds.cancel_target(target);
                 }
             } else if button == MouseButton::Right {
                 if let Some(mut inventory) =

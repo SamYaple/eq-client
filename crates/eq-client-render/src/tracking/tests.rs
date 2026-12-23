@@ -298,7 +298,13 @@ fn escape_and_the_close_box_close_the_window_and_following_goes_on() {
     let mut app = crate::testing::app();
     app.insert_resource(Outbox::new(Some(tx))).add_systems(
         Update,
-        (crate::escape::route, crate::skinned::close, window, frame).chain(),
+        (
+            crate::escape_route::route,
+            crate::skinned::close,
+            window,
+            frame,
+        )
+            .chain(),
     );
     let opened = |app: &mut App| {
         let mut online = app.world_mut().resource_mut::<OnlineState>();

@@ -37,19 +37,24 @@ fn fixture() -> (App, Receiver<ClientCommand>) {
         Update,
         (
             crate::skinned::apply,
-            crate::skinned::show,
+            crate::readouts::show,
             crate::skinned::drop_downs,
+            crate::skinned::open_lists,
             crate::skinned::show_choices,
+            crate::skinned::stand,
             crate::skinned::buttons,
         )
             .chain()
             .after(view::window)
             .in_set(crate::Stage::Present),
     );
-    app.add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing));
     app.add_systems(
         Update,
-        (crate::escape::route, crate::windows::toggle)
+        crate::chat::input.in_set(crate::keys::Keyboard::Line),
+    );
+    app.add_systems(
+        Update,
+        (crate::escape_route::route, crate::windows::toggle)
             .chain()
             .in_set(crate::Stage::Route),
     );

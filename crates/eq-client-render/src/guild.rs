@@ -679,8 +679,8 @@ impl crate::skinned::SkinWindow for Skin {
         roster::labels(window, screen.area.width, screen.area.height);
     }
 
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        (id == "MemberList").then_some(crate::skinned::Listing::Guild)
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        (id == "MemberList").then(|| crate::skinned::Listed::carries(roster::GuildRows::new))
     }
 }
 

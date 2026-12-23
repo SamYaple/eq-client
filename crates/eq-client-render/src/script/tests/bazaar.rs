@@ -180,10 +180,13 @@ press("escape")
 #[test]
 fn bazaar_script_numeric_edit_escape_and_slash_reopen_use_the_normal_window_path() {
     let (mut app, received) = fixture(true);
-    app.add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing));
     app.add_systems(
         Update,
-        (crate::escape::route, crate::windows::toggle)
+        crate::chat::input.in_set(crate::keys::Keyboard::Line),
+    );
+    app.add_systems(
+        Update,
+        (crate::escape_route::route, crate::windows::toggle)
             .chain()
             .in_set(crate::Stage::Route),
     );

@@ -3,6 +3,7 @@ pub(crate) use eq_client_world::camera::*;
 mod look_keys;
 pub(super) mod shake;
 pub(super) use crate::motion::{behind, camera_relative_direction};
+pub(crate) use crate::mouse::MouseLook;
 use crate::{
     Collision, Player, PlayerBody, ProjectionStyle, chat, inventory, items, online, options,
     sounds, windows,
@@ -148,42 +149,6 @@ pub(crate) fn fly_camera(
 pub(crate) fn screen_width(window: Option<&Window>) -> f32 {
     #[allow(clippy::cast_precision_loss)] // Screen widths are far below 2^24.
     window.map_or(1280.0, |window| window.physical_width() as f32)
-}
-
-/// A right press over the world keeps the look until release, even if the
-/// pointer moves over UI. Left presses during that look belong to movement.
-#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MouseLook {
-    /// The right button is held from a press over the world.
-    pub(crate) held: bool,
-    /// The left button is held from a press that belonged to this look.
-    pub(crate) left: bool,
-    /// A script holds the look, with its own right button.
-    pub(crate) scripted: bool,
-}
-
-impl MouseLook {
-    /// Both native and script world gestures capture right only from an
-    /// available world press, and release the captured look together.
-    pub(crate) fn right(&mut self, down: bool, available: bool, world: bool) {
-        if down {
-            self.held = available && world;
-            self.scripted = false;
-        } else {
-            *self = Self::default();
-        }
-    }
-
-    /// Takes the look for a script, whose pointer is over the open world.
-    pub(crate) fn script_takes(&mut self) {
-        self.held = true;
-        self.scripted = true;
-    }
-
-    /// Whether the player holds the look, and so steers the character.
-    pub(crate) const fn players(self) -> bool {
-        self.held && !self.scripted
-    }
 }
 
 #[derive(Resource, Default, Clone, Copy)]

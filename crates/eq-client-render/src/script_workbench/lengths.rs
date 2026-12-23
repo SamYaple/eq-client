@@ -321,7 +321,7 @@ mod tests {
         let mut app = app(RunLength::Minutes(45));
         app.init_resource::<crate::escape::Escape>().add_systems(
             Update,
-            (crate::escape::route, crate::skinned::close)
+            (crate::escape_route::route, crate::skinned::close)
                 .chain()
                 .after(input),
         );

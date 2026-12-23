@@ -28,21 +28,16 @@ fn piece(world: &World, entity: Entity, depth: usize, out: &mut String) {
         .map_or_else(String::new, |needs| format!(" {needs:?}"));
     let slider = world
         .get::<SkinSlider>(entity)
-        .map_or_else(String::new, |slider| format!(" {:?}", slider.sets));
+        .map_or_else(String::new, |slider| format!(" {:?}", slider.level));
     let chooses = world
         .get::<DropDown>(entity)
-        .map_or_else(String::new, |drop_down| {
-            format!(" {:?}", drop_down.choosing())
-        });
-    let lists = world
-        .get::<controls::ListRows>(entity)
-        .map_or_else(String::new, |rows| format!(" {rows:?}"));
+        .map_or_else(String::new, |drop_down| format!(" {}", drop_down.record()));
     let hidden = world
         .get::<Visibility>(entity)
         .is_some_and(|visibility| *visibility == Visibility::Hidden);
     let _ = writeln!(
         out,
-        "{:depth$}{depth}{id}{shows}{needs}{slider}{chooses}{lists}{} [{}]",
+        "{:depth$}{depth}{id}{shows}{needs}{slider}{chooses}{} [{}]",
         "",
         if hidden { " hidden" } else { "" },
         names.join(", "),
@@ -88,8 +83,7 @@ fn records_what_every_control_of_every_window_is_given() {
                         let mut root = commands.spawn(Node::default());
                         root.with_children(|window| {
                             let context = Context {
-                                id,
-                                paperdoll: None,
+                                owner: crate::window_skins::owner(id),
                                 depth: 0,
                                 tab_frame: screen.tab_frame.as_deref(),
                             };

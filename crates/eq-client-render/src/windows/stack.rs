@@ -39,7 +39,7 @@ impl Stack {
 
     /// A detached chat group stays open across HUD rebuilds. Its membership
     /// determines when it joins or leaves the stack.
-    pub(crate) fn sync_chat_groups(&mut self, groups: &crate::chat::Groups) {
+    pub(crate) fn sync_chat_groups(&mut self, groups: &super::Groups) {
         self.0
             .retain(|id| !matches!(id, WindowId::ChatGroup(_)) || groups.contains(*id));
         for id in groups.detached() {
@@ -205,7 +205,20 @@ impl Shown {
 
 /// A selector button that opens and closes a window.
 #[derive(Component, Clone, Copy)]
+#[require(crate::skinned::Stands(selector_stands))]
 pub(crate) struct SelectorButton(pub WindowId);
+
+/// On while its window is open, and greyed out where it is not offered.
+fn selector_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let Some(selector) = world.get::<SelectorButton>(button) else {
+        return default();
+    };
+    let online = world.resource::<crate::online::OnlineState>();
+    crate::skinned::Standing {
+        greyed: !selector.offered(online.world()),
+        ..crate::skinned::Standing::on(world.resource::<Shown>().displayed(selector.0))
+    }
+}
 
 impl SelectorButton {
     pub(crate) fn offered(self, world: &eq_client_core::world::ClientWorld) -> bool {
@@ -305,11 +318,10 @@ pub(crate) fn raise_opened(
 /// Draws each floating window at its place in the stack.
 pub(crate) fn restack(
     stack: Res<Stack>,
-    front: Res<crate::login::FrontEnd>,
     online: Res<crate::online::OnlineState>,
     mut frames: Query<(&WindowId, &mut GlobalZIndex)>,
 ) {
-    let in_world = front.screen(&online) == crate::login::Screen::World;
+    let in_world = online.shows_world();
     let drawn: std::collections::BTreeSet<WindowId> = frames.iter().map(|(id, _)| *id).collect();
     for (id, mut z) in &mut frames {
         let layer = id.describe().layer;
@@ -373,7 +385,7 @@ pub(crate) fn toggle(
     let pressed = WindowId::ALL.into_iter().filter(|id| {
         id.describe().toggle != Toggle::Never
             && (*id != WindowId::AlternateAdvancement
-                || crate::purchases::aa_window_available(online.world()))
+                || crate::outbox::aa_window_available(online.world()))
             && (keys.pressed(crate::keys::Act::Toggle(*id))
                 || typed == Some(*id)
                 || buttons
@@ -408,7 +420,7 @@ pub(crate) fn toggle(
 
 /// Hides the HUD windows the player hid, such as the hotbar, and shows them
 /// again; a floating one has no frame while hidden (see
-/// [`crate::skinned::frames`]).
+/// [`crate::item_slots::frames`]).
 pub(crate) fn hide(
     shown: Res<Shown>,
     mut frames: Query<(&WindowId, &mut Node), With<super::Frame>>,

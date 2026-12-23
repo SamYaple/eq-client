@@ -86,8 +86,7 @@ impl GemArtwork {
     }
 }
 
-/// Where artwork sits in its button when nothing else places it.
-pub(super) const INSET: (f32, f32) = (3.0, 2.0);
+pub(super) use crate::skinned::ARTWORK_INSET as INSET;
 
 /// Child artwork never participates in hit testing; the owning button handles input.
 pub(super) fn artwork(source: Source, size: f32) -> impl Bundle {

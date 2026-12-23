@@ -1,15 +1,12 @@
 //! Builds the installed skin's window, page, tab and scrolling-container trees.
 //! Widget behavior and live values remain with the skin owner and presentation module.
 use super::{
-    Context, ScrolledText, ScrolledView, Shows, SkinPage, SkinTab, TabFace, TabWords,
-    WORD_TAB_HEIGHT, at, border, border_insets, button, controls, frame, frame_tab, gauge, items,
-    label, looks, reflow::Geometry, rgb, scrollbar, spell_gem, title, to_f32,
+    Context, Owner, Place, ScrolledText, ScrolledView, Shows, SkinPage, SkinTab, TabFace, TabWords,
+    WORD_TAB_HEIGHT, at, border, border_insets, button, controls, drop_downs, frame, frame_tab,
+    gauge, label, looks, reflow::Geometry, rgb, scrollbar, title, to_f32,
 };
 use crate::controls_base::{Button, Interaction};
-use crate::{
-    theme::{self, Size},
-    windows::WindowId,
-};
+use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_assets::{
     sidl::{Element, Screen},
@@ -65,8 +62,8 @@ pub(super) fn draw(
     // the skin's setting wins (inferred, as is what the setting means).
     // Reserve the first child so the frame still paints over its background.
     let backdrop = (!screen.transparent).then(|| {
-        let mut backdrop = window.spawn(looks::Backdrop(context.id));
-        context.id.skin().backdrop(&mut backdrop);
+        let mut backdrop = window.spawn(looks::Backdrop(context.owner.id));
+        context.owner.skin.backdrop(&mut backdrop);
         if let Some(image) = screen
             .template
             .as_ref()
@@ -86,7 +83,7 @@ pub(super) fn draw(
                 art,
                 (screen, template, bar),
                 &mut inside,
-                context.id,
+                context.owner,
             );
         }
     }
@@ -103,12 +100,12 @@ pub(super) fn draw(
             .template
             .as_ref()
             .is_some_and(|template| template.title[1].is_some());
-    if matches!(context.id, WindowId::ChatGroup(_)) && !authored_title {
+    if context.owner.skin.always_closes(context.owner.id) && !authored_title {
         let tall = 18.0;
-        super::chat_close_box(
+        super::plain_close_box(
             window,
             (&inside, tall, Vec2::new(width, height)),
-            context.id,
+            context.owner,
         );
         inside.y += tall;
         inside.height = (inside.height - tall).max(0.0);
@@ -130,10 +127,10 @@ pub(super) fn draw(
         },
         Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
     ));
-    if let Some(grid) = super::reflow::SlotGrid::from_screen(context.id, screen) {
+    if let Some(grid) = super::reflow::SlotGrid::from_screen(context.owner, screen) {
         area.insert(grid);
     }
-    context.id.skin().client(&mut area);
+    context.owner.skin.client(&mut area);
     area.with_children(|area| pieces(area, art, &screen.pieces, &client, context));
     title_bottom
 }
@@ -147,18 +144,26 @@ pub(super) fn pieces(
     context: &Context,
 ) {
     let inside = *inside;
-    let skin = context.id.skin();
+    let skin = context.owner.skin;
     for (name, element) in pieces {
         if skin.leaves_out_piece(name, element) {
             continue;
         }
         match element {
             Element::Gauge(gauge) if let Some(shows) = skin.gauge(name) => {
-                super::gauge_showing(window, art, gauge, &inside, shows);
+                super::gauge_showing(
+                    window,
+                    art,
+                    gauge,
+                    &inside,
+                    (shows, |frame| {
+                        skin.gauge_frame(name, frame);
+                    }),
+                );
             }
             Element::Gauge(gauge) => self::gauge(window, art, gauge, &inside),
             Element::Label(label) if skin.draws_label(window, label, &inside) => {}
-            Element::Label(label) => self::label(window, name, label, &inside, context.id),
+            Element::Label(label) => self::label(window, name, label, &inside, context.owner),
             Element::Image { id, area, piece } => {
                 let node = at(
                     inside.x + area.x,
@@ -171,28 +176,33 @@ pub(super) fn pieces(
                 // other, checklist 6.464).
                 if let Some(image) = piece.as_ref().and_then(|piece| art.cut(piece)) {
                     let mut picture = window.spawn((image, node));
-                    tag_picture(&mut picture, context.id, id.as_deref());
+                    tag_picture(&mut picture, context.owner, id.as_deref());
                 }
             }
-            Element::SpellGem(gem) => spell_gem(window, art, gem, &inside),
+            Element::SpellGem(gem) => skin.spell_gem(window, art, gem, &inside),
             Element::Button(button) => {
-                self::button(window, art, button, &inside, context.id, pieces);
+                self::button(window, art, button, &inside, context.owner, pieces);
             }
-            Element::InvSlot(slot) => items::slot(window, art, slot, &inside, context.id),
-            Element::Slider(slider) => controls::slider(window, art, slider, &inside, context.id),
+            Element::InvSlot(slot) => {
+                (context.owner.slots)(window, art, slot, &inside, context.owner);
+            }
+            Element::Slider(slider) => {
+                controls::slider(window, art, slider, &inside, context.owner);
+            }
             Element::Combobox(combobox) => {
-                controls::combobox(window, art, combobox, &inside, context.id);
+                drop_downs::combobox(window, art, combobox, &inside, context.owner);
             }
-            Element::Listbox(list) => controls::listbox(window, art, list, &inside, context.id),
-            Element::TextBox(text) if context.id.is_chat() => {
-                if text.id.as_deref() == Some("CWChatInput")
-                    && chat_needs_divider(art, text, pieces)
-                {
-                    chat_divider(window, text, &inside);
+            Element::Listbox(list) => controls::listbox(window, art, list, &inside, context.owner),
+            Element::TextBox(text) => {
+                let place = Place {
+                    inside: &inside,
+                    pieces,
+                    tab_frame: context.tab_frame,
+                };
+                if !skin.draws_text_box(context.owner.id, window, art, text, &place) {
+                    text_box(window, art, text, &inside, context.owner);
                 }
-                chat_box(window, art, text, (&inside, context.tab_frame), context.id);
             }
-            Element::TextBox(text) => text_box(window, art, text, &inside, context.id),
             Element::Tabs(tabs) if skin.tabs().is_some() => {
                 // A tab box the skin places sits there; one it stretches
                 // fills its container.
@@ -206,40 +216,10 @@ pub(super) fn pieces(
             }
             // The first page shows; the client has nothing for the others yet.
             Element::Tabs(tabs) => first_page(window, art, tabs, &inside, context),
-            Element::View(view) if view.name == "IW_CharacterView" => {
-                items::figure(window, view, &inside, context.paperdoll);
-            }
+            Element::View(view) if skin.draws_view(window, view, &inside) => {}
             // The map draws in its render area, over the skin's parchment.
             Element::View(view) if skin.draws_in(&view.name) => {
-                let area = view.anchors.map_or(view.area, |anchors| {
-                    anchors.within(inside.width, inside.height)
-                });
-                let mut canvas = window.spawn((
-                    view.anchors.map_or_else(
-                        || {
-                            Geometry::from_area(
-                                area,
-                                Vec2::new(inside.width, inside.height),
-                                super::reflow::Axis::Stretch,
-                                super::reflow::Axis::Stretch,
-                            )
-                        },
-                        Geometry,
-                    ),
-                    crate::windows::KeepsPress,
-                    ImageNode::default(),
-                    ZIndex(1),
-                    Node {
-                        overflow: Overflow::clip(),
-                        ..at(
-                            inside.x + area.x,
-                            inside.y + area.y,
-                            area.width,
-                            area.height,
-                        )
-                    },
-                ));
-                skin.canvas(&mut canvas);
+                canvas(window, view, &inside, context.owner);
             }
             Element::View(view) if !view.pieces.is_empty() => {
                 self::view(window, art, view, &inside, context);
@@ -249,8 +229,46 @@ pub(super) fn pieces(
     }
 }
 
-fn tag_picture(picture: &mut EntityCommands, owner: WindowId, id: Option<&str>) {
-    owner.skin().picture(id, picture);
+/// The empty view a window draws in itself, over the skin's pieces.
+fn canvas(
+    window: &mut ChildSpawnerCommands,
+    view: &eq_client_assets::sidl::View,
+    inside: &Area,
+    owner: Owner,
+) {
+    let area = view.anchors.map_or(view.area, |anchors| {
+        anchors.within(inside.width, inside.height)
+    });
+    let mut canvas = window.spawn((
+        view.anchors.map_or_else(
+            || {
+                Geometry::from_area(
+                    area,
+                    Vec2::new(inside.width, inside.height),
+                    super::reflow::Axis::Stretch,
+                    super::reflow::Axis::Stretch,
+                )
+            },
+            Geometry,
+        ),
+        crate::windows::KeepsPress,
+        ImageNode::default(),
+        ZIndex(1),
+        Node {
+            overflow: Overflow::clip(),
+            ..at(
+                inside.x + area.x,
+                inside.y + area.y,
+                area.width,
+                area.height,
+            )
+        },
+    ));
+    owner.skin.canvas(&mut canvas);
+}
+
+fn tag_picture(picture: &mut EntityCommands, owner: Owner, id: Option<&str>) {
+    owner.skin.picture(id, picture);
     if id == Some("A_AttackIndicatorAnim") {
         picture.insert((Shows::Attacking, Visibility::Hidden));
     }
@@ -293,16 +311,20 @@ pub(super) fn text_box(
     art: &mut crate::sheets::Art,
     text: &eq_client_assets::sidl::TextBox,
     inside: &Area,
-    owner: WindowId,
+    owner: Owner,
 ) {
     let area = text.anchors.map_or(text.area, |anchors| {
         anchors.within(inside.width, inside.height)
     });
-    let skin = owner.skin();
+    let Owner {
+        id: window_id,
+        skin,
+        ..
+    } = owner;
     let id = text.id.as_deref();
     if skin.text_field(
         id,
-        owner,
+        window_id,
         window,
         at(
             inside.x + area.x,
@@ -335,21 +357,24 @@ pub(super) fn text_box(
             Geometry,
         ));
     }
-    skin.text_box(id, owner, &mut boxed);
+    skin.text_box(id, window_id, &mut boxed);
     // Wait for the skin's binding so only controls that already take clicks
     // gain a script target. Keep any identity supplied by the editor itself.
     if let Some(id) = id.filter(|id| !id.is_empty()) {
         let id = id.to_owned();
         boxed.queue(move |mut field: EntityWorldMut| {
             if field.contains::<Interaction>() && !field.contains::<super::SkinId>() {
-                field.insert(super::SkinId { window: owner, id });
+                field.insert(super::SkinId {
+                    window: window_id,
+                    id,
+                });
             }
         });
     }
     boxed.with_children(|frame| {
         let client = text_client(frame, art, text.template.as_ref(), area);
         let ink = text.color.map_or(theme::INK_BRIGHT, rgb);
-        if skin.text_line(id, owner, frame, client, ink) {
+        if skin.text_line(id, window_id, frame, client, ink) {
             return;
         }
         let bar = text.scrollbar.as_ref();
@@ -377,10 +402,10 @@ pub(super) fn text_box(
                 TextLayout::new(Justify::Left, linebreak),
                 words_node,
             ));
-            skin.text_words(id, owner, &mut words);
+            skin.text_words(id, window_id, &mut words);
         });
         if let Some(look) = bar {
-            let target = (words_box, Some(owner));
+            let target = (words_box, Some(window_id));
             if follows {
                 scrollbar::retained(frame, art, look, &client, target, size);
             } else {
@@ -429,170 +454,6 @@ fn text_view(client: Area, bar_width: f32, single_line: bool) -> (Node, Node, Li
     }
 }
 
-/// A skin's input top or adjacent transcript bottom already separates the
-/// two boxes when the skin supplies a drawable edge there.
-fn chat_needs_divider(
-    art: &mut crate::sheets::Art,
-    input: &eq_client_assets::sidl::TextBox,
-    pieces: &[(String, Element)],
-) -> bool {
-    let top = input
-        .template
-        .as_ref()
-        .and_then(|frame| frame.border.top.as_ref());
-    let bottom = pieces.iter().find_map(|(_, element)| match element {
-        Element::TextBox(output) if output.id.as_deref() == Some("CWChatOutput") => output
-            .template
-            .as_ref()
-            .and_then(|frame| frame.border.bottom.as_ref()),
-        _ => None,
-    });
-    [top, bottom]
-        .into_iter()
-        .flatten()
-        .all(|edge| art.cut(edge).is_none())
-}
-
-/// The line the client draws between the chat's lines and its input box.
-#[derive(Component)]
-pub(super) struct ChatDivider;
-
-/// The line between the chat's lines and the input box, along the input's
-/// top edge and across the window's whole client width, so it meets the
-/// window's frame on both sides however the skin insets the input.
-fn chat_divider(
-    window: &mut ChildSpawnerCommands,
-    input: &eq_client_assets::sidl::TextBox,
-    inside: &Area,
-) {
-    use eq_client_assets::sidl::Anchor;
-    let (top, bottom) = match input.anchors.map(|anchors| anchors.top) {
-        Some(Anchor::End(offset)) => (Anchor::End(offset), Anchor::End(offset - 1.0)),
-        Some(Anchor::Start(offset)) => (Anchor::Start(offset), Anchor::Start(offset + 1.0)),
-        None => (
-            Anchor::Start(input.area.y),
-            Anchor::Start(input.area.y + 1.0),
-        ),
-    };
-    let y = top.along(inside.height);
-    window.spawn((
-        at(inside.x, inside.y + y, inside.width, 1.0),
-        Geometry(eq_client_assets::sidl::Anchors {
-            left: Anchor::Start(inside.x),
-            top,
-            right: Anchor::End(0.0),
-            bottom,
-        }),
-        BackgroundColor(crate::chat::divider()),
-        ChatDivider,
-    ));
-}
-
-/// One of the chat window's boxes, filled with the client's chat: its tabs
-/// and lines in the output box, and the line the player types in the input
-/// box.
-pub(super) fn chat_box(
-    window: &mut ChildSpawnerCommands,
-    art: &mut crate::sheets::Art,
-    text: &eq_client_assets::sidl::TextBox,
-    (inside, tab_frame): (&Area, Option<&eq_client_assets::sidl::FrameLook>),
-    group: WindowId,
-) {
-    let area = text.anchors.map_or(text.area, |anchors| {
-        anchors.within(inside.width, inside.height)
-    });
-    window
-        .spawn((
-            at(
-                inside.x + area.x,
-                inside.y + area.y,
-                area.width,
-                area.height,
-            ),
-            Geometry(text.anchors.unwrap_or(eq_client_assets::sidl::Anchors {
-                left: eq_client_assets::sidl::Anchor::Start(area.x),
-                top: eq_client_assets::sidl::Anchor::Start(area.y),
-                right: eq_client_assets::sidl::Anchor::Start(area.x + area.width),
-                bottom: eq_client_assets::sidl::Anchor::Start(area.y + area.height),
-            })),
-        ))
-        .with_children(|frame| {
-            let insets = text
-                .template
-                .as_ref()
-                .map_or_else(frame::Insets::default, |template| {
-                    border_insets(&template.border)
-                });
-            let client = text.template.as_ref().map_or(
-                Area {
-                    x: 0.0,
-                    y: 0.0,
-                    width: area.width,
-                    height: area.height,
-                },
-                |template| border(frame, art, &template.border, (area.width, area.height)),
-            );
-            // A dedicated client container makes every nested anchor relative
-            // to the same clipped inset rectangle, including input and bar.
-            frame
-                .spawn((
-                    at(client.x, client.y, client.width, client.height),
-                    Geometry::inset(client.x, client.y, insets.right, insets.bottom),
-                ))
-                .with_children(|frame| {
-                    let client = Area {
-                        x: 0.0,
-                        y: 0.0,
-                        ..client
-                    };
-                    match text.id.as_deref() {
-                        // The output scrolls, with the skin's scrollbar beside its
-                        // lines where the skin gives it one.
-                        Some("CWChatOutput") => {
-                            let bar = text.scrollbar.as_ref();
-                            let width = bar.map_or(0.0, scrollbar::width);
-                            let lines = crate::chat::skinned_output(
-                                frame,
-                                Node {
-                                    left: px(0),
-                                    top: px(0),
-                                    right: px(width),
-                                    bottom: px(0),
-                                    position_type: PositionType::Absolute,
-                                    ..default()
-                                },
-                                (art, tab_frame),
-                                group,
-                            );
-                            if let Some(look) = bar {
-                                scrollbar::retained(
-                                    frame,
-                                    art,
-                                    look,
-                                    &client,
-                                    (lines, Some(group)),
-                                    Vec2::new(client.width, client.height),
-                                );
-                            }
-                        }
-                        Some("CWChatInput") => crate::chat::skinned_input(
-                            frame,
-                            Node {
-                                left: px(0),
-                                top: px(0),
-                                right: px(0),
-                                bottom: px(0),
-                                position_type: PositionType::Absolute,
-                                ..default()
-                            },
-                            group,
-                        ),
-                        _ => (),
-                    }
-                });
-        });
-}
-
 /// A window within the window, such as the pet window's buffs: its frame,
 /// then its pieces, clipped to what lies inside its border. It stretches
 /// with the window where the skin anchors it.
@@ -612,7 +473,7 @@ pub(super) fn view(
         area.width,
         area.height,
     ));
-    if super::reflow::retains_geometry(context.id) {
+    if super::reflow::retains_geometry(context.owner) {
         outer.insert(Geometry(view.anchors.unwrap_or(
             eq_client_assets::sidl::Anchors {
                 left: eq_client_assets::sidl::Anchor::Start(area.x),
@@ -693,24 +554,42 @@ pub(super) fn view(
             }
         });
         if let Some(look) = bar {
-            if super::reflow::retains_geometry(context.id) {
-                scrollbar::retained(
-                    frame,
-                    art,
-                    look,
-                    &client,
-                    (scrolled, Some(context.id)),
-                    Vec2::new(area.width, area.height),
-                );
+            let scrolls = (scrolled, Some(context.owner.id));
+            if super::reflow::retains_geometry(context.owner) {
+                let size = Vec2::new(area.width, area.height);
+                scrollbar::retained(frame, art, look, &client, scrolls, size);
             } else {
-                scrollbar::spawn(frame, art, look, &client, (scrolled, Some(context.id)));
+                scrollbar::spawn(frame, art, look, &client, scrolls);
             }
         }
     });
 }
 
+/// How far down these pieces reach.
+pub(crate) fn pieces_bottom(pieces: &[(String, Element)]) -> f32 {
+    pieces
+        .iter()
+        .filter_map(|(_, e)| placed(e))
+        .map(|a| a.y + a.height)
+        .fold(0.0, f32::max)
+}
+
+/// Where the skin places a piece in its page, unless it only stretches.
+pub(crate) const fn placed(element: &Element) -> Option<Area> {
+    match element {
+        Element::Tabs(t) => t.area,
+        Element::Listbox(l) => l.area,
+        Element::View(v) => Some(v.area),
+        Element::Combobox(c) => Some(c.area),
+        Element::Slider(s) => Some(s.area),
+        Element::TextBox(t) => Some(t.area),
+        Element::SpellGem(g) => Some(g.area),
+        _ => placed_area(element),
+    }
+}
+
 /// Where a piece sits in its container, when the skin places it.
-pub(super) const fn placed_area(element: &Element) -> Option<Area> {
+pub(crate) const fn placed_area(element: &Element) -> Option<Area> {
     match element {
         Element::InvSlot(slot) => Some(slot.area),
         Element::Button(button) => Some(button.area),
@@ -744,8 +623,8 @@ fn first_page(
         width: at.width,
         height: at.height,
     };
-    if super::reflow::retains_geometry(context.id) {
-        let stretches = context.id.skin().stretches_pages();
+    if super::reflow::retains_geometry(context.owner) {
+        let stretches = context.owner.skin.stretches_pages();
         let axis = if page.area.is_some() && !stretches {
             super::reflow::Axis::Start
         } else {
@@ -789,7 +668,7 @@ pub(super) fn tabbed(
     inside: &Area,
     context: &Context,
 ) {
-    let skin = context.id.skin();
+    let skin = context.owner.skin;
     let how = skin.tabs().unwrap_or_default();
     let own = (context.depth == 0)
         .then(|| skin.pages(tabs, Vec2::new(inside.width, inside.height)))
@@ -829,33 +708,10 @@ pub(super) fn tabbed(
     }
 }
 
-/// Builds the tabs and pages, under a strip that wraps where the window's
-/// tabs do.
-fn tabbed_pages(
-    window: &mut ChildSpawnerCommands,
-    art: &mut crate::sheets::Art,
-    tabs: &eq_client_assets::sidl::TabBox,
-    pages: &[eq_client_assets::sidl::Page],
-    inside: &Area,
-    context: &Context,
-) {
-    let how = context.id.skin().tabs().unwrap_or_default();
-    let wrapping = how.wraps;
-    let tab_box: std::sync::Arc<str> = tabs.name.as_str().into();
-    let tab = |index| SkinTab {
-        window: context.id,
-        tab_box: tab_box.clone(),
-        depth: context.depth,
-        index,
-    };
-    // Framed text tabs meet at their bottom corners. Keep the usual
-    // spacing for strips with icons or unframed buttons.
-    let framed = tabs.tab_frame.is_some()
-        && pages
-            .iter()
-            .all(|page| page.icon[0].is_none() && page.title.is_some());
-    let strip = tab_strip(pages.iter());
-    let row = if wrapping {
+/// Where the row of tabs stands: in the flow of a window that wraps them, or
+/// across the top of the tab box.
+fn tab_row(wrapping: bool, inside: &Area, strip: f32) -> Node {
+    if wrapping {
         Node {
             min_height: px(strip - 2.0),
             flex_wrap: FlexWrap::Wrap,
@@ -872,7 +728,36 @@ fn tabbed_pages(
             inside.width - 4.0,
             strip - 1.0,
         )
+    }
+}
+
+/// Builds the tabs and pages, under a strip that wraps where the window's
+/// tabs do.
+fn tabbed_pages(
+    window: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    tabs: &eq_client_assets::sidl::TabBox,
+    pages: &[eq_client_assets::sidl::Page],
+    inside: &Area,
+    context: &Context,
+) {
+    let how = context.owner.skin.tabs().unwrap_or_default();
+    let wrapping = how.wraps;
+    let tab_box: std::sync::Arc<str> = tabs.name.as_str().into();
+    let tab = |index| SkinTab {
+        window: context.owner.id,
+        tab_box: tab_box.clone(),
+        depth: context.depth,
+        index,
     };
+    // Framed text tabs meet at their bottom corners. Keep the usual
+    // spacing for strips with icons or unframed buttons.
+    let framed = tabs.tab_frame.is_some()
+        && pages
+            .iter()
+            .all(|page| page.icon[0].is_none() && page.title.is_some());
+    let strip = tab_strip(pages.iter());
+    let row = tab_row(wrapping, inside, strip);
     window
         .spawn(Node {
             flex_direction: FlexDirection::Row,
@@ -882,7 +767,12 @@ fn tabbed_pages(
         })
         .with_children(|row| {
             for (index, page) in pages.iter().enumerate() {
-                tab_cell(row, art, (page, tabs.tab_frame.as_ref()), tab(index));
+                tab_cell(
+                    row,
+                    art,
+                    (page, tabs.tab_frame.as_ref()),
+                    (tab(index), how.named),
+                );
             }
         });
     let area = Area {
@@ -913,12 +803,13 @@ fn tabbed_pages(
         };
         let mut viewport = window.spawn((
             SkinPage(tab(index)),
+            super::PageName(page.name.clone()),
             Node {
                 display: Display::None,
                 ..node
             },
         ));
-        tag_page(&mut viewport, context.id, page);
+        tag_page(&mut viewport, context.owner, page);
         if wrapping {
             viewport.insert((
                 ScrollPosition::default(),
@@ -937,17 +828,14 @@ fn tabbed_pages(
                 .as_ref()
                 .and_then(|template| template.scrollbar.as_ref())
                 .unwrap_or(&fallback);
-            scrollbar::page(window, art, look, &area, (scrolled, context.id));
+            scrollbar::page(window, art, look, &area, (scrolled, context.owner.id));
         }
     }
 }
 
 /// Attach page behavior by its authored identity, independently of tab order.
-fn tag_page(viewport: &mut EntityCommands, id: WindowId, page: &eq_client_assets::sidl::Page) {
-    id.skin().page(page, viewport);
-    if page.name == super::filters::PAGE || page.pieces.iter().any(|(_,e)| matches!(e, Element::Listbox(l) if matches!(l.id.as_deref(),Some("FilterList" | "OFP_FilterList")))) {
-        viewport.insert(super::filters::FiltersPage);
-    }
+fn tag_page(viewport: &mut EntityCommands, owner: Owner, page: &eq_client_assets::sidl::Page) {
+    owner.skin.page(page, viewport);
 }
 
 /// Keeps page coordinates intact beneath either kind of tab strip.
@@ -960,23 +848,15 @@ fn tabbed_page_contents(
     context: &Context,
 ) {
     let original_height = area.height;
-    let extension = page
-        .pieces
-        .iter()
-        .position(|(id, _)| id == super::extensions::START);
+    let extension = context.owner.skin.page_additions(page);
     let pad = tabs
         .page_frame
         .as_ref()
         .map_or_else(frame::Insets::default, frame::insets);
     let extra_y = extension.map_or(0.0, |cut| {
-        (original_height
-            - pad.top
-            - pad.bottom
-            - super::extensions::pieces_bottom(&page.pieces[..cut]))
-        .max(0.0)
+        (original_height - pad.top - pad.bottom - pieces_bottom(&page.pieces[..cut])).max(0.0)
     });
-    let generated =
-        super::qol::content_height(page).or_else(|| super::filters::content_height(page));
+    let generated = context.owner.skin.page_height(page);
     let area = if let Some(content) = generated {
         let insets = tabs
             .page_frame
@@ -1021,7 +901,7 @@ fn tabbed_page_contents(
             pieces(page_area, art, &page.pieces, &inside, context);
         }
     };
-    if !context.id.skin().tabs().is_some_and(|tabs| tabs.wraps) {
+    if !context.owner.skin.tabs().is_some_and(|tabs| tabs.wraps) {
         let mut draw_page = draw_page;
         draw_page(viewport);
         return;
@@ -1067,7 +947,7 @@ fn fitted_page(
         width: area.width - insets.left - insets.right,
         height: area.height - insets.top - insets.bottom,
     };
-    let (pieces, least) = super::pages::following(&page.pieces, inside.height, context.id);
+    let (pieces, least) = super::pages::following(&page.pieces, inside.height, context.owner);
     let page = viewport.target_entity();
     viewport
         .spawn(page_body(insets.top + least + insets.bottom))
@@ -1091,7 +971,7 @@ fn fitted_page(
 
 /// How tall a tab box's row of tabs is: its tallest tab, each showing its
 /// page's picture or else its words, and a little room.
-pub(super) fn tab_strip<'a>(pages: impl Iterator<Item = &'a eq_client_assets::sidl::Page>) -> f32 {
+pub(crate) fn tab_strip<'a>(pages: impl Iterator<Item = &'a eq_client_assets::sidl::Page>) -> f32 {
     let height = |page: &eq_client_assets::sidl::Page| match (&page.icon[0], &page.title) {
         (Some(piece), _) => to_f32(piece.height),
         (None, Some(_)) => WORD_TAB_HEIGHT,
@@ -1110,10 +990,10 @@ pub(super) fn tab_cell(
         &eq_client_assets::sidl::Page,
         Option<&eq_client_assets::sidl::FrameLook>,
     ),
-    tab: SkinTab,
+    (tab, named): (SkinTab, bool),
 ) {
     let mut cell = row.spawn((Button, tab.clone()));
-    if tab.window.skin().tabs().is_some_and(|tabs| tabs.named) && tab.depth == 0 {
+    if named && tab.depth == 0 {
         cell.insert(super::SkinId {
             window: tab.window,
             id: page.name.clone(),

@@ -74,7 +74,7 @@ pub(crate) fn spawn(
     draw(parent, art, look, inside, (scrolled, window), None);
 }
 
-pub(super) fn retained(
+pub(crate) fn retained(
     parent: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
     look: &ScrollbarLook,

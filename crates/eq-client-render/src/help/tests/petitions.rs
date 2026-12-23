@@ -178,7 +178,7 @@ fn lazy_cycle(directory: &Path, skin: &str) {
     app.add_systems(
         Update,
         (
-            crate::skinned::frames,
+            crate::item_slots::frames,
             crate::skinned::apply,
             crate::skinned::tabs,
         )

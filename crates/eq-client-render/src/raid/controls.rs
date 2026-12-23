@@ -24,9 +24,9 @@ enum Kind {
 /// Attached only to authored Raid buttons. The normal and script click paths
 /// consult the same refreshed state; this never grants session authority.
 #[derive(Component, Clone, Copy)]
+#[require(crate::clicks::Enabled)]
 pub(crate) struct Control {
     kind: Kind,
-    enabled: bool,
 }
 
 impl Control {
@@ -56,14 +56,7 @@ impl Control {
             }
             _ => return None,
         };
-        Some(Self {
-            kind,
-            enabled: false,
-        })
-    }
-
-    pub(crate) const fn enabled(self) -> bool {
-        self.enabled
+        Some(Self { kind })
     }
 }
 
@@ -139,7 +132,8 @@ type Controls<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static mut Control,
+        &'static Control,
+        &'static mut crate::clicks::Enabled,
         &'static mut Node,
         Option<&'static Needs>,
         Has<crate::skinned::Greyed>,
@@ -156,7 +150,7 @@ fn refresh(
 ) {
     let world = online.world();
     let context = Context::world(world);
-    for (entity, mut control, mut node, needs, greyed) in &mut controls {
+    for (entity, control, mut enabled, mut node, needs, greyed) in &mut controls {
         let changed = if let Kind::Update(action) = control.kind {
             editors.iter().any(|(field, identity, edit)| {
                 field.0 == action
@@ -174,9 +168,9 @@ fn refresh(
         };
         let (native, visible) = context.state(control.kind, changed);
         // Keep stricter dialect/capability/rank/selected-loot-mode gates.
-        control.enabled = native && visible && needs.is_none_or(|need| need.offered(world));
-        if greyed == control.enabled {
-            if control.enabled {
+        enabled.0 = native && visible && needs.is_none_or(|need| need.offered(world));
+        if greyed == enabled.0 {
+            if enabled.0 {
                 commands.entity(entity).remove::<crate::skinned::Greyed>();
             } else {
                 commands.entity(entity).insert(crate::skinned::Greyed);
@@ -208,7 +202,7 @@ pub(super) fn install(app: &mut App) {
         Update,
         refresh
             .in_set(Stage::Present)
-            .after(crate::skinned::show)
+            .after(crate::readouts::show)
             .before(crate::skinned::buttons),
     );
 }

@@ -82,7 +82,7 @@ fn stamina_help_covers_the_authored_value_box_and_releases_outside_it() {
                                 width: 240.0,
                                 height: 60.0,
                             },
-                            WindowId::Inventory,
+                            crate::window_skins::owner(WindowId::Inventory),
                         );
                     })
                     .id()

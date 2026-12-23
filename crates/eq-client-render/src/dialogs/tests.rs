@@ -376,7 +376,7 @@ fn escape_on_a_received_server_dialog_only_dismisses_the_displayed_offer() {
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::Escape);
     app.world_mut()
-        .run_system_once(crate::escape::route)
+        .run_system_once(crate::escape_route::route)
         .unwrap();
     assert_eq!(
         *app.world().resource::<crate::escape::Escape>(),

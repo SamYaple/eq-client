@@ -19,7 +19,7 @@ pub(super) enum Axis {
 
 impl Geometry {
     /// An inset client box, backdrop, or other box stretched with its parent.
-    pub(super) fn inset(left: f32, top: f32, right: f32, bottom: f32) -> Self {
+    pub(crate) fn inset(left: f32, top: f32, right: f32, bottom: f32) -> Self {
         Self(Anchors {
             left: Anchor::Start(left),
             top: Anchor::Start(top),
@@ -73,11 +73,11 @@ pub(crate) struct SlotIndex(pub u32);
 
 impl SlotGrid {
     pub(super) fn from_screen(
-        id: super::WindowId,
+        owner: super::Owner,
         screen: &eq_client_assets::sidl::Screen,
     ) -> Option<Self> {
-        if !id.skin().holds_stacked()
-            || id.skin().resizing() != Some(super::Resizing::Declared)
+        if !owner.skin.holds_stacked()
+            || owner.skin.resizing() != Some(super::Resizing::Declared)
             || screen.sizable != eq_client_assets::sidl::Sizable::Enabled
         {
             return None;
@@ -86,7 +86,7 @@ impl SlotGrid {
             let eq_client_assets::sidl::Element::Button(button) = piece else {
                 return None;
             };
-            let slot = super::bound(button.id.as_deref()?, id)?.stacked?;
+            let slot = super::bound(button.id.as_deref()?, owner)?.stacked?;
             let size = Vec2::new(button.area.width, button.area.height);
             (slot == 0 && button.anchors.is_none() && size.is_finite() && size.min_element() > 0.0)
                 .then_some(Self(size + Vec2::ONE))
@@ -242,10 +242,10 @@ fn fnv(text: &str) -> u64 {
 
 pub(super) fn eligible_scope(
     skin: &str,
-    id: super::WindowId,
+    owner: super::Owner,
     screen: &eq_client_assets::sidl::Screen,
 ) -> Option<u64> {
-    let resizing = id.skin().resizing();
+    let resizing = owner.skin.resizing();
     if resizing == Some(super::Resizing::Declared)
         && (!screen.area.width.is_finite()
             || !screen.area.height.is_finite()
@@ -255,7 +255,7 @@ pub(super) fn eligible_scope(
         return None;
     }
     (matches!(resizing, Some(super::Resizing::Free(_)))
-        || (retains_geometry(id) && screen.sizable == eq_client_assets::sidl::Sizable::Enabled))
+        || (retains_geometry(owner) && screen.sizable == eq_client_assets::sidl::Sizable::Enabled))
         .then(|| scope(skin, screen))
 }
 
@@ -264,8 +264,8 @@ pub(super) fn eligible_scope(
 /// would cut some off: the skin's size is the least. A window that rearranges
 /// what it holds, as the chat wraps its lines and the effects window restacks
 /// its buffs, has only the client's own least size.
-pub(super) fn floor(id: super::WindowId, authored: Vec2) -> Vec2 {
-    let skin = id.skin();
+pub(super) fn floor(owner: super::Owner, authored: Vec2) -> Vec2 {
+    let skin = owner.skin;
     match skin.resizing() {
         Some(super::Resizing::Free(least)) => least,
         Some(super::Resizing::Declared) if !skin.holds_stacked() => authored,
@@ -275,13 +275,13 @@ pub(super) fn floor(id: super::WindowId, authored: Vec2) -> Vec2 {
 
 /// These windows keep child anchors when their outer frame changes size.
 /// Retaining geometry alone does not admit a resize or a saved size.
-pub(super) fn retains_geometry(id: super::WindowId) -> bool {
-    id.is_chat() || id.skin().resizing().is_some()
+pub(super) fn retains_geometry(owner: super::Owner) -> bool {
+    owner.skin.follows_size() || owner.skin.resizing().is_some()
 }
 
-/// Whether a window's labels keep their anchors too: only the chat's do.
-pub(super) fn labels_follow(id: super::WindowId) -> bool {
-    id.is_chat()
+/// Whether a window's labels keep their anchors too.
+pub(super) fn labels_follow(owner: super::Owner) -> bool {
+    owner.skin.follows_size()
 }
 
 #[cfg(test)]
@@ -309,7 +309,7 @@ mod tests {
                 super::super::WindowId::Spellbook,
             ] {
                 assert_eq!(
-                    eligible_scope("synthetic", id, &screen).is_some(),
+                    eligible_scope("synthetic", crate::window_skins::owner(id), &screen).is_some(),
                     id == super::super::WindowId::Map
                         || ((id.is_chat()
                             || matches!(
@@ -355,7 +355,11 @@ mod tests {
             (WindowId::Chat, Vec2::ZERO),
             (WindowId::ChatGroup(1), Vec2::ZERO),
         ] {
-            assert_eq!(floor(id, authored), least, "{id:?}");
+            assert_eq!(
+                floor(crate::window_skins::owner(id), authored),
+                least,
+                "{id:?}"
+            );
         }
     }
 
@@ -380,7 +384,7 @@ mod tests {
                 super::super::WindowId::Options,
             ] {
                 assert!(
-                    eligible_scope("custom", id, &screen).is_none(),
+                    eligible_scope("custom", crate::window_skins::owner(id), &screen).is_none(),
                     "{id:?} {size:?}"
                 );
             }

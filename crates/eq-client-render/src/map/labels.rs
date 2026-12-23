@@ -121,6 +121,7 @@ impl Dialog {
 
 /// A control of the skin's label dialog (`EQUI_EditLabelWnd.xml`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(control_stands))]
 pub(crate) enum Control {
     /// Opens the colour picker for the label's colour.
     ChooseColor,
@@ -130,6 +131,15 @@ pub(crate) enum Control {
     Cancel,
     /// Adds or changes the label, and closes the dialog (its Ok).
     Done,
+}
+
+/// The label's size is on.
+fn control_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let on = world
+        .get::<Control>(button)
+        .zip(world.get_resource::<Dialog>())
+        .and_then(|(control, label)| label.checked(*control));
+    crate::skinned::Standing::on(on.unwrap_or(false))
 }
 
 impl Control {

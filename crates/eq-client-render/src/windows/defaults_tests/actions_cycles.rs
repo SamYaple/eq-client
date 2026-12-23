@@ -354,9 +354,10 @@ fn measured_player_origin_survives_real_options_before_away_and_on_return() {
 fn real_options_cycle(directory: &std::path::Path, when: Option<&str>) {
     let mut scene = Scene::new(directory, "default", UVec2::new(1000, 900), 100, 1.0);
     layout::visibility_tests::install(&mut scene.app);
-    scene
-        .app
-        .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
+    scene.app.add_systems(
+        Update,
+        crate::item_slots::frames.before(crate::skinned::apply),
+    );
     let player = player_frame(&mut scene);
     scene.settle();
     saved_obstacle_place(&mut scene, player, Vec2::new(100., 100.));

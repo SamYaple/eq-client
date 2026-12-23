@@ -112,6 +112,7 @@ fn fixture(
     app.world_mut().resource_mut::<Shown>().open(AA);
     app.insert_resource(crate::skin::UiSkin("custom".into()))
         .insert_resource(screens)
+        .insert_resource(crate::window_skins::all())
         .insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .insert_resource(purchases::Titles::parse(

@@ -67,7 +67,14 @@ fn controls(mut commands: Commands, mut art: crate::sheets::Art) {
                     decal_grid: None,
                     tooltip: Some(format!("Help for {id}")),
                 };
-                skinned::button(ui, &mut art, &button, &inside, owner, &[]);
+                skinned::button(
+                    ui,
+                    &mut art,
+                    &button,
+                    &inside,
+                    crate::window_skins::owner(owner),
+                    &[],
+                );
             }
         });
 }
@@ -114,7 +121,10 @@ fn button_trace_steady_hover_on_actions_and_inventory_keeps_help_and_flyby_until
         .init_resource::<ButtonInput<MouseButton>>()
         .add_systems(Startup, (controls, tooltip::spawn))
         .add_systems(PreUpdate, ui_focus_system)
-        .add_systems(Update, (skinned::buttons, tooltip::show))
+        .add_systems(
+            Update,
+            ((skinned::stand, skinned::buttons).chain(), tooltip::show),
+        )
         .add_systems(PostUpdate, crate::windows::block_clicks);
     let window = app
         .world_mut()

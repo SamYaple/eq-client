@@ -6,6 +6,7 @@ use eq_client_core::alternate_advancement::AdvancementCommand;
 use eq_client_core::purchases::PurchaseCommand;
 use std::time::Instant;
 
+pub(crate) use crate::outbox::{aa_available, aa_window_available};
 use bevy::prelude::*;
 use eq_client_assets::{db_strings::DbStrings, ui::InstalledClient};
 use eq_client_core::{
@@ -173,25 +174,6 @@ pub(crate) struct BuyButton(pub(crate) WindowId);
 /// fixed area above the rows.
 #[derive(Component)]
 pub(crate) struct Status(WindowId);
-
-pub(crate) fn aa_available(world: &ClientWorld) -> bool {
-    let titanium = crate::generations::dialect(world.generation()).aa_purchases;
-    titanium && world.connected() && world.can(Capability::AlternateAdvancement)
-}
-
-/// Opening the AA window never grants permission to train or activate a rank.
-pub(crate) fn aa_window_available(world: &ClientWorld) -> bool {
-    if !crate::generations::dialect(world.generation()).aa_profile_window {
-        return aa_available(world);
-    }
-    world.in_world()
-        && world.player().is_some_and(|player| {
-            player
-                .titanium_profile_expansions
-                .is_some_and(|mask| mask.0 & 0x04 != 0)
-                || player.titanium_aa_game_master == Some(true)
-        })
-}
 
 pub(crate) fn aa_trainable(
     world: &ClientWorld,

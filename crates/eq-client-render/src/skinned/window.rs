@@ -16,6 +16,16 @@ pub(crate) struct Site<'a> {
     pub(crate) owner: WindowId,
 }
 
+/// Where a piece the window draws itself lies.
+pub(crate) struct Place<'a> {
+    /// The area the skin places it in.
+    pub(crate) inside: &'a Area,
+    /// The pieces beside it.
+    pub(crate) pieces: &'a [(String, sidl::Element)],
+    /// The skin's frame for tabs the client draws itself.
+    pub(crate) tab_frame: Option<&'a sidl::FrameLook>,
+}
+
 /// How one window binds the controls its skin draws. A window answers only
 /// for what it has; the toolkit's common controls answer for the rest.
 pub(crate) trait SkinWindow: Send + Sync {
@@ -56,19 +66,14 @@ pub(crate) trait SkinWindow: Send + Sync {
 
     /// What the skin's drop-down with this id chooses, if the client keeps
     /// a choice for it.
-    fn drop_down(&self, _id: &str, _owner: WindowId) -> Option<super::Choosing> {
+    fn drop_down(&self, _id: &str, _owner: WindowId) -> Option<super::Choice> {
         None
     }
 
-    /// What the skin's list with this id shows, if the client fills it.
-    fn list(&self, _id: &str, _owner: WindowId) -> Option<super::Listing> {
+    /// What fills the skin's list with this id, if the client fills it.
+    fn list(&self, _id: &str, _owner: WindowId) -> Option<Listed> {
         None
     }
-
-    /// Gives the rows of the skin's list with this id what fills them, with
-    /// each column's width, where [`list`](Self::list) answered
-    /// [`Listing::Window`](super::Listing::Window).
-    fn list_rows(&self, _id: &str, _columns: Vec<f32>, _rows: &mut EntityCommands<'_>) {}
 
     /// Whether the window leaves the skin's list with this id out.
     fn leaves_out_list(&self, _id: &str) -> bool {
@@ -121,6 +126,40 @@ pub(crate) trait SkinWindow: Send + Sync {
         false
     }
 
+    /// Draws the skin's text box itself, in place of the toolkit; false where
+    /// the window has nothing of its own for it.
+    fn draws_text_box(
+        &self,
+        _owner: WindowId,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _art: &mut crate::sheets::Art,
+        _text: &sidl::TextBox,
+        _place: &Place<'_>,
+    ) -> bool {
+        false
+    }
+
+    /// Draws the skin's view itself, in place of the toolkit; false where the
+    /// window has nothing of its own for it.
+    fn draws_view(
+        &self,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _view: &sidl::View,
+        _inside: &Area,
+    ) -> bool {
+        false
+    }
+
+    /// Draws one of the skin's spell gems, in the window that has them.
+    fn spell_gem(
+        &self,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _art: &mut crate::sheets::Art,
+        _gem: &sidl::SpellGem,
+        _inside: &Area,
+    ) {
+    }
+
     /// Gives the window's backdrop what the window keeps for it.
     fn backdrop(&self, _backdrop: &mut EntityCommands<'_>) {}
 
@@ -132,19 +171,15 @@ pub(crate) trait SkinWindow: Send + Sync {
     /// for it.
     fn picture(&self, _id: Option<&str>, _picture: &mut EntityCommands<'_>) {}
 
-    /// The player's signed HP when this window's gauge represents the player.
-    fn own_hp_gauge(
-        &self,
-        _world: &eq_client_core::world::ClientWorld,
-    ) -> Option<eq_client_core::world::HpGauge> {
-        None
-    }
-
     /// What the skin's gauge with this name shows, where the window fills
     /// it with something of its own.
     fn gauge(&self, _name: &str) -> Option<Shows> {
         None
     }
+
+    /// Gives the frame of the skin's gauge with this name what the window
+    /// keeps for it, as what a click on it does.
+    fn gauge_frame(&self, _name: &str, _frame: &mut EntityCommands<'_>) {}
 
     /// Draws the skin's label itself, in place of the toolkit; false where
     /// the window has nothing of its own for it.
@@ -194,6 +229,17 @@ pub(crate) trait SkinWindow: Send + Sync {
 
     /// Gives the page of a tab box what the window keeps for it.
     fn page(&self, _page: &eq_client_assets::sidl::Page, _viewport: &mut EntityCommands<'_>) {}
+
+    /// Where the client's own controls begin on a page it adds to.
+    fn page_additions(&self, _page: &eq_client_assets::sidl::Page) -> Option<usize> {
+        None
+    }
+
+    /// The height of a page the client makes or adds to, for its scroll
+    /// range.
+    fn page_height(&self, _page: &eq_client_assets::sidl::Page) -> Option<f32> {
+        None
+    }
 
     /// How the player resizes the window, where they may.
     fn resizing(&self) -> Option<Resizing> {
@@ -250,6 +296,48 @@ pub(crate) trait SkinWindow: Send + Sync {
     fn close(&self, _owner: WindowId, _drawn: &mut EntityCommands<'_>) -> bool {
         false
     }
+
+    /// Whether the window has a close box even where its skin gives it none.
+    fn always_closes(&self, _owner: WindowId) -> bool {
+        false
+    }
+
+    /// Whether every piece of the window follows its size, its lists and
+    /// labels too.
+    fn follows_size(&self) -> bool {
+        false
+    }
+
+    /// How many places the container the window shows has.
+    fn places(&self, _owner: WindowId, _world: &eq_client_core::world::ClientWorld) -> Option<u8> {
+        None
+    }
+
+    /// The skin's screen fitted to a container of this many places, where
+    /// that changes its size.
+    fn fitted(&self, _screen: &sidl::Screen, _places: u8) -> Option<sidl::Screen> {
+        None
+    }
+
+    /// Draws the places its skin leaves out, and grows the frame for them.
+    fn adds_places(
+        &self,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _art: &mut crate::sheets::Art,
+        _owner: Owner,
+        _screen: &sidl::Screen,
+        _frame: &mut Node,
+    ) {
+    }
+
+    /// Which of its two forms the window takes now, for one drawn anew as the
+    /// session changes it.
+    fn form(&self, _world: Option<&eq_client_core::world::ClientWorld>) -> Option<bool> {
+        None
+    }
+
+    /// Fits the skin's screen to the form the window takes.
+    fn take_form(&self, _form: bool, _screen: &mut sidl::Screen) {}
 
     /// Whether the window grows to hold the buttons its skin places that
     /// the toolkit stacks.
@@ -368,6 +456,32 @@ impl Labelled {
     }
 }
 
+/// What gives a list's rows their contents, from each column's width.
+type Fill = Box<dyn FnOnce(&mut EntityCommands, Vec<f32>)>;
+
+/// What fills a list the skin draws, as its window says.
+pub(crate) struct Listed(Fill);
+
+impl Listed {
+    /// Rows that carry this, made of each column's width, which the
+    /// window's systems fill.
+    pub(crate) fn carries<C: Component>(make: impl FnOnce(Vec<f32>) -> C + 'static) -> Self {
+        Self::draws(|rows, columns| {
+            rows.insert(make(columns));
+        })
+    }
+
+    /// Rows the window draws at once.
+    pub(crate) fn draws(fill: impl FnOnce(&mut EntityCommands, Vec<f32>) + 'static) -> Self {
+        Self(Box::new(fill))
+    }
+
+    /// Gives the drawn rows what fills them.
+    pub(super) fn fill(self, rows: &mut EntityCommands, columns: Vec<f32>) {
+        (self.0)(rows, columns);
+    }
+}
+
 /// How the player resizes a window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Resizing {
@@ -385,6 +499,44 @@ pub(crate) struct TabRules {
     pub(crate) wraps: bool,
     /// Whether scripts name the outermost tabs by their pages' names.
     pub(crate) named: bool,
+}
+
+/// Draws one of a window's item slots.
+pub(crate) type DrawSlot =
+    fn(&mut ChildSpawnerCommands, &mut crate::sheets::Art, &sidl::InvSlot, &Area, Owner);
+
+/// Every window's module, and what draws their item slots, as the app lists
+/// them.
+#[derive(Resource, Clone, Copy)]
+pub(crate) struct Skins {
+    windows: fn(WindowId) -> &'static dyn SkinWindow,
+    slots: DrawSlot,
+}
+
+impl Skins {
+    pub(crate) const fn new(
+        windows: fn(WindowId) -> &'static dyn SkinWindow,
+        slots: DrawSlot,
+    ) -> Self {
+        Self { windows, slots }
+    }
+
+    /// The window with what its module says of its skin.
+    pub(crate) fn owner(self, id: WindowId) -> Owner {
+        Owner {
+            id,
+            skin: (self.windows)(id),
+            slots: self.slots,
+        }
+    }
+}
+
+/// The window a piece is drawn in, with what its module says of its skin.
+#[derive(Clone, Copy)]
+pub(crate) struct Owner {
+    pub(crate) id: WindowId,
+    pub(crate) skin: &'static dyn SkinWindow,
+    pub(crate) slots: DrawSlot,
 }
 
 /// A window that binds nothing of its own.
@@ -608,7 +760,7 @@ impl Bound {
     }
 
     /// Gives the drawn button its components.
-    pub(super) fn attach(&self, drawn: &mut EntityCommands, site: &Site) {
+    pub(crate) fn attach(&self, drawn: &mut EntityCommands, site: &Site) {
         (self.attach)(drawn, site);
     }
 

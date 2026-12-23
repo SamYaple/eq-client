@@ -1,6 +1,7 @@
 //! Synthetic merchant layouts: no installed skin, art or captured stock.
-use super::{Context, SlotContent, tree};
+use super::{Context, tree};
 use crate::controls_base::{Button, Interaction};
+use crate::item_slots::Content as SlotContent;
 use crate::{
     online::{OnlineState, testing},
     trade::{Action, MerchantSlot, TradeState},
@@ -45,8 +46,7 @@ fn draw_layouts(mut commands: Commands, mut art: crate::sheets::Art, mut layouts
                 &screen,
                 &mut art,
                 &Context {
-                    id: owner,
-                    paperdoll: None,
+                    owner: crate::window_skins::owner(owner),
                     depth: 0,
                     tab_frame: None,
                 },

@@ -155,6 +155,13 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.casting_options_submitted(command, now);
     }
 
+    /// Whether the screen shows the world, rather than the login screens or
+    /// a list of characters: a session is in a zone, or nothing logs in.
+    #[must_use]
+    pub fn shows_world(&self) -> bool {
+        self.world.session_id().is_some() || (!self.enabled && self.selection.is_none())
+    }
+
     /// What the server has told the client.
     #[must_use]
     pub fn world(&self) -> &ClientWorld {

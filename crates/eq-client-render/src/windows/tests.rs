@@ -390,7 +390,7 @@ fn progress_fixture(directory: Option<std::path::PathBuf>, skin: &str) -> (App, 
             Update,
             (
                 crate::profile_files::follow,
-                store::persist,
+                store::persist::<crate::chat::ChatState>,
                 input,
                 crate::hud::action_bar::update,
             )

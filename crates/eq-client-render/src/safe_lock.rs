@@ -23,6 +23,7 @@
 
 use crate::chat::ChatState;
 use crate::chat::commands::{Handled, Line, Ran};
+pub(crate) use crate::keys::SafeLocked;
 use crate::reports::ReportLine;
 use bevy::prelude::*;
 
@@ -62,10 +63,6 @@ pub(crate) struct Lock {
     password: String,
     admission: Option<u64>,
 }
-
-/// Whether the safe lock holds now, for the keys ([`crate::keys::Keys`]).
-#[derive(Resource, Default)]
-pub(crate) struct SafeLocked(pub(crate) bool);
 
 /// The password a typed `/safelock` names, empty for none: the rest of the
 /// line, its spaces trimmed (whether the program takes one word is unread).

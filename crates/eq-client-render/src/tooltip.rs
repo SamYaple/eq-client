@@ -186,8 +186,7 @@ pub(crate) fn show(
 }
 
 /// Registers the tooltip: a script's presses end and the tip shows, after
-/// the outbox greys its buttons and before the selection preview's veil in
-/// the frame's presentation.
+/// the outbox greys its buttons in the frame's presentation.
 pub(crate) struct TooltipPlugin;
 
 impl Plugin for TooltipPlugin {
@@ -198,7 +197,6 @@ impl Plugin for TooltipPlugin {
             (end_scripted_presses, show)
                 .chain()
                 .after(crate::outbox::grey_out)
-                .before(crate::select_preview::veil)
                 .in_set(crate::Stage::Present),
         );
     }

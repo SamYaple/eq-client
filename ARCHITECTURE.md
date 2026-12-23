@@ -101,10 +101,10 @@ entering. Creation claims `keys::Typing` before chat, Escape and gameplay input.
 The renderer keeps its resource registration and frame graph in `systems`,
 camera input and occlusion in `camera`. GPU conversion (`gpu_assets`) and the
 zone geometry and region adapters (`scene_collision`) belong to
-`eq-client-world`; the renderer re-exports them. Skin action bindings live
-in `skinned::bindings`, recursive container construction in `skinned::tree`,
-and world-to-label and gauge updates in
-`skinned::presentation`. The crate root composes startup. The scene a run
+`eq-client-world`; the renderer re-exports them. Recursive container
+construction lives in `skinned::tree`, world-to-label and gauge updates in
+`readouts`, and what a window's skin draws and does in the window's own module,
+which `window_skins` lists. The crate root composes startup. The scene a run
 starts from is in `start_scene`, `--screenshot` in `capture_request`, the
 offline viewer's walking in `offline_walk` and the status box in `status_box`.
 These modules keep their helpers internal rather than expanding the public API.

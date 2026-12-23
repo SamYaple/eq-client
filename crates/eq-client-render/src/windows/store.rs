@@ -29,7 +29,9 @@ impl AsMut<crate::profile_files::Store> for Store {
 }
 
 /// Loads the current character's window layout and saves changes to their file.
-pub(super) fn persist(
+pub(crate) fn persist<
+    Chat: super::HoldsGroups + Component<Mutability = bevy::ecs::component::Mutable>,
+>(
     (time, windows, real): (
         Res<Time<Real>>,
         Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -43,7 +45,7 @@ pub(super) fn persist(
     mut layouts: ResMut<Layouts>,
     mut store: ResMut<Store>,
     mut frames: Query<(&mut super::Frame, &mut Node)>,
-    mut chat: Option<ResMut<crate::chat::ChatState>>,
+    mut chat: Option<ResMut<Chat>>,
 ) {
     let exiting = exits.read().count() > 0;
     if exiting {
@@ -56,7 +58,7 @@ pub(super) fn persist(
         store.since_check = Duration::ZERO;
     }
     let store = &mut *store;
-    let groups = chat.as_ref().map(|chat| &chat.groups);
+    let groups = chat.as_ref().map(|chat| chat.groups());
     let found = store.files.follow(
         &FILES,
         (settings.0.settings_directory.as_ref(), profile.key_ref()),
@@ -74,7 +76,7 @@ pub(super) fn persist(
             let text = found.text().unwrap_or_default();
             (layouts.0, unknown) = decode(&text);
             if let Some(chat) = &mut chat {
-                chat.groups = crate::chat::Groups::read(&text);
+                chat.set_groups(super::Groups::read(&text));
             }
         } else {
             for saved in layouts.0.values_mut() {
@@ -94,7 +96,7 @@ pub(super) fn persist(
                 Vec2::new(window.width(), window.height()),
             );
         }
-        let text = profile_text(&layouts, chat.as_ref().map(|chat| &chat.groups));
+        let text = profile_text(&layouts, chat.as_ref().map(|chat| chat.groups()));
         store.files.loaded_text(text);
         store.files.keep_lines(unknown);
         store.since_check = Duration::ZERO;
@@ -159,7 +161,7 @@ fn seed(
     }
 }
 
-fn profile_text(layouts: &Layouts, groups: Option<&crate::chat::Groups>) -> String {
+fn profile_text(layouts: &Layouts, groups: Option<&super::Groups>) -> String {
     let mut text = encode_placements(&layouts.0, groups);
     if let Some(groups) = groups {
         groups.write(&mut text);
@@ -176,7 +178,7 @@ fn encode(layouts: &BTreeMap<super::WindowId, Saved>) -> String {
 
 fn encode_placements(
     layouts: &BTreeMap<super::WindowId, Saved>,
-    groups: Option<&crate::chat::Groups>,
+    groups: Option<&super::Groups>,
 ) -> String {
     let mut text = format!("{HEADER}\n");
     for (id, saved) in layouts {
@@ -234,7 +236,7 @@ fn decode(text: &str) -> (BTreeMap<super::WindowId, Saved>, Vec<String>) {
     let layouts = text
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter(|line| !crate::chat::Groups::writes(line))
+        .filter(|line| !super::Groups::writes(line))
         .filter_map(|line| {
             let read = placement(line);
             if read.is_none() {

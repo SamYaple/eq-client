@@ -18,7 +18,7 @@ fn app() -> (App, Entity) {
     app.add_systems(
         Update,
         (
-            crate::chat::input,
+            crate::chat::input.in_set(crate::keys::Keyboard::Line),
             crate::chat::capture,
             crate::navigation::update,
             crate::script::interrupt_walk,
@@ -393,7 +393,7 @@ fn waiting_run() -> (App, Entity) {
     app.add_systems(
         Update,
         (
-            crate::chat::input,
+            crate::chat::input.in_set(crate::keys::Keyboard::Line),
             crate::chat::capture,
             crate::navigation::update,
             crate::script::interrupt_walk,

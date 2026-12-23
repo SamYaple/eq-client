@@ -40,7 +40,7 @@ impl AsMut<crate::profile_files::Store> for ShownFiles {
 /// Loads the windows the character playing left showing, and saves each
 /// change of theirs. Nothing is read or written before a character plays,
 /// and a character's file is first written when they change a window.
-pub(super) fn persist(
+pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,
     mut shown: ResMut<Shown>,

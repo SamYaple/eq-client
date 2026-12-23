@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 /// Keeps the skin loader from replacing the locally supplied map window.
 #[derive(Component)]
+#[require(crate::skinned::KeepsPanel)]
 pub(crate) struct FallbackMap(bool);
 
 /// Skins from older clients can omit the map entirely. Preserve a usable

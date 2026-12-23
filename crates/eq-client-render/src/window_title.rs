@@ -69,7 +69,7 @@ fn render(template: &str, world: Option<&ClientWorld>, estimate: Option<(u32, u3
                 .and_then(ClientWorld::hit_points)
                 .map(|(hp, max)| format!("{hp}/{max}")),
             Some('m') => world.and_then(|w| Stat::Mana.text(w, estimate)),
-            Some('t') => world.map(crate::skinned::target_name),
+            Some('t') => world.map(crate::readouts::target_name),
             Some('%') | None => {
                 title.push('%');
                 continue;

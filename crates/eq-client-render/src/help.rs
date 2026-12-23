@@ -45,7 +45,7 @@ pub(crate) enum PetitionAction {
 
 /// Named pages, resolved against the skin rather than its authored tab order.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TicketTab {
+enum TicketTab {
     Help,
     KnowledgeBase,
     NewTicket,
@@ -53,7 +53,16 @@ pub(crate) enum TicketTab {
 }
 
 impl TicketTab {
-    pub(crate) fn of(name: &str) -> Option<Self> {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Help => "HelpPage",
+            Self::KnowledgeBase => "KnowledgeBasePage",
+            Self::NewTicket => "NewTicketPage",
+            Self::OpenTickets => "OpenTicketsPage",
+        }
+    }
+
+    fn of(name: &str) -> Option<Self> {
         match name {
             "HelpPage" => Some(Self::Help),
             "KnowledgeBasePage" => Some(Self::KnowledgeBase),
@@ -66,25 +75,13 @@ impl TicketTab {
 
 /// The program removes these three named service pages in text mode. Keep
 /// ordinary Help and any unrelated custom page; do not guess management actions.
-pub(crate) fn text_mode_screen(screen: &mut eq_client_assets::sidl::Screen) {
+fn text_mode_screen(screen: &mut eq_client_assets::sidl::Screen) {
     for (_, element) in &mut screen.pieces {
         if let eq_client_assets::sidl::Element::Tabs(tabs) = element {
             tabs.pages
                 .retain(|page| matches!(TicketTab::of(&page.name), None | Some(TicketTab::Help)));
         }
     }
-}
-
-/// Only this window's rendered pages depend on the received petition mode.
-pub(crate) fn frame_mode(
-    id: WindowId,
-    online: Option<&crate::online::OnlineState>,
-) -> Option<bool> {
-    (id == WINDOW).then(|| {
-        online.is_some_and(|online| {
-            online.world().petition_form() == eq_client_core::reports::PetitionForm::Window
-        })
-    })
 }
 
 type TicketInputs<'w> = (ResMut<'w, Asks>, ResMut<'w, crate::skinned::Tabs>);
@@ -406,7 +403,7 @@ fn follow(
     let directory = settings.0.eq_directory.as_deref();
     // Input precedes frame construction. Resolve the name when the skin
     // has built the current frame, even on the first open after a close.
-    let mut choose = |wanted| chosen.request_ticket_page(wanted);
+    let mut choose = |wanted: TicketTab| chosen.request(WINDOW, wanted.name());
     let mode = online.world().petition_form() == eq_client_core::reports::PetitionForm::Window;
     if *ticket_mode != Some(mode) {
         choose(TicketTab::Help);
@@ -625,6 +622,20 @@ impl crate::skinned::SkinWindow for Skin {
     fn tabs(&self) -> Option<crate::skinned::TabRules> {
         Some(crate::skinned::TabRules::default())
     }
+
+    /// Whether petitions are written in the window, as the server says.
+    fn form(&self, world: Option<&eq_client_core::world::ClientWorld>) -> Option<bool> {
+        Some(world.is_some_and(|world| {
+            world.petition_form() == eq_client_core::reports::PetitionForm::Window
+        }))
+    }
+
+    fn take_form(&self, in_window: bool, screen: &mut eq_client_assets::sidl::Screen) {
+        if !in_window {
+            text_mode_screen(screen);
+        }
+    }
+
     fn page(
         &self,
         page: &eq_client_assets::sidl::Page,

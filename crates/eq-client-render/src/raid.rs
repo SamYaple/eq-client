@@ -610,14 +610,16 @@ impl crate::skinned::SkinWindow for Skin {
         true
     }
 
-    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
-        use crate::skinned::Listing;
-        match id {
-            "RAID_PlayerList" => Some(Listing::Raid(RaidList::Grouped)),
-            "RAID_NoteList" => Some(Listing::Raid(RaidList::Notes)),
-            "RAID_NotInGroupPlayerList" => Some(Listing::Raid(RaidList::Ungrouped)),
-            _ => None,
-        }
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
+        let list = match id {
+            "RAID_PlayerList" => RaidList::Grouped,
+            "RAID_NoteList" => RaidList::Notes,
+            "RAID_NotInGroupPlayerList" => RaidList::Ungrouped,
+            _ => return None,
+        };
+        Some(crate::skinned::Listed::carries(move |columns| {
+            RaidRows::new(list, columns)
+        }))
     }
 
     fn label(

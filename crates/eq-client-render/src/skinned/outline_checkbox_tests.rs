@@ -70,7 +70,7 @@ fn controls(directory: &Path) -> (App, Entity, Entity) {
                     &mut art,
                     checkbox,
                     &checkbox.area,
-                    WindowId::Options,
+                    crate::window_skins::owner(WindowId::Options),
                     &[],
                 );
             });
@@ -86,6 +86,7 @@ fn controls(directory: &Path) -> (App, Entity, Entity) {
             map::presentation_actions,
             map::persist_presentation,
             map::present,
+            stand,
             buttons,
         )
             .chain(),

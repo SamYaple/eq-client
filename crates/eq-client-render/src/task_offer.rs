@@ -29,7 +29,7 @@ use crate::{
     hud::messages::Messages,
     online::OnlineState,
     outbox::{Needs, Outbox},
-    skinned::{Bound, Listing},
+    skinned::{Bound, Listed},
     spellbook::SpellNames,
     task_journal, task_words, theme,
     windows::{Shown, Stack, WindowId},
@@ -437,15 +437,13 @@ fn details(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
-    fn list(&self, id: &str, _owner: WindowId) -> Option<Listing> {
-        (id == "TaskList").then_some(Listing::Window)
-    }
-
-    fn list_rows(&self, _id: &str, columns: Vec<f32>, rows: &mut EntityCommands<'_>) {
-        rows.insert(Rows {
-            columns,
-            drawn: None,
-        });
+    fn list(&self, id: &str, _owner: WindowId) -> Option<Listed> {
+        (id == "TaskList").then(|| {
+            Listed::carries(|columns| Rows {
+                columns,
+                drawn: None,
+            })
+        })
     }
 
     fn resizes_lists(&self) -> bool {

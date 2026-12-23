@@ -274,7 +274,7 @@ fn search_typing_and_repeats_never_reach_chat_or_movement() {
             (
                 focus,
                 capture,
-                crate::chat::input,
+                crate::chat::input.in_set(crate::keys::Keyboard::Line),
                 input,
                 refresh,
                 navigation::update,

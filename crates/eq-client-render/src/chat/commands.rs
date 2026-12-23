@@ -136,7 +136,7 @@ impl Runner<'_> {
 
     /// Runs a button's or a hotbutton's line, as typing it would; a refusal
     /// shows in the chat once, though the outbox says it too
-    /// (`outbox::show`). Ordinary chat never goes this way.
+    /// (`chat::refusals::show`). Ordinary chat never goes this way.
     pub(crate) fn button(&mut self, line: &str) {
         let answer = self
             .command(line, self.commands.unspelled, By::Button)

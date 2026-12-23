@@ -327,7 +327,7 @@ fn a_filter_command_shows_the_filters_page_and_sends_nothing() {
             "{line}"
         );
         assert!(
-            asks.take::<crate::skinned::FilterPage>().is_some(),
+            asks.take::<crate::options_windows::FilterPage>().is_some(),
             "{line}"
         );
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Button;
 fn app() -> App {
     let mut app = crate::testing::app();
     app.add_systems(Startup, |mut commands: Commands| {
@@ -618,4 +619,136 @@ fn the_inventory_at_rest_is_not_drawn_again() {
     }
     assert_eq!(crate::testing::touched::<Node>(&mut app), 0);
     assert_eq!(crate::testing::touched::<BorderColor>(&mut app), 0);
+}
+
+#[test]
+fn the_number_box_has_the_keyboard_as_the_window_opens() {
+    use crate::inventory::quantity::{Amount, AmountBox, show_amount, type_amount};
+    use crate::keys::{Holder, Typing};
+    use eq_client_core::money::{Coin, CoinPlace};
+    let mut app = crate::testing::app();
+    app.add_systems(Update, (type_amount, show_amount).chain());
+    let number_box = app
+        .world_mut()
+        .spawn((Button, AmountBox, Interaction::None))
+        .id();
+    let number = app.world_mut().spawn((Amount, Text::default())).id();
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::Coins(eq_client_core::Coins {
+            gold: 40,
+            ..Default::default()
+        })],
+    );
+    let pick = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<InventoryState>()
+            .select_coins(CoinPlace::Purse, Coin::Gold, 40);
+        app.update();
+    };
+    let press = |app: &mut App, key: KeyCode| {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    };
+    let shown = |app: &App| app.world().get::<Text>(number).unwrap().0.clone();
+    let picked = |app: &App| app.world().resource::<InventoryState>().picked();
+    let counting = |app: &App| app.world().resource::<Typing>().has(Holder::Quantity);
+    let highlighted = |app: &App| {
+        app.world()
+            .get::<bevy::text::TextBackgroundColor>(number)
+            .is_some()
+    };
+    // Opening it gives the box the keyboard, with no click, and selects the
+    // number; the game's keys wait.
+    app.world_mut().resource_mut::<Typing>().composing = true;
+    pick(&mut app);
+    app.update();
+    assert!(counting(&app));
+    assert!(!app.world().resource::<Typing>().composing);
+    let mut keys = bevy::ecs::system::SystemState::<crate::keys::Keys>::new(app.world_mut());
+    assert!(!keys.get(app.world()).unwrap().has_keyboard());
+    assert_eq!(shown(&app), "40");
+    assert!(highlighted(&app));
+    // The first digit replaces it; typing goes on from its end, and a
+    // letter types nothing.
+    press(&mut app, KeyCode::Numpad1);
+    assert_eq!(shown(&app), "1|");
+    app.update();
+    assert!(!highlighted(&app));
+    press(&mut app, KeyCode::KeyI);
+    press(&mut app, KeyCode::Digit2);
+    assert_eq!(picked(&app), Some((12, 40)));
+    assert_eq!(shown(&app), "12|");
+    // Escape closes it and takes nothing, and nothing else takes the press.
+    press(&mut app, KeyCode::Escape);
+    assert!(!counting(&app));
+    assert!(app.world().resource::<Typing>().escape_taken());
+    assert!(picked(&app).is_none());
+    // Opened again, it has the keyboard and its number selected again:
+    // Backspace empties it. A click on the box puts the caret at the end.
+    pick(&mut app);
+    assert!(counting(&app));
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(shown(&app), "|");
+    pick(&mut app);
+    *app.world_mut().get_mut::<Interaction>(number_box).unwrap() = Interaction::Pressed;
+    app.update();
+    assert!(counting(&app));
+    assert_eq!(shown(&app), "40|");
+    // Enter accepts the number: the coins go to the cursor.
+    press(&mut app, KeyCode::Backspace);
+    press(&mut app, KeyCode::Backspace);
+    press(&mut app, KeyCode::Digit7);
+    press(&mut app, KeyCode::Enter);
+    assert!(!counting(&app));
+    assert!(picked(&app).is_none());
+    let taken = app
+        .world_mut()
+        .resource_mut::<InventoryState>()
+        .take_coins()
+        .unwrap();
+    assert_eq!((taken.coin, taken.amount), (Coin::Gold, 7));
+}
+
+#[test]
+fn the_quantity_window_opens_while_the_player_picks_and_closing_it_takes_nothing() {
+    use crate::inventory::quantity::window;
+    use crate::skinned::Skinned;
+    use crate::windows::{Shown, WindowId};
+    use eq_client_core::money::{Coin, CoinPlace};
+    let mut app = crate::testing::app();
+    app.add_systems(Update, window);
+    app.insert_resource(Skinned::of(&[WindowId::Inventory]));
+    let pick = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<InventoryState>()
+            .select_coins(CoinPlace::Purse, Coin::Gold, 12);
+        app.update();
+    };
+    let open = |app: &App| app.world().resource::<Shown>().is_open(WindowId::Quantity);
+    pick(&mut app);
+    assert!(open(&app));
+    // Picking up, or cancelling, closes it.
+    app.world_mut()
+        .resource_mut::<InventoryState>()
+        .cancel_split();
+    app.update();
+    assert!(!open(&app));
+    // Closing it, as its close box does, takes nothing.
+    pick(&mut app);
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .dismiss(WindowId::Quantity);
+    app.update();
+    assert!(app.world().resource::<InventoryState>().picked().is_none());
+    assert!(!open(&app));
+    // The client's own inventory keeps its own picker.
+    app.insert_resource(Skinned::default());
+    pick(&mut app);
+    assert!(!open(&app));
 }

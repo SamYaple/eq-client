@@ -21,12 +21,13 @@ fn initial_app(
             .unwrap()
             .resolution
             .set_physical_resolution(2400, 1600);
-        crate::windows::register_layout(app);
+        crate::windows::register_layout::<crate::chat::ChatState>(app);
         app.add_systems(Update, crate::windows::input.before(apply));
     });
     // Do not reset UiScale between first apply and first measured UI layout.
     layout_at_scale(&mut app, scale, UVec2::new(2400, 1600));
     register_border_pixels(&mut app);
+    crate::bazaar::fit::register(&mut app);
     app.update();
     app.update();
     (app, received)

@@ -358,14 +358,11 @@ impl FrontEnd {
     /// up, and the login screen the rest of the time.
     pub(crate) fn screen(&self, online: &OnlineState) -> Screen {
         let world = online.world();
-        if world.session_id().is_some() {
+        if online.shows_world() {
             return Screen::World;
         }
         if online.selection.is_some() {
             return Screen::Characters;
-        }
-        if !online.enabled {
-            return Screen::World;
         }
         let Some(running) = &self.session else {
             return Screen::Login;
@@ -994,7 +991,10 @@ pub(crate) mod testing {
             .init_resource::<crate::windows::menu::Menu>()
             .init_resource::<crate::escape::Escape>()
             .init_resource::<crate::escape::TargetClear>()
-            .add_systems(PreUpdate, crate::escape::route.after(crate::clicks::track));
+            .add_systems(
+                PreUpdate,
+                crate::escape_route::route.after(crate::clicks::track),
+            );
     }
 
     /// A login server offered here, with this account remembered.

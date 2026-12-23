@@ -255,7 +255,11 @@ fn advanced_display_from_options(directory: &std::path::Path, skin: &str, scale:
     app.insert_resource(UiScale(scale))
         .add_systems(
             Update,
-            (stack::toggle, crate::skinned::close, crate::skinned::frames)
+            (
+                stack::toggle,
+                crate::skinned::close,
+                crate::item_slots::frames,
+            )
                 .chain()
                 .before(crate::skinned::apply),
         )

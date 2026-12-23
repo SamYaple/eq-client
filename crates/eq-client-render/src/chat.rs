@@ -18,10 +18,10 @@ use eq_client_core::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
+pub(crate) mod boxes;
 pub(crate) mod commands;
 mod draft;
 mod drag;
-mod groups;
 #[cfg(test)]
 mod input_tests;
 pub(super) mod links;
@@ -30,13 +30,16 @@ mod outbound;
 mod palette;
 mod paste;
 mod recall;
+pub(crate) mod refusals;
+pub(crate) mod slash_buttons;
 mod words;
 
 use commands::Unsent;
 
+use crate::windows::groups;
+pub(crate) use crate::windows::{CloseGroup, Groups};
 pub(super) use drag::{TabDrag, drag_tabs, paint as paint_drag};
 pub(crate) use eq_client_state::Said;
-pub(crate) use groups::Groups;
 
 /// A locally produced line in the System channel.
 pub(super) fn system_line(said: impl Into<Said>) -> ChatLine {
@@ -76,6 +79,16 @@ fn tell_peer(line: &ChatLine) -> Option<&str> {
         ChannelName::Tell => line.sender.as_deref(),
         ChannelName::TellEcho => line.target.as_deref(),
         _ => None,
+    }
+}
+
+impl crate::windows::HoldsGroups for ChatState {
+    fn groups(&self) -> &Groups {
+        &self.groups
+    }
+
+    fn set_groups(&mut self, groups: Groups) {
+        self.groups = groups;
     }
 }
 
@@ -708,8 +721,6 @@ pub(super) struct InputBox;
 pub(super) struct InputLabel;
 #[derive(Component)]
 pub(super) struct Send(pub(crate) WindowId);
-#[derive(Component)]
-pub(crate) struct CloseGroup(pub(crate) WindowId);
 /// A part of the chat drawn in the skin: it keeps the skin's look, with no
 /// fill, border or words of the client's own.
 #[derive(Component)]

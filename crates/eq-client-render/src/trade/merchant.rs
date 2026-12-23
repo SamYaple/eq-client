@@ -146,7 +146,7 @@ pub(crate) fn fill(
     mut art: crate::sheets::Art,
     mut lists: Query<(Entity, &mut MerchantRows, Option<&Children>)>,
     mut slots: Query<(Entity, &mut MerchantSlot, &Node, Option<&Children>)>,
-    content: Query<(), With<crate::skinned::SlotContent>>,
+    content: Query<(), With<crate::item_slots::Content>>,
 ) {
     let input = Inputs {
         stock: online.world().merchant_revision(),
@@ -280,7 +280,7 @@ fn fill_slots(
     world: &ClientWorld,
     stock: u64,
     slots: &mut Query<(Entity, &mut MerchantSlot, &Node, Option<&Children>)>,
-    content: &Query<(), With<crate::skinned::SlotContent>>,
+    content: &Query<(), With<crate::item_slots::Content>>,
 ) {
     for (entity, mut slot, node, children) in slots.iter_mut() {
         if slot.checked == Some(stock) {
@@ -312,7 +312,7 @@ fn fill_slots(
                 .entity(entity)
                 .remove::<(Action, crate::outbox::Needs, WareChoice)>();
         }
-        crate::skinned::draw_item(commands, art, entity, node, ware.map(|ware| &ware.item));
+        crate::item_slots::draw(commands, art, entity, node, ware.map(|ware| &ware.item));
     }
 }
 

@@ -266,13 +266,15 @@ impl crate::skinned::SkinWindow for Skin {
         (owner == crate::windows::WindowId::SkillSelect).then(|| owner.describe().title)
     }
 
-    fn list(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+    fn list(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Listed> {
         use crate::windows::WindowId;
         match (owner, id) {
-            (WindowId::Skills, "SkillList") => Some(crate::skinned::Listing::Skills),
-            (WindowId::SkillSelect, "SKSW_SkillSelectorList") => {
-                Some(crate::skinned::Listing::SkillSelect)
+            (WindowId::Skills, "SkillList") => {
+                Some(crate::skinned::Listed::carries(SkillsList::new))
             }
+            (WindowId::SkillSelect, "SKSW_SkillSelectorList") => Some(
+                crate::skinned::Listed::carries(crate::abilities::picker::PickRows::new),
+            ),
             _ => None,
         }
     }

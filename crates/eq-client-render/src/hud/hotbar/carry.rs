@@ -94,7 +94,7 @@ impl Source {
 
 /// A control a hold picks a hotkey up from, and what it gives.
 #[derive(Component, Clone, Copy, Debug)]
-#[require(RelativeCursorPosition)]
+#[require(RelativeCursorPosition, crate::clicks::ByHold)]
 pub(crate) struct Pickable(pub(crate) Source);
 
 /// A press under way on a control a hold picks up from.
@@ -113,9 +113,6 @@ struct Held {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct Presses {
     held: Option<Held>,
-    /// The control clicked this frame.
-    clicked: Option<Entity>,
-    taken: bool,
     editing: Option<Editing>,
 }
 
@@ -161,40 +158,31 @@ impl Editing {
 }
 
 impl Presses {
-    /// Whether this frame's press went to the hotkey on the cursor, which it
-    /// put down or threw away, so it does nothing else.
-    pub(crate) const fn taken(&self) -> bool {
-        self.taken
-    }
-
     /// A mouse hold which Escape can cancel before any binding changes.
     pub(crate) const fn pending(&self) -> bool {
         self.held.is_some()
     }
 
-    fn cancel(&mut self, carry: &mut Carry, button: &mut crate::clicks::LeftButton) {
-        self.taken = true;
+    fn cancel(
+        &mut self,
+        carry: &mut Carry,
+        holds: &mut crate::clicks::Holds,
+        button: &mut crate::clicks::LeftButton,
+    ) {
+        holds.taken = true;
+        holds.clicked = None;
         self.held = None;
-        self.clicked = None;
         self.editing = None;
         carry.0 = None;
         button.cancel();
     }
 
-    /// Whether the hold rule clicked this control this frame.
-    pub(crate) fn clicked(&self, control: Entity) -> bool {
-        self.clicked == Some(control)
-    }
-
     /// Withdraw a script-owned control without clearing another native
-    /// control's hold, click, cursor shortcut or drag ownership.
+    /// control's hold, cursor shortcut or drag ownership.
     pub(crate) fn cancel_target(&mut self, control: Entity) {
         if self.held.is_some_and(|held| held.entity == control) {
             self.held = None;
             self.editing = None;
-        }
-        if self.clicked == Some(control) {
-            self.clicked = None;
         }
     }
 }
@@ -358,16 +346,17 @@ pub(crate) fn route(
         Res<crate::escape::Escape>,
     ),
     (mut bindings, choices): (ResMut<Bindings>, Res<crate::abilities::Choices>),
-    (mut carry, mut presses, mut button): (
+    (mut carry, mut presses, mut holds, mut button): (
         ResMut<Carry>,
         ResMut<Presses>,
+        ResMut<crate::clicks::Holds>,
         ResMut<crate::clicks::LeftButton>,
     ),
     mut controls: Controls,
 ) {
     let now = real.now();
-    presses.clicked = None;
-    presses.taken = false;
+    holds.clicked = None;
+    holds.taken = false;
     let world = online.world();
     let active = carry.0.is_some() || presses.pending();
     let busy = cursor_busy(world, &hand);
@@ -377,7 +366,7 @@ pub(crate) fn route(
         .is_some_and(|editing| !editing.matches(world, &profile, &bindings));
     let can_edit = world.connected() && world.player().is_some();
     if active && (busy || replaced || !can_edit || *escape == crate::escape::Escape::Hotbar) {
-        presses.cancel(&mut carry, &mut button);
+        presses.cancel(&mut carry, &mut holds, &mut button);
         return;
     }
     if mouse.just_pressed(MouseButton::Left) {
@@ -390,7 +379,7 @@ pub(crate) fn route(
         presses.held = None;
         presses.editing = None;
         if let Some(hotkey) = carry.0 {
-            presses.taken = true;
+            holds.taken = true;
             carry.0 = match under {
                 Some((_, Source::Slot(index), _)) => put_down(&mut bindings, index, hotkey),
                 _ => None,
@@ -422,7 +411,7 @@ pub(crate) fn route(
                 presses.editing = Some(Editing::capture(world, &profile, &bindings));
             } else if on_press || busy {
                 button.claim(entity);
-                presses.clicked = Some(entity);
+                holds.clicked = Some(entity);
             }
         }
     }
@@ -446,13 +435,13 @@ pub(crate) fn route(
                 .and_then(|(_, _, pickable, ..)| pickable.map(|p| p.0))
                 != Some(held.source)
     {
-        presses.cancel(&mut carry, &mut button);
+        presses.cancel(&mut carry, &mut holds, &mut button);
         return;
     }
     let released = mouse.just_released(MouseButton::Left);
     // A reset/capture of the physical button is not a release and cannot click.
     if !mouse.pressed(MouseButton::Left) && !released {
-        presses.cancel(&mut carry, &mut button);
+        presses.cancel(&mut carry, &mut holds, &mut button);
         return;
     }
     // Also check the deadline on a release frame: a slow frame must not turn a
@@ -461,7 +450,7 @@ pub(crate) fn route(
         if over_source != Some(true)
             || held.source.binding(world, &bindings, &choices) != Some(held.hotkey)
         {
-            presses.cancel(&mut carry, &mut button);
+            presses.cancel(&mut carry, &mut holds, &mut button);
             return;
         }
         held.picked = true;
@@ -478,12 +467,12 @@ pub(crate) fn route(
     presses.held = None;
     if !held.picked {
         if over_source == Some(true) {
-            presses.clicked = Some(held.entity);
+            holds.clicked = Some(held.entity);
         }
         presses.editing = None;
         return;
     }
-    presses.taken = true;
+    holds.taken = true;
     button.cancel();
     if let Some(hotkey) = carry.0 {
         let over =

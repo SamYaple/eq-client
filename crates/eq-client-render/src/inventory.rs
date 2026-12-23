@@ -1,6 +1,7 @@
 //! Compact inventory drawer with validated slot moves and local item inspection.
 use crate::changes::Show;
-use crate::controls_base::{Button, Interaction};
+use crate::controls_base::Interaction;
+pub(crate) use crate::windows::SlotButton;
 pub(crate) mod auto;
 pub(crate) mod colors;
 pub(super) mod cursor;
@@ -8,6 +9,7 @@ pub(crate) mod destruction;
 pub(super) mod ground_drop;
 mod interaction;
 mod layout;
+pub(crate) mod quantity;
 #[cfg(test)]
 mod reading_tests;
 pub(crate) mod right_button;
@@ -221,11 +223,6 @@ pub(super) struct Status;
 pub(super) struct HoverLabel;
 #[derive(Component)]
 pub(super) struct TabButton(Tab);
-/// An item's place: a press on it picks the item up or puts the cursor's
-/// down as it begins, unless a hold picks up from it.
-#[derive(Component)]
-#[require(crate::clicks::OnPress)]
-pub(super) struct SlotButton(pub(super) InventorySlot);
 
 /// The equipment layout of the skin in use, read again when the skin changes.
 #[derive(Default)]
@@ -644,7 +641,7 @@ fn right_click(
         return;
     }
     if item.bag_slots > 0 {
-        crate::skinned::toggle_bag(shown, slot);
+        crate::item_slots::toggle_bag(shown, slot);
     } else if item.book.is_some() {
         // Outbox owns posting refusals and shows them in chat. A successful
         // post opens nothing; the book or note waits for the server's text.
@@ -921,7 +918,70 @@ fn tell(
 /// advancement and Skills buttons, and the purse's coin boxes.
 pub(crate) struct Skin;
 
+/// The inventory's figure: the paperdoll in the skin's frame. An item
+/// dropped on it goes where it fits, as the skin's tooltip says.
+fn figure(
+    window: &mut ChildSpawnerCommands,
+    view: &eq_client_assets::sidl::View,
+    inside: &eq_client_assets::ui::Area,
+) {
+    let area = view.area;
+    let mut node = crate::skinned::at(
+        inside.x + area.x,
+        inside.y + area.y,
+        area.width,
+        area.height,
+    );
+    node.justify_content = JustifyContent::Center;
+    node.align_items = AlignItems::Center;
+    node.overflow = Overflow::clip();
+    let mut figure = window.spawn((
+        crate::controls_base::Button,
+        StoreCursor,
+        // The figure takes the cursor's item as the press begins, as a place
+        // does.
+        crate::clicks::OnPress,
+        node,
+        BackgroundColor(theme::WELL),
+    ));
+    if let Some(tooltip) = &view.tooltip {
+        figure.insert(crate::tooltip::Tooltip(tooltip.clone()));
+    }
+    let figure = figure.id();
+    window.commands().queue(move |world: &mut World| {
+        let Some(paperdoll) = world.get_resource::<crate::paperdoll::PaperdollImage>() else {
+            return;
+        };
+        // The figure keeps its proportions inside the frame.
+        let scale = (area.width / paperdoll.size.x).min(area.height / paperdoll.size.y);
+        let picture = (
+            ImageNode::new(paperdoll.handle.clone()),
+            Node {
+                width: px(paperdoll.size.x * scale),
+                height: px(paperdoll.size.y * scale),
+                ..default()
+            },
+        );
+        if let Ok(mut figure) = world.get_entity_mut(figure) {
+            figure.with_child(picture);
+        }
+    });
+}
+
 impl crate::skinned::SkinWindow for Skin {
+    fn draws_view(
+        &self,
+        window: &mut ChildSpawnerCommands<'_>,
+        view: &eq_client_assets::sidl::View,
+        inside: &eq_client_assets::ui::Area,
+    ) -> bool {
+        let ours = view.name == "IW_CharacterView";
+        if ours {
+            figure(window, view, inside);
+        }
+        ours
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         match id {
             "IW_Destroy" => Some(crate::skinned::Bound::carries(destruction::Action::Select)),
@@ -931,58 +991,6 @@ impl crate::skinned::SkinWindow for Skin {
             "IW_Skills" => Some(crate::skinned::toggles(crate::windows::WindowId::Skills)),
             _ => crate::coins::skin_box(id),
         }
-    }
-}
-
-/// How the quantity window binds its Accept button.
-pub(crate) struct QuantitySkin;
-
-impl crate::skinned::SkinWindow for QuantitySkin {
-    fn text_box(
-        &self,
-        id: Option<&str>,
-        _owner: crate::windows::WindowId,
-        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
-    ) {
-        if id == Some(crate::skinned::AMOUNT_BOX) {
-            boxed.insert((Button, crate::skinned::AmountBox));
-        }
-    }
-    /// The number stays on one line, in the middle of the box's height.
-    fn text_line(
-        &self,
-        id: Option<&str>,
-        _owner: crate::windows::WindowId,
-        frame: &mut ChildSpawnerCommands<'_>,
-        client: eq_client_assets::ui::Area,
-        ink: Color,
-    ) -> bool {
-        if id != Some(crate::skinned::AMOUNT_BOX) {
-            return false;
-        }
-        let node = Node {
-            align_items: AlignItems::Center,
-            ..crate::skinned::at(
-                client.x + 3.0,
-                client.y,
-                (client.width - 6.0).max(0.0),
-                client.height,
-            )
-        };
-        let words = (
-            crate::skinned::Amount,
-            crate::theme::text("", crate::theme::Size::Body, ink),
-        );
-        crate::skinned::aligned(frame, node, eq_client_assets::sidl::Align::Left, words);
-        true
-    }
-
-    fn slider(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
-        (id == crate::skinned::QUANTITY_SLIDER).then_some(crate::skinned::Sets::Quantity)
-    }
-
-    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
-        (id == "QTYW_Accept_Button").then(|| crate::skinned::Bound::carries(SplitAction::Confirm))
     }
 }
 

@@ -107,6 +107,7 @@ pub(crate) const fn window_of(report: Report) -> WindowId {
 
 /// A button of either window, by what it does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::Stands(report_stands))]
 pub(crate) enum ReportButton {
     /// The bug report's Location: fills the place again.
     Location,
@@ -123,6 +124,15 @@ pub(crate) enum ReportButton {
     Cancel(Report),
     /// A window's Send.
     Send(Report),
+}
+
+/// A check box shows what the report carries.
+fn report_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let reports = world.resource::<ReportWindows>();
+    let on = world
+        .get::<ReportButton>(button)
+        .is_some_and(|report| reports.checked(*report));
+    crate::skinned::Standing::on(on)
 }
 
 impl ReportButton {
@@ -768,12 +778,28 @@ impl ReportWindows {
     }
 }
 
-/// The names the category drop-down lists, in the servers' order.
-pub(crate) fn category_names() -> Vec<String> {
-    BugCategory::ALL
-        .iter()
-        .map(|category| category.name().to_owned())
-        .collect()
+/// The bug report's category, which its drop-down chooses.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BugType;
+
+impl crate::skinned::Chooses for BugType {
+    /// The original fills its categories itself; the client lists them in its
+    /// own words, in the servers' order.
+    fn listed(&self, _authored: &[String]) -> Vec<String> {
+        BugCategory::ALL
+            .iter()
+            .map(|category| category.name().to_owned())
+            .collect()
+    }
+
+    fn choose(&self, world: &mut World, index: usize, _choice: &str) {
+        world.resource_mut::<ReportWindows>().bug.category = index;
+    }
+
+    fn chosen(&self, world: &World, _drop_down: &crate::skinned::DropDown) -> Option<String> {
+        let reports = world.resource::<ReportWindows>();
+        Some(reports.bug.category().name().to_owned())
+    }
 }
 
 /// The report windows' state, without their systems.
@@ -837,9 +863,8 @@ impl crate::skinned::SkinWindow for Skin {
         &self,
         id: &str,
         owner: crate::windows::WindowId,
-    ) -> Option<crate::skinned::Choosing> {
-        (owner == WindowId::BugReport && id == "BugTypes")
-            .then_some(crate::skinned::Choosing::BugType)
+    ) -> Option<crate::skinned::Choice> {
+        (owner == WindowId::BugReport && id == "BugTypes").then(|| crate::skinned::choice(BugType))
     }
 
     fn label(

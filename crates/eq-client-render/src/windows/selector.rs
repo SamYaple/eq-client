@@ -34,7 +34,7 @@ impl Gate {
                 Self::CombatSkills => world
                     .player()
                     .and_then(|p| p.class)
-                    .is_some_and(|class| crate::disciplines::CLASSES.contains(&class)),
+                    .is_some_and(|class| crate::outbox::DISCIPLINE_CLASSES.contains(&class)),
             })
     }
 }
@@ -42,7 +42,7 @@ impl Gate {
 /// Other selector entries keep their ordinary availability.
 pub(super) fn allowed(target: WindowId, world: &ClientWorld) -> bool {
     if target == WindowId::AlternateAdvancement {
-        return crate::purchases::aa_window_available(world);
+        return crate::outbox::aa_window_available(world);
     }
     Gate::for_target(target).is_none_or(|gate| gate.offered(world))
 }

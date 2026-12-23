@@ -2,10 +2,9 @@
 //! sampled here. Only a matching dispatch in this update can consume an edge.
 //! The last checkpoint observes CPU UI state in Last, before render extraction.
 
-use super::{Shown, WindowId};
+use super::{Frame, Shown, WindowId};
 use crate::{
-    bench::Figures,
-    inventory::Panel,
+    figures::Figures,
     keys::{Act, KeyMap, Keys},
     real_clock::RealClock,
     script::AuthoredInput,
@@ -166,15 +165,18 @@ type Panels<'w, 's> = Query<
     's,
     (
         Entity,
+        &'static WindowId,
         &'static Node,
         &'static ComputedNode,
         &'static InheritedVisibility,
     ),
-    With<Panel>,
+    With<Frame>,
 >;
 
 fn panel(panels: &Panels) -> Option<(Entity, bool)> {
-    let (id, node, measured, inherited) = panels.single().ok()?;
+    let (id, _, node, measured, inherited) = panels
+        .iter()
+        .find(|(_, window, ..)| **window == WindowId::Inventory)?;
     if node.display == Display::None {
         return Some((id, false));
     }
@@ -323,6 +325,8 @@ mod tests {
             .world_mut()
             .spawn((
                 Panel,
+                WindowId::Inventory,
+                crate::windows::Frame::default(),
                 Node {
                     display: Display::None,
                     ..default()

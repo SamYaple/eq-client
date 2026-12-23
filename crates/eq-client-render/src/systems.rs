@@ -66,20 +66,18 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<crate::socials::State>()
         .init_resource::<hud::hotbar::carry::Presses>()
         .init_resource::<target::ScenePointer>()
-        .init_resource::<clicks::LeftButton>()
         .init_resource::<hud::hotbar::carry::Carry>()
         .init_resource::<spellbook::BookView>()
         .init_resource::<spellbook::BookSelection>()
         .init_resource::<spellbook::BookHand>()
         .init_resource::<spellbook::sets::Sets>()
         .init_resource::<sheets::Sheets>()
+        .insert_resource(crate::window_skins::all())
         .init_resource::<skinned::Screens>()
         .init_resource::<skinned::CursorLook>()
         .init_resource::<skinned::Skinned>()
         .init_resource::<skinned::Tabs>()
         .init_resource::<skinned::looks::Looks>()
-        .init_resource::<skinned::KeyFilter>()
-        .init_resource::<skinned::option_lists::Selection>()
         .init_resource::<crate::viewport::State>()
         .init_resource::<chat::ChatState>()
         .init_resource::<eq_client_state::asks::Asks>()
@@ -98,7 +96,6 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<item_models::ItemLibrary>()
         .init_resource::<projectiles::Flights>()
         .init_resource::<outfit::Wardrobe>()
-        .init_resource::<skinned::pack_options::Browser>()
         .init_resource::<select_preview::Preview>()
         .init_resource::<select_preview::History>()
         .init_resource::<windows::DragState>()
@@ -107,7 +104,6 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<windows::Stack>()
         .init_resource::<windows::menu::Menu>()
         .init_resource::<keys::Typing>()
-        .init_resource::<skinned::color_picker::HexEdit>()
         .init_resource::<keys::presses::Presses>()
         .init_resource::<crate::window_mode::Windowed>()
         .init_resource::<crate::window_mode::Asked>()
@@ -123,9 +119,11 @@ pub(super) fn init_presentation(app: &mut App) {
 
 /// The state of every feature that registers itself as a plugin. The tests
 /// of the windows start from this state without the features' systems.
-const FEATURE_STATE: [fn(&mut App); 12] = [
+const FEATURE_STATE: [fn(&mut App); 14] = [
+    clicks::state,
     contacts::state,
     crate::corpses::state,
+    crate::options_windows::state,
     guild::state,
     map::state,
     crate::purchases::state,
@@ -268,8 +266,8 @@ pub(super) fn schedule(app: &mut App) {
                 .chain()
                 .in_set(Stage::Receive),
             (
-                skinned::pack_refresh::poll
-                    .run_if(resource_exists::<skinned::pack_refresh::Pending>),
+                crate::options_windows::pack_refresh::poll
+                    .run_if(resource_exists::<crate::options_windows::pack_refresh::Pending>),
                 item_models::poll,
                 item_models::refresh,
                 outfit::poll_materials,
@@ -302,7 +300,8 @@ pub(super) fn schedule(app: &mut App) {
                 skinned::scrollbar::scroll,
                 (
                     map::search_focus.in_set(Keyboard::Claims(Holder::MapSearch)),
-                    skinned::color_picker::focus.in_set(Keyboard::Claims(Holder::ColorHex)),
+                    crate::options_windows::color_picker::focus
+                        .in_set(Keyboard::Claims(Holder::ColorHex)),
                 )
                     .chain(),
                 spellbook::sets::follow,
@@ -313,7 +312,7 @@ pub(super) fn schedule(app: &mut App) {
                     .chain(),
                 spellbook::search::capture.before(Keyboard::Claims(Holder::MapLabel)),
                 chat::drag_tabs,
-                chat::input,
+                chat::input.in_set(Keyboard::Line),
                 chat::capture.after(Keyboard::Reads(Holder::Script)),
                 (
                     spellbook::search::input.in_set(Keyboard::Reads(Holder::SpellSearch)),
@@ -321,12 +320,13 @@ pub(super) fn schedule(app: &mut App) {
                 )
                     .chain(),
                 spellbook::search::refresh,
+                navigation::update,
                 login::depart,
-                skinned::type_amount.in_set(Keyboard::Reads(Holder::Quantity)),
+                inventory::quantity::type_amount.in_set(Keyboard::Reads(Holder::Quantity)),
                 (
                     (
-                        skinned::color_picker::manage,
-                        skinned::color_picker::edit_hex,
+                        crate::options_windows::color_picker::manage,
+                        crate::options_windows::color_picker::edit_hex,
                     )
                         .chain()
                         .in_set(Keyboard::Reads(Holder::ColorHex)),
@@ -345,7 +345,7 @@ pub(super) fn schedule(app: &mut App) {
                     .chain(),
                 hud::hotbar::prepare,
                 hud::hotbar::page::input,
-                escape::route,
+                crate::escape_route::route.in_set(escape::Routed),
                 hud::hotbar::carry::route,
                 map::navigate,
                 crate::spell_info::input,
@@ -394,7 +394,11 @@ pub(super) fn schedule(app: &mut App) {
                     abilities::picker::window,
                 )
                     .chain(),
-                skinned::slash,
+                (
+                    crate::chat::slash_buttons::press,
+                    crate::actions_window::press,
+                )
+                    .chain(),
             ),
             hud::actions,
             // A song broken off for an item is sung again as a melody's step.
@@ -407,7 +411,7 @@ pub(super) fn schedule(app: &mut App) {
                 (crate::socials::page::press, crate::socials::update)
                     .chain()
                     .after(hud::actions)
-                    .after(skinned::slash),
+                    .after(crate::actions_window::press),
                 hud::hotbar::persist,
             )
                 .chain(),
@@ -443,7 +447,7 @@ pub(super) fn schedule(app: &mut App) {
                 crate::camera::turn,
                 offline_walk::move_player,
                 options::toggle,
-                skinned::pack_options::update,
+                crate::options_windows::pack_options::update,
                 options::step_filters,
                 liquid_and_movement(),
                 spellbook::sets::ui::input,
@@ -485,7 +489,7 @@ pub(super) fn schedule(app: &mut App) {
                 // Opens the give, quantity and training windows before their
                 // frames are drawn.
                 (
-                    skinned::quantity,
+                    inventory::quantity::window,
                     (translocate::decline_unasked, confirm::window).chain(),
                 )
                     .in_set(Slot::Opening),
@@ -494,7 +498,7 @@ pub(super) fn schedule(app: &mut App) {
             (
                 resources::update,
                 hud::update,
-                (skinned::gem::refresh, hud::spell_details).chain(),
+                (crate::spell_gems::refresh, hud::spell_details).chain(),
                 hud::key_help,
                 target::key_help,
                 hud::hotbar::item_artwork,
@@ -508,15 +512,15 @@ pub(super) fn schedule(app: &mut App) {
                 (
                     (
                         spell_icons::update,
-                        skinned::gem::pieces.after(skinned::gem::refresh),
+                        crate::spell_gems::pieces.after(crate::spell_gems::refresh),
                     )
                         .chain(),
                     (options::tell_session, options::corpse_auto_consent).chain(),
                     outfit::tell_model,
                 ),
-                (inventory::say_refusals, outbox::show).chain(),
+                (inventory::say_refusals, chat::refusals::show).chain(),
                 (hud::action_bar::cast_window, hud::action_bar::update),
-                (skinned::frames, abilities::picker::frame).in_set(Slot::Frames),
+                (crate::item_slots::frames, abilities::picker::frame).in_set(Slot::Frames),
                 (
                     chat::reconcile,
                     skinned::apply,
@@ -528,23 +532,24 @@ pub(super) fn schedule(app: &mut App) {
                     skinned::looks::dress,
                 )
                     .chain(),
-                (crate::breath::fallback, skinned::show).chain(),
+                (crate::breath::fallback, crate::readouts::show).chain(),
                 (
-                    skinned::actions_main::show,
-                    skinned::buttons.after(hud::hotbar::scripts::presentation),
+                    crate::actions_window::show,
+                    skinned::stand.after(hud::hotbar::scripts::presentation),
+                    skinned::buttons,
                 )
                     .chain(),
                 // A choice is taken before any window is filled, so each
                 // shows it in the click's frame.
-                skinned::drop_downs,
+                (skinned::drop_downs, skinned::open_lists).chain(),
                 (
                     (
                         (
                             skinned::slide,
-                            skinned::color_picker::pick,
+                            crate::options_windows::color_picker::pick,
                             (
-                                skinned::color_picker::present,
-                                skinned::color_picker::show_swatches,
+                                crate::options_windows::color_picker::present,
+                                crate::options_windows::color_picker::show_swatches,
                             )
                                 .chain(),
                         )
@@ -552,16 +557,29 @@ pub(super) fn schedule(app: &mut App) {
                         skinned::light_choices,
                         skinned::show_sliders,
                         options::show_filters,
-                        skinned::show_amount,
+                        (
+                            inventory::quantity::slide.in_set(skinned::Slid),
+                            inventory::quantity::show_amount,
+                        )
+                            .chain(),
                         skinned::show_choices,
-                        (skinned::fill_lists, skinned::option_lists::update).chain(),
+                        (
+                            crate::options_windows::fill_keys,
+                            crate::options_windows::option_lists::update,
+                        )
+                            .chain(),
                         abilities::picker::fill,
                         (confirm::show, confirm::faces).chain(),
                         (skinned::scrollbar::page_layout, skinned::scrollbar::place),
                         skinned::rewind,
                     )
                         .in_set(Slot::Fill),
-                    (skinned::contents, skinned::theirs, skinned::loot).chain_ignore_deferred(),
+                    (
+                        crate::item_slots::contents,
+                        crate::item_slots::theirs,
+                        crate::item_slots::loot,
+                    )
+                        .chain_ignore_deferred(),
                     (trade::fill_wares, trade::picture, items::icon).chain_ignore_deferred(),
                     (
                         spellbook::book_frames,
@@ -570,7 +588,7 @@ pub(super) fn schedule(app: &mut App) {
                         spellbook::sets::ui::present,
                     )
                         .chain_ignore_deferred(),
-                    (skinned::open_filters, skinned::tabs).chain(),
+                    (crate::options_windows::open_filters, skinned::tabs).chain(),
                     abilities::present,
                 )
                     // Each fills its own window, so none waits for another's
@@ -584,7 +602,7 @@ pub(super) fn schedule(app: &mut App) {
                 abilities::needs,
                 outbox::veil,
                 outbox::grey_out,
-                select_preview::veil,
+                select_preview::veil.after(tooltip::show),
                 outfit::dress,
                 eq_client_world::actor_light::update,
                 character::animate,
@@ -708,7 +726,7 @@ pub(super) fn configure_stages(app: &mut App) {
                 .in_set(Stage::Input)
                 .after(speed::report)
                 .before(abilities::picker::right_click)
-                .before(skinned::slash),
+                .before(crate::chat::slash_buttons::press),
             Slot::Movement
                 .in_set(Stage::Input)
                 .after(options::step_filters)
@@ -738,9 +756,16 @@ pub(super) fn configure_stages(app: &mut App) {
             Slot::Fill
                 .in_set(Stage::Present)
                 .after(skinned::buttons)
-                .after(skinned::drop_downs)
-                .before(skinned::contents),
+                .after(skinned::open_lists)
+                .before(crate::item_slots::contents),
         ),
+    );
+    app.configure_sets(
+        Update,
+        skinned::Slid
+            .in_set(Slot::Fill)
+            .after(skinned::slide)
+            .before(skinned::show_sliders),
     );
     keys::order_keyboard(app);
 }
@@ -825,7 +850,7 @@ pub(super) fn install_overlays(app: &mut App) {
             .in_set(InputPhase::Player),
     );
     crate::compass::register(app);
-    windows::register_layout(app);
+    windows::register_layout::<chat::ChatState>(app);
     paperdoll::register(app);
     crate::creation_preview::register(app);
     crate::viewport::register(app);
@@ -857,6 +882,7 @@ pub(super) fn install_overlays(app: &mut App) {
         Update,
         crate::dialogs::note::sync
             .after(options::persist)
+            .after(windows::show::persist)
             .in_set(Stage::Settings),
     );
     windows::pointer::register(app);
@@ -864,9 +890,10 @@ pub(super) fn install_overlays(app: &mut App) {
         Update,
         crate::dialogs::note::focus.in_set(Keyboard::Claims(Holder::Inspect)),
     );
-    skin::register(app);
+    crate::load_skin::register(app);
     crate::local_settings::register(app);
     skinned::register_border_pixels(app);
+    crate::bazaar::fit::register(app);
     app.add_systems(PostUpdate, chat::scroll.after(skinned::Fitted));
     // After everything that asks the session for something this frame, and
     // before the frame limit's wait in `Last`, which would hold the wake up

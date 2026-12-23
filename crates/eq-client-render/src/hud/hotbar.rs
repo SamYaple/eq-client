@@ -154,7 +154,21 @@ impl Bindings {
 }
 
 #[derive(Component)]
+#[require(crate::skinned::Stands(slot_stands))]
 pub(crate) struct Slot(pub usize);
+
+/// Down while its script runs, and empty with nothing bound to it.
+fn slot_stands(world: &World, button: Entity) -> crate::skinned::Standing {
+    let bound = world.get::<Slot>(button).is_some_and(|slot| {
+        world
+            .get_resource::<Bindings>()
+            .is_some_and(|bar| bar.0[slot.0].is_some())
+    });
+    crate::skinned::Standing {
+        empty: !bound,
+        ..crate::skinned::Standing::on(world.get::<scripts::Latched>(button).is_some())
+    }
+}
 #[derive(Component)]
 pub(crate) struct Caption(pub usize);
 /// A slot's words, centred in its button, for what it holds with no

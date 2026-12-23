@@ -5,7 +5,7 @@
 //! show what was never let go. Process memory and handles are for an outside
 //! sampler, which can join its rows to these by `unix_ms`.
 
-use crate::bench::Figures;
+use crate::figures::Figures;
 use bevy::{
     ecs::component::ComponentId,
     prelude::*,

@@ -206,7 +206,10 @@ mod tests {
             .init_resource::<ChatState>()
             .init_resource::<eq_client_state::asks::Asks>()
             .insert_resource(crate::slash_commands::all())
-            .add_systems(Update, (crate::skinned::slash, commands).chain());
+            .add_systems(
+                Update,
+                (crate::chat::slash_buttons::press, commands).chain(),
+            );
         let button = app
             .world_mut()
             .spawn((Interaction::None, crate::skinned::SlashButton("/autosplit")))

@@ -26,6 +26,7 @@ pub(crate) use eq_client_core::BOOK_PLACES as PLACES;
 /// A place on the open pages, by its number there (`SBW_Spell0` to
 /// `SBW_Spell15`): the left page's eight, then the right's.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::skinned::DrawsItself)]
 pub(crate) struct BookPlace(pub(crate) u8);
 
 /// One of the skin's arrows that turn the book's pages: forward (true) or

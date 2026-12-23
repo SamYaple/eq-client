@@ -16,51 +16,11 @@
 //!   here: this client's window lists the known disciplines in the known
 //!   list's order, and slot N is its Nth row.
 use crate::chat::ChatState;
-use crate::keys::{Act, Keys};
+use crate::keys::{Act, ChatKey, Keys};
 use crate::online::OnlineState;
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::prelude::*;
 use eq_client_state::asks::Asks;
-
-/// A key command that opens the chat line with words in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum ChatKey {
-    /// 15 `TELL`: `/tell `.
-    Tell,
-    /// 124 `REPLY`: `/tell <last teller> `.
-    Reply,
-    /// 148 `CMDMODE_SAY`: `'`.
-    Say,
-    /// 149 `CMDMODE_EMOTE`: `:`.
-    Emote,
-    /// 249, past the name table: `;`.
-    Channel,
-}
-
-impl ChatKey {
-    /// Every one, in the program's order.
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Tell,
-        Self::Reply,
-        Self::Say,
-        Self::Emote,
-        Self::Channel,
-    ];
-}
-
-impl ChatKey {
-    /// What the Options window's key list calls it, in this client's words
-    /// (the program's display strings are unread).
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Tell => "Tell",
-            Self::Reply => "Reply",
-            Self::Say => "Say",
-            Self::Emote => "Emote",
-            Self::Channel => "Channel Chat",
-        }
-    }
-}
 
 /// The line that tells this sender: `/tell <name> `, or for a chat-server
 /// name kept with its `;` or `[` in front, that character before `tell`, so

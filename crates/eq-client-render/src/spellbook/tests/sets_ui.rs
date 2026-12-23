@@ -92,7 +92,7 @@ fn test_app(folder: &Folder, class: u32) -> (App, mpsc::Receiver<ClientCommand>)
                 super::super::follow,
                 search::focus,
                 search::capture,
-                crate::chat::input,
+                crate::chat::input.in_set(crate::keys::Keyboard::Line),
                 search::input,
                 input,
                 present,

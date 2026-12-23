@@ -7,7 +7,7 @@
 //! read their clicks here through [`Clicks`].
 //!
 //! Two kinds of control act differently, each saying so where it is built:
-//! one a hold picks a hotkey up from ([`crate::hud::hotbar::Pickable`])
+//! one a hold picks a hotkey up from ([`ByHold`])
 //! follows the hold rule of [`crate::hud::hotbar::carry`], and one marked
 //! [`OnPress`] acts as the press begins. Controls that take hold of
 //! something as the press begins (a text box, a title bar, a scroll arrow,
@@ -70,21 +70,17 @@ impl LeftButton {
 /// lets go as the player does.
 pub(crate) fn track(
     mouse: Res<ButtonInput<MouseButton>>,
-    controls: Query<(
-        Entity,
-        Ref<Interaction>,
-        Option<&crate::raid::controls::Control>,
-    )>,
+    controls: Query<(Entity, Ref<Interaction>, Option<&Enabled>)>,
     mut button: ResMut<LeftButton>,
 ) {
     button.let_go_on.clear();
     if mouse.just_pressed(MouseButton::Left) {
         button.pressed_on = controls
             .iter()
-            .filter(|(_, interaction, raid)| {
+            .filter(|(_, interaction, enabled)| {
                 interaction.is_changed()
                     && **interaction == Interaction::Pressed
-                    && raid.is_none_or(|control| control.enabled())
+                    && enabled.is_none_or(|enabled| enabled.0)
             })
             .map(|(control, ..)| control)
             .collect();
@@ -102,14 +98,51 @@ pub(crate) fn track(
     }
 }
 
+/// What the left button is doing, and what the hold rule made of it.
+pub(crate) fn state(app: &mut App) {
+    app.init_resource::<LeftButton>().init_resource::<Holds>();
+}
+
+/// A control its window turns on and off: while off, no press clicks it.
+/// One without this is always on.
+#[derive(Component, Clone, Copy, Default)]
+pub(crate) struct Enabled(pub(crate) bool);
+
+/// A control that a hold picks something up from, so the hold rule decides
+/// when it clicks ([`Holds`]).
+#[derive(Component, Clone, Copy, Default)]
+pub(crate) struct ByHold;
+
+/// What the hold rule made of this frame's left button.
+#[derive(Resource, Default, Debug)]
+pub(crate) struct Holds {
+    /// The control it clicked.
+    pub(crate) clicked: Option<Entity>,
+    /// Whether the press went to what the cursor carries, which it put down
+    /// or threw away, so it does nothing else.
+    pub(crate) taken: bool,
+}
+
+impl Holds {
+    /// Whether the hold rule clicked this control this frame.
+    pub(crate) fn clicked(&self, control: Entity) -> bool {
+        self.clicked == Some(control)
+    }
+
+    /// Withdraws a script's click on this control, and no other.
+    pub(crate) fn cancel_target(&mut self, control: Entity) {
+        self.clicked.take_if(|clicked| *clicked == control);
+    }
+}
+
 /// A control of one kind, with what decides when it clicks.
 type Control<'a, T> = (
     Entity,
     Ref<'a, Interaction>,
     &'a T,
-    Has<crate::hud::hotbar::Pickable>,
+    Has<ByHold>,
     Has<OnPress>,
-    Option<&'a crate::raid::controls::Control>,
+    Option<&'a Enabled>,
 );
 
 /// The controls of one kind clicked this frame: one a hold picks up from as
@@ -118,7 +151,7 @@ type Control<'a, T> = (
 #[derive(SystemParam)]
 pub(crate) struct Clicks<'w, 's, T: Component> {
     button: Option<Res<'w, LeftButton>>,
-    hold: Option<Res<'w, crate::hud::hotbar::carry::Presses>>,
+    hold: Option<Res<'w, Holds>>,
     controls: Query<'w, 's, Control<'static, T>>,
 }
 
@@ -127,22 +160,27 @@ impl<T: Component> Clicks<'_, '_, T> {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.controls
             .iter()
-            .filter(move |(control, interaction, _, pickable, on_press, raid)| {
-                if raid.is_some_and(|control| !control.enabled()) {
-                    return false;
-                }
-                let pressed = || interaction.is_changed() && **interaction == Interaction::Pressed;
-                let let_go = || {
-                    self.button
-                        .as_ref()
-                        .is_some_and(|button| button.clicked(*control))
-                };
-                match self.hold.as_deref() {
-                    Some(hold) if *pickable => hold.clicked(*control) || (!*on_press && let_go()),
-                    _ if *on_press => pressed(),
-                    _ => let_go(),
-                }
-            })
+            .filter(
+                move |(control, interaction, _, by_hold, on_press, enabled)| {
+                    if enabled.is_some_and(|enabled| !enabled.0) {
+                        return false;
+                    }
+                    let pressed =
+                        || interaction.is_changed() && **interaction == Interaction::Pressed;
+                    let let_go = || {
+                        self.button
+                            .as_ref()
+                            .is_some_and(|button| button.clicked(*control))
+                    };
+                    match self.hold.as_deref() {
+                        Some(hold) if *by_hold => {
+                            hold.clicked(*control) || (!*on_press && let_go())
+                        }
+                        _ if *on_press => pressed(),
+                        _ => let_go(),
+                    }
+                },
+            )
             .map(|(_, _, control, ..)| control)
     }
 

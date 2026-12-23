@@ -22,6 +22,42 @@ impl Handedness {
     }
 }
 
+/// A right press over the world keeps the look until release, even if the
+/// pointer moves over UI. Left presses during that look belong to movement.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MouseLook {
+    /// The right button is held from a press over the world.
+    pub(crate) held: bool,
+    /// The left button is held from a press that belonged to this look.
+    pub(crate) left: bool,
+    /// A script holds the look, with its own right button.
+    pub(crate) scripted: bool,
+}
+
+impl MouseLook {
+    /// Both native and script world gestures capture right only from an
+    /// available world press, and release the captured look together.
+    pub(crate) fn right(&mut self, down: bool, available: bool, world: bool) {
+        if down {
+            self.held = available && world;
+            self.scripted = false;
+        } else {
+            *self = Self::default();
+        }
+    }
+
+    /// Takes the look for a script, whose pointer is over the open world.
+    pub(crate) fn script_takes(&mut self) {
+        self.held = true;
+        self.scripted = true;
+    }
+
+    /// Whether the player holds the look, and so steers the character.
+    pub(crate) const fn players(self) -> bool {
+        self.held && !self.scripted
+    }
+}
+
 /// Translate once, before Bevy derives per-frame button state and UI input
 /// from these same native events. Scripted semantic clicks already use roles.
 pub(super) fn handedness(

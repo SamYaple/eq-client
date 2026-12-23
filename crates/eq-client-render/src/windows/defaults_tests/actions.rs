@@ -352,9 +352,10 @@ fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hid
 fn installed_launcher_readiness(directory: &std::path::Path, skin: &str, screen: UVec2) {
     let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
     layout::visibility_tests::install(&mut scene.app);
-    scene
-        .app
-        .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
+    scene.app.add_systems(
+        Update,
+        crate::item_slots::frames.before(crate::skinned::apply),
+    );
     scene.settle();
     let initial = scene.rect(scene.actions);
     let group = scene.rect(scene.neighbors[0]);
