@@ -9,6 +9,13 @@ use std::time::Duration;
 #[derive(Component, Clone, Debug, Default)]
 pub(crate) struct Tooltip(pub String);
 
+/// A control whose tooltip has the original's look: white on blue.
+#[derive(Component)]
+pub(crate) struct Original;
+
+/// The original's tooltip, measured in a picture of its EQ menu.
+const BLUE: Color = Color::srgb_u8(4, 5, 108);
+
 /// The floating box the tooltip shows in.
 #[derive(Component)]
 pub(crate) struct TooltipBox;
@@ -63,6 +70,7 @@ type Controls<'w, 's> = Query<
         Option<(&'static ComputedNode, &'static UiGlobalTransform)>,
         Has<ScriptPressed>,
         Has<Button>,
+        Has<Original>,
     ),
 >;
 
@@ -103,27 +111,32 @@ pub(crate) fn show(
     windows: Query<&Window, With<PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
     controls: Controls,
-    mut boxes: Query<(&mut Text, &mut Node), With<TooltipBox>>,
+    mut boxes: Query<
+        (&mut Text, &mut Node, &mut TextColor, &mut BackgroundColor),
+        With<TooltipBox>,
+    >,
 ) {
     if let Some(trace) = &mut trace {
         trace.0 = None;
     }
-    let Ok((mut text, mut node)) = boxes.single_mut() else {
+    let Ok((mut text, mut node, mut ink, mut ground)) = boxes.single_mut() else {
         return;
     };
     let factor = scale.as_ref().map_or(1.0, |scale| scale.0);
     let greys = super::outbox::greys(&options);
     let hovered = controls
         .iter()
-        .filter(|(_, interaction, .., scripted, _)| **interaction != Interaction::None && !scripted)
-        .find_map(|(entity, _, tooltip, needs, placed, _, button)| {
+        .filter(|(_, interaction, .., scripted, _, _)| {
+            **interaction != Interaction::None && !scripted
+        })
+        .find_map(|(entity, _, tooltip, needs, placed, _, button, original)| {
             let line = match needs {
                 Some(needs) if greys && !needs.offered(online.world()) => Some(needs.reason()),
                 _ => tooltip.map(|tooltip| tooltip.0.clone()),
             }?;
             let middle =
                 placed.map(|(computed, at)| at.translation * computed.inverse_scale_factor());
-            Some((entity, line, middle, button))
+            Some((entity, line, middle, (button, original)))
         })
         .filter(|(_, line, _, _)| !line.is_empty());
     // Where the pointer is and how big the window is, as the UI lays out.
@@ -132,7 +145,8 @@ pub(crate) fn show(
         .and_then(Window::cursor_position)
         .map(|at| at / factor)
         .or_else(|| hovered.as_ref().and_then(|(_, _, middle, _)| *middle));
-    let (Some((target, line, _, button)), Some(pointer), Some(window)) = (hovered, pointer, window)
+    let (Some((target, line, _, (button, original))), Some(pointer), Some(window)) =
+        (hovered, pointer, window)
     else {
         clock.0 = None;
         if node.display != Display::None {
@@ -176,6 +190,13 @@ pub(crate) fn show(
     } else {
         Val::Auto
     };
+    let (words, behind) = if original {
+        (Color::WHITE, BLUE)
+    } else {
+        (theme::INK_WARM, theme::SCRIM)
+    };
+    ink.set_if_neq(TextColor(words));
+    ground.set_if_neq(BackgroundColor(behind));
     node.display = Display::Flex;
     if let Some(trace) = &mut trace {
         trace.0 = Some(target);

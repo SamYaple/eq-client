@@ -1589,6 +1589,35 @@ pub(crate) fn inside(border: &eq_client_assets::sidl::Border, (width, height): (
     }
 }
 
+/// Draws a template's background and border behind what its box holds, at
+/// whatever size that gives the box, and answers how far in the border
+/// reaches. `mark` is what the drawing is found by again.
+pub(crate) fn fitted_frame(
+    framed: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    template: &eq_client_assets::sidl::WindowTemplate,
+    mark: impl Component,
+) -> frame::Insets {
+    let insets = border_insets(&template.border);
+    let within = |insets: frame::Insets| Node {
+        position_type: PositionType::Absolute,
+        left: px(insets.left),
+        top: px(insets.top),
+        right: px(insets.right),
+        bottom: px(insets.bottom),
+        ..default()
+    };
+    framed
+        .spawn((mark, ZIndex(-1), within(frame::Insets::default())))
+        .with_children(|drawn| {
+            if let Some(background) = tree::background(art, template) {
+                drawn.spawn((background, within(insets)));
+            }
+            frame::around(drawn, art, &frame::look(&template.border));
+        });
+    insets
+}
+
 /// The title bar along the top of what lies inside the border, which then
 /// begins below it, with the window's title on it where the skin gives one.
 fn title(

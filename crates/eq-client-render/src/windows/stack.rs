@@ -226,10 +226,6 @@ impl SelectorButton {
     }
 }
 
-/// A selector button's label: the window's name and its key.
-#[derive(Component, Clone, Copy)]
-pub(super) struct SelectorLabel(pub(super) WindowId);
-
 /// Brings the window under a fresh click to the front: the frontmost of the
 /// open floating windows the pointer is over.
 pub(crate) fn raise(
@@ -446,36 +442,16 @@ pub(crate) fn hide(
     }
 }
 
-/// A window's name as the selector shows it: "Inventory" for "INVENTORY".
-pub(super) fn name(window: WindowId) -> String {
-    match window {
-        WindowId::Player => return "Player".into(),
-        WindowId::Target => return "Target".into(),
-        WindowId::ShortEffects => return "Short effects".into(),
-        _ => {}
-    }
-    let title = window.describe().title.to_lowercase();
-    let mut letters = title.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
-}
-
-/// Lights the selector's buttons whose windows are open, and names each
-/// window's key from the key map.
+/// Lights the selector's buttons whose windows are open. The EQ menu's
+/// entries light by their words instead.
 pub(crate) fn light_selector(
     shown: Res<Shown>,
     online: Res<crate::online::OnlineState>,
-    map: Res<crate::keys::KeyMap>,
-    mut buttons: Query<(&SelectorButton, &Interaction, &mut BackgroundColor)>,
-    mut labels: Query<(&SelectorLabel, &mut Text)>,
+    mut buttons: Query<
+        (&SelectorButton, &Interaction, &mut BackgroundColor),
+        Without<super::menu::Entry>,
+    >,
 ) {
-    for (SelectorLabel(window), mut text) in &mut labels {
-        let wanted = map.named(crate::keys::Act::Toggle(*window), &name(*window));
-        if text.0 != wanted {
-            text.0 = wanted;
-        }
-    }
     for (button, interaction, mut color) in &mut buttons {
         let wanted = theme::button(
             button.offered(online.world()),

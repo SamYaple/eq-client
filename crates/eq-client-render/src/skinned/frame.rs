@@ -4,7 +4,7 @@
 //! layout gives it, as a tab is as wide as its words.
 use super::to_f32;
 use bevy::prelude::*;
-use eq_client_assets::sidl::{FrameLook, Piece};
+use eq_client_assets::sidl::{Border, FrameLook, Piece};
 
 /// How far in from each edge of its node a frame reaches.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,6 +62,39 @@ pub(crate) fn insets(look: &FrameLook) -> Insets {
         bottom: height(&look.bottom_left)
             .max(height(&look.bottom))
             .max(height(&look.bottom_right)),
+    }
+}
+
+/// A window's border as such a frame, for a box as big as what it holds.
+pub(super) fn look(border: &Border) -> FrameLook {
+    let Border {
+        top_left,
+        top,
+        top_right,
+        right_top,
+        right,
+        right_bottom,
+        bottom_right,
+        bottom,
+        bottom_left,
+        left_top,
+        left,
+        left_bottom,
+    } = border.clone();
+    FrameLook {
+        top_left,
+        top,
+        top_right,
+        left_top,
+        left,
+        left_bottom,
+        right_top,
+        right,
+        right_bottom,
+        bottom_left,
+        bottom,
+        bottom_right,
+        middle: None,
     }
 }
 

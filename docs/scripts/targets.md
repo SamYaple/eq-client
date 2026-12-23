@@ -110,11 +110,17 @@ merchant action.
 
 ## Windows and lists
 
-- `window key`: click a window toggle, such as `inventory`, `spellbook`, `options` or `scripts`. The toggles live in the EQ menu; while it is closed the step first clicks the menu's own button (`button selector EQButton`), waits for the menu to open (up to a second), then clicks the entry; the script ends if the menu stays closed. Keyboard shortcuts such as the map's starting `press("M")` do not require the menu; saved bindings still apply.
-- In the open EQ menu, `click("button", "selector", "SELW_GuildToggleButton")`
+- `window key`: click a window toggle, such as `inventory`, `spellbook`, `options` or `scripts`. The toggles live in the EQ menu, most of them in a submenu. The step first clicks what shows the entry, if it does not show yet: the menu's own button (`button selector EQButton`), then the submenu's row. It waits up to a second for each to open, then clicks the entry; the script ends if one stays closed. Keyboard shortcuts such as the map's starting `press("M")` do not require the menu; saved bindings still apply.
+- The submenus' rows are `EQM_Navigation`, `EQM_Players`, `EQM_Actions`,
+  `EQM_Character` and `EQM_Tools`: in the open EQ menu,
+  `click("button", "selector", "EQM_Tools")` shows Tools.
+- `click("button", "selector", "EQM_CampAndQuit")` clicks Camp & Quit in the
+  open EQ menu, which camps and then closes the client.
+- `click("button", "selector", "SELW_GuildToggleButton")`
   and `click("button", "selector", "SELW_CombatSkillsToggleButton")` select
-  Guild and Combat Abilities. The window shortcuts `click("window", "guild")`
-  and `click("window", "combat-abilities")` open the menu first. On Titanium,
+  Guild and Combat Abilities. They open the menu and the submenu first, as the
+  window shortcuts `click("window", "guild")` and
+  `click("window", "combat-abilities")` do. On Titanium,
   Guild needs expansion-mask bit `0x10`. Combat Skills is available to warriors,
   paladins, rangers, shadow knights, monks, bards, rogues, beastlords and berserkers.
 - `click("window", "actions")` and `click("window", "actions-window")` both toggle the Actions window. Use `click("window", "hotbar")` for the first hotbar.
@@ -184,7 +190,7 @@ Save and Apply are independent.
 
 - `character number`: character slot 1 to 8.
 - `enter_world` or `quit_game`: character selection buttons.
-- `actions`: open the Actions window through its EQ menu entry, opening the menu first when it is closed, as `window key` does.
+- `actions`: open the Actions window through its EQ menu entry, opening the menu and its submenu first, as `window key` does.
 - `attack`: the attack control.
 - `ability combat number` or `ability abilities number`: a button counted from 1 on an Actions page.
   `right_click` on one, or `click` on an empty one, opens the skills

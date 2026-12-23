@@ -1073,9 +1073,7 @@ fn actions_window_alias_and_hotbar_click_their_own_menu_entries() {
         .unwrap();
         let (mut app, _, actions, hotbar) = fixture(steps);
         app.add_systems(Update, crate::windows::toggle);
-        app.world_mut()
-            .resource_mut::<crate::windows::menu::Menu>()
-            .open = true;
+        app.insert_resource(crate::windows::menu::Menu::showing(WindowId::ActionsWindow));
         app.world_mut()
             .entity_mut(actions)
             .insert(SelectorButton(WindowId::ActionsWindow));

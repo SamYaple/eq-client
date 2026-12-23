@@ -13,7 +13,8 @@ use eq_client_assets::{
     ui::Area,
 };
 
-fn background(
+/// A template's background, tiled over its node.
+pub(super) fn background(
     art: &mut crate::sheets::Art,
     template: &eq_client_assets::sidl::WindowTemplate,
 ) -> Option<ImageNode> {

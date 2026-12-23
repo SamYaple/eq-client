@@ -670,7 +670,7 @@ described in [Controls](controls.md#keyboard).
   choice on this visit. The next profile reports the server's value. P99 attended
   verification remains pending. Consent requires an explicit choice.
 - **Fast AA Purchase** skips the question when you select an offered rank in
-  Alternate Advancement in the EQ menu. This requires a Titanium session with
+  Alternate Advancement, under Character in the EQ menu. This requires a Titanium session with
   rank training enabled. The worker still checks the current rank, points,
   level and class. Explicit scripted training keeps its existing behavior.
   V or the EQ menu opens the Titanium AA window when the current character
@@ -684,7 +684,7 @@ described in [Controls](controls.md#keyboard).
   required theme balance. The server gives the item and changes the points
   through their ordinary updates.
 - **Fast Leadership Purchase** skips the question when you select the next rank
-  in Leadership in the EQ menu on Titanium with EQEmu. Group and raid points
+  in Leadership, under Character in the EQ menu, on Titanium with EQEmu. Group and raid points
   are separate. The displayed rank and balance update from the server's reply.
 
 All three Fast Purchase options start off and are saved per character.

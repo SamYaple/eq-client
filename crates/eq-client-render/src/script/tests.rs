@@ -370,59 +370,73 @@ fn a_menu_entry_click_opens_the_closed_menu_first_and_waits_for_it_once() {
     let actions = Step::HoldClick(ClickTarget::ActionsWindow, Duration::from_millis(300));
     let button = Step::Click(ClickTarget::Button("selector", "EQButton"));
     let released_at = Duration::from_secs(40);
+    let menu = Some("EQButton");
     for step in [&entry, &actions] {
-        let target = entry_target(step).unwrap();
-        let clicking = Some(MenuOpening::Clicking(target));
+        let (target, _) = entry_target(step).unwrap();
+        let opener = "EQButton";
+        let clicking = Some(MenuOpening::Clicking { target, opener });
         let released = Some(MenuOpening::Released {
             target,
+            opener,
             since: released_at,
         });
         assert_eq!(
-            opens_menu_first(step, false, None, Duration::ZERO),
-            Ok(MenuWait::OpenFirst)
+            opens_menu_first(step, menu, None, Duration::ZERO),
+            Ok(MenuWait::OpenFirst("EQButton"))
         );
         // Queuing or waiting for the pointer never spends response time.
         assert_eq!(
-            opens_menu_first(step, false, clicking, released_at),
+            opens_menu_first(step, menu, clicking, released_at),
             Ok(MenuWait::Opening)
         );
         assert_eq!(
-            opens_menu_first(step, false, released, released_at),
+            opens_menu_first(step, menu, released, released_at),
             Ok(MenuWait::Opening)
         );
         assert_eq!(
             opens_menu_first(
                 step,
-                false,
+                menu,
                 released,
                 released_at + Duration::from_millis(999)
             ),
             Ok(MenuWait::Opening)
         );
         assert_eq!(
-            opens_menu_first(step, false, released, released_at + MENU_OPEN_WAIT),
+            opens_menu_first(step, menu, released, released_at + MENU_OPEN_WAIT),
             Err("the EQ menu did not open for the click".into())
         );
         assert_eq!(
-            opens_menu_first(step, true, released, released_at + MENU_OPEN_WAIT),
+            opens_menu_first(step, None, released, released_at + MENU_OPEN_WAIT),
             Ok(MenuWait::Go)
+        );
+        // The menu open, its submenu is next, with a time of its own.
+        assert_eq!(
+            opens_menu_first(
+                step,
+                Some("EQM_Actions"),
+                released,
+                released_at + MENU_OPEN_WAIT
+            ),
+            Ok(MenuWait::OpenFirst("EQM_Actions"))
         );
     }
     // A different entry does not inherit another entry's old deadline.
     let another = Some(MenuOpening::Released {
         target: ClickTarget::ActionsWindow,
+        opener: "EQButton",
         since: Duration::ZERO,
     });
     assert_eq!(
-        opens_menu_first(&entry, false, another, released_at),
-        Ok(MenuWait::OpenFirst)
+        opens_menu_first(&entry, menu, another, released_at),
+        Ok(MenuWait::OpenFirst("EQButton"))
     );
     assert_eq!(
-        opens_menu_first(&button, false, None, released_at),
+        opens_menu_first(&button, menu, None, released_at),
         Ok(MenuWait::Go)
     );
     assert_eq!(
-        opens_menu_first(&Step::Wait(Duration::ZERO), false, another, released_at),
+        opens_menu_first(&Step::Wait(Duration::ZERO), menu, another, released_at),
         Ok(MenuWait::Go)
     );
 }
@@ -5119,12 +5133,40 @@ fn a_hover_glides_there_hovering_what_it_crosses_and_rests_on_its_control() {
 }
 
 #[test]
+fn a_hover_ends_as_the_window_under_it_closes() {
+    let mut app = pointing(vec![
+        Step::Hover(ClickTarget::Give),
+        Step::Wait(Duration::from_secs(1)),
+    ]);
+    let (give, _) = give_and_attack(&mut app);
+    for at in [0, 0, 250, 400] {
+        frame_at(&mut app, at);
+    }
+    assert_eq!(interaction(&app, give), Interaction::Hovered);
+    // The window closes: its node, above the control, leaves the layout.
+    let window = app
+        .world_mut()
+        .spawn(Node {
+            display: Display::None,
+            ..default()
+        })
+        .add_child(give)
+        .id();
+    frame_at(&mut app, 450);
+    assert_eq!(interaction(&app, give), Interaction::None);
+    // It opens again: the pointer no longer rests there.
+    app.world_mut().get_mut::<Node>(window).unwrap().display = Display::Flex;
+    frame_at(&mut app, 500);
+    assert_eq!(interaction(&app, give), Interaction::None);
+}
+
+#[test]
 fn a_window_click_prefers_the_menu_entry_over_the_same_action_in_the_hud() {
     for covered in [false, true] {
         let mut app = pointing(vec![Step::Click(ClickTarget::Toggle("spellbook"))]);
-        app.world_mut()
-            .resource_mut::<crate::windows::menu::Menu>()
-            .open = true;
+        app.insert_resource(crate::windows::menu::Menu::showing(
+            crate::windows::WindowId::Spellbook,
+        ));
         let spawn = |app: &mut App, at, stack| {
             app.world_mut()
                 .spawn((

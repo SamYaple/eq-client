@@ -1,0 +1,6 @@
+features:
+  - "The **EQ menu** now looks like the original's, with the skin's frame and icons, and submenus that open beside it. A tick marks each open window, and a row's tooltip gives its key."
+  - "**Camp & Quit** in the **EQ menu** camps your character and then closes the client."
+  - "**Scripts**, **Music Player** and **Advanced Options** are now under **EQ menu → Tools**."
+fixes:
+  - "The EQ button is no longer a plain square with Velious and other skins that name no picture for it. It has the default skin's picture there."

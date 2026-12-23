@@ -24,6 +24,14 @@ impl Gate {
         }
     }
 
+    /// The window whose entry a script calls by this name.
+    pub(crate) fn shown_by(id: &str) -> Option<WindowId> {
+        [Self::Guild, Self::CombatSkills]
+            .into_iter()
+            .find(|gate| gate.screen_id() == id)
+            .and_then(|_| button(id))
+    }
+
     pub(crate) fn offered(self, world: &ClientWorld) -> bool {
         if !world.connected() || world.player().is_none() {
             return false;

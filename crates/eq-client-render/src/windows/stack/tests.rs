@@ -483,16 +483,6 @@ fn floating_windows_drawn_take_places_only_among_those_drawn() {
 }
 
 #[test]
-fn every_window_the_eq_menu_lists_has_a_name() {
-    for id in WindowId::ALL
-        .into_iter()
-        .filter(|id| id.describe().toggle != super::super::Toggle::Never)
-    {
-        assert!(!name(id).trim().is_empty(), "{id:?} has no menu name");
-    }
-}
-
-#[test]
 fn confirmation_stays_above_entity_info_and_popups_in_world_and_at_login() {
     let mut app = crate::testing::app();
     app.add_systems(Update, restack);

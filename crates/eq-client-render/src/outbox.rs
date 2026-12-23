@@ -190,10 +190,17 @@ impl Needs {
 #[derive(Component)]
 pub(crate) struct Veil;
 
+/// A control whose words turn grey instead, so it gets no veil.
+#[derive(Component)]
+pub(crate) struct Unveiled;
+
+/// The controls just made that a veil goes over.
+type Veiled = (Added<Needs>, Without<Unveiled>);
+
 /// Puts a veil over each new control that needs something, shown only while
 /// the session does not offer it. A control the client does not have yet
 /// is already drawn disabled, so it gets none.
-pub(crate) fn veil(mut commands: Commands, added: Query<(Entity, &Needs), Added<Needs>>) {
+pub(crate) fn veil(mut commands: Commands, added: Query<(Entity, &Needs), Veiled>) {
     for (control, needs) in &added {
         if *needs == Needs::Missing {
             continue;

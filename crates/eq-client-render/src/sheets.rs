@@ -127,6 +127,13 @@ impl Art<'_> {
         self.cut(&piece)
     }
 
+    /// A cell of one of the skin's grids of pictures, such as the EQ menu's
+    /// `A_MenuIcons`.
+    pub(crate) fn cell(&mut self, grid: &str, index: u32) -> Option<ImageNode> {
+        let cell = self.library()?.named_grid(grid)?.cell(index)?;
+        self.cut(&cell)
+    }
+
     /// Whether artwork needs to be resolved again for a newly selected skin.
     pub(crate) fn skin_changed(&self) -> bool {
         self.skin.is_changed() || self.settings.is_changed()

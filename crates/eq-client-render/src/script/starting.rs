@@ -127,8 +127,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         // A window the EQ menu doesn't list ends the script before the menu is
         // opened, so a failed entry never leaves the menu open behind it.
         if !menu.open
-            && let Some(ClickTarget::Toggle(key)) = entry_target(&step)
-            && let Some(id) = crate::windows::WindowId::named(key)
+            && let Some((ClickTarget::Toggle(key), id)) = entry_target(&step)
             && !crate::windows::menu::lists(
                 id,
                 front.screen(&*online) == crate::login::Screen::World,
@@ -139,16 +138,16 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             script.stop(&mut *keys, &mut *mouse, &reason);
             return;
         }
-        // An entry of the closed EQ menu: the script opens the menu with its own
-        // button first, as a player would, then comes back to the entry.
-        let (step, authored) = match opens_menu_first(&step, menu.open, script.menu_opening, now) {
-            Ok(MenuWait::OpenFirst) => {
-                script.menu_opening = entry_target(&step).map(MenuOpening::Clicking);
+        // An entry of the EQ menu that does not show: the script opens the menu
+        // with its own button first, and then the entry's submenu, as a player
+        // would, and comes back to the entry.
+        let opener = entry_target(&step).and_then(|(_, window)| menu.opener(window));
+        let (step, authored) = match opens_menu_first(&step, opener, script.menu_opening, now) {
+            Ok(MenuWait::OpenFirst(opener)) => {
+                script.menu_opening =
+                    entry_target(&step).map(|(target, _)| MenuOpening::Clicking { target, opener });
                 script.steps.push_front(QueuedStep { step, line });
-                (
-                    Step::Click(ClickTarget::Button("selector", "EQButton")),
-                    false,
-                )
+                (Step::Click(ClickTarget::Button("selector", opener)), false)
             }
             Ok(MenuWait::Opening) => {
                 // The menu opens a frame or more after the button's release.

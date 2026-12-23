@@ -151,7 +151,7 @@ original with no choice to make.
 ## Scripts
 
 Scripts automate sequences of actions with the character you are playing.
-Choose Scripts from the EQ menu at the bottom right. The Scripts window has an
+Choose Tools, then Scripts, from the EQ menu at the bottom right. The Scripts window has an
 editor, a view of the running script, and Help, which shows the same
 [script guide](docs/scripts/README.md) that is on GitHub.
 

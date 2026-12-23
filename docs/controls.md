@@ -160,14 +160,20 @@ closes it (0x5422b5); with the option off it only follows the player.
 
 ## Camera and windows
 
-The **EQ menu** at the bottom right opens and hides windows, including Map,
-Options and Scripts. Lit squares mark windows currently shown; each entry also
-shows its assigned shortcut. Choose an entry, click outside, or press Escape to
-close the menu. Escape closes this menu before another window. The button shows
-once you are in a world, not on the login or character screens. Its artwork
-comes from your installed skin; a text button is used if it is unavailable.
-The button is semi-transparent and stays behind movable windows, so a window
-dragged over it receives the pointer instead. Its popup opens above the windows.
+The **EQ menu** at the bottom right opens and hides windows, laid out like the
+original's. Rows with an arrow open a submenu when you point at or click them:
+Navigation, Players, Actions, Character, and Tools, which holds the windows only
+this client has, such as Scripts. A tick marks each window currently shown. A
+row's tooltip gives its assigned shortcut. **Camp & Quit** does what
+`/camp desktop` does. Choose an entry, click outside, or press Escape to close
+the menu. Escape closes this menu before another window. The button shows once
+you are in a world, not on the login or character screens.
+
+The menu's frame and pictures come from your installed skin, or from the default
+skin where yours names none. So does the EQ button's picture; a text button is
+used if neither has one. The button is semi-transparent and stays behind movable
+windows, so a window dragged over it receives the pointer instead. Its popup
+opens above the windows.
 
 While Stay in Melee Range has locked a target, hold the right mouse button to
 rotate the camera independently. The character keeps facing the target. The

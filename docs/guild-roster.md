@@ -1,6 +1,6 @@
 # Guild roster
 
-Open **Guild** from the EQ menu. The list shows received names,
+Open **Guild** from the EQ menu, under **Players**. The list shows received names,
 levels, classes, ranks, online status, zones and public notes. The installed
 `EQUI_GuildManagementWnd.xml` supplies its frame, list and scrollbar when
 available; otherwise the client supplies a fallback. Movement, minimization,
