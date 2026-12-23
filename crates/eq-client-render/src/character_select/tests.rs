@@ -97,6 +97,36 @@ fn a_creation_answer_is_not_replayed_on_later_lists_or_initial_connection() {
     assert_eq!(selection.chosen(), Some(0));
     assert!(!selection.entering());
 }
+
+#[test]
+fn a_list_starts_on_the_character_last_played_unless_one_was_highlighted() {
+    let names = || vec![listed(0, "One", None), listed(4, "Two", None)];
+    let started = |last: Option<&str>| {
+        let mut selection = Selection::new(7, names());
+        selection.start_on(last);
+        assert!(!selection.unsettled());
+        selection.chosen()
+    };
+    assert_eq!(started(Some("Two")), Some(4));
+    assert_eq!(started(Some("Gone")), Some(0));
+    assert_eq!(started(None), Some(0));
+
+    // A character just created, and one the server would not let in.
+    let answer = eq_client_core::world::Creation {
+        count: 1,
+        name: "One".into(),
+        outcome: eq_client_core::creation::CreationOutcome::Created,
+    };
+    let previous = Selection::from_list(&creation_list(7, vec![]), None, None);
+    let list = creation_list(8, names());
+    let mut created = Selection::from_list(&list, Some(&previous), Some(&answer));
+    let mut refused = Selection::new(7, names());
+    refused.refused_entry(7, 0, None, std::time::Instant::now());
+    for selection in [&mut created, &mut refused] {
+        selection.start_on(Some("Two"));
+        assert_eq!(selection.chosen(), Some(0));
+    }
+}
 use bevy::window::PrimaryWindow;
 
 fn listed(slot: u8, name: &str, zone_id: Option<u32>) -> CharacterChoice {

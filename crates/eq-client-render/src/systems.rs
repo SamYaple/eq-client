@@ -267,6 +267,7 @@ pub(super) fn schedule(app: &mut App) {
                 login::watch,
                 online::tick,
                 select_preview::remember,
+                select_preview::start_on_last_played,
             )
                 .chain()
                 .in_set(Stage::Receive),

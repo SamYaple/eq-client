@@ -1,0 +1,2 @@
+fixes:
+  - "Character selection starts on the character you last played on that server. It used to start on the first in the list every time."

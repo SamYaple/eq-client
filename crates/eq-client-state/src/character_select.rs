@@ -19,6 +19,8 @@ pub struct Selection {
     pub entries: Vec<CharacterChoice>,
     /// The slot highlighted.
     pub selected: Option<u8>,
+    /// Whether nothing has settled the highlight since the list arrived.
+    unsettled: bool,
     /// Whether Enter World was asked for.
     pub submitted: bool,
     /// The line the screen shows under the list.
@@ -31,7 +33,7 @@ pub struct Selection {
 
 impl Selection {
     /// A list as it arrives, with its first character highlighted, so the
-    /// screen shows a character at once (inferred, 6.255).
+    /// screen shows a character at once, until [`Self::start_on`] settles it.
     #[must_use]
     pub fn new(id: u64, entries: Vec<CharacterChoice>) -> Self {
         Self {
@@ -41,6 +43,7 @@ impl Selection {
             held: false,
             unavailable: Vec::new(),
             selected: entries.first().map(|entry| entry.slot),
+            unsettled: true,
             entries,
             submitted: false,
             message: String::new(),
@@ -116,19 +119,43 @@ impl Selection {
         }
     }
 
+    /// Highlights a slot, and keeps it over the character last played.
+    pub const fn highlight(&mut self, slot: u8) {
+        self.selected = Some(slot);
+        self.unsettled = false;
+    }
+
+    /// Whether the list still waits for [`Self::start_on`].
+    #[must_use]
+    pub const fn unsettled(&self) -> bool {
+        self.unsettled
+    }
+
+    /// Starts a list that just arrived on the character last played, or on
+    /// its first where that one is not listed. Does nothing once a player, a
+    /// script or a server's answer has highlighted one.
+    pub fn start_on(&mut self, last_played: Option<&str>) {
+        if self.unsettled {
+            self.unsettled = false;
+            if let Some(name) = last_played {
+                self.choose_exact(name);
+            }
+        }
+    }
+
     /// Highlights the one character with exactly this name; false if none or several.
     pub fn choose_exact(&mut self, name: &str) -> bool {
         if self.submitted || self.held {
             return false;
         }
         let mut entries = self.entries.iter().filter(|entry| entry.name == name);
-        let Some(entry) = entries.next() else {
+        let Some(slot) = entries.next().map(|entry| entry.slot) else {
             return false;
         };
         if entries.next().is_some() {
             return false;
         }
-        self.selected = Some(entry.slot);
+        self.highlight(slot);
         true
     }
 
@@ -202,8 +229,8 @@ impl Selection {
             .iter()
             .find(|entry| entry.name.eq_ignore_ascii_case(name))
             .map(|entry| entry.slot);
-        if slot.is_some() && !self.submitted {
-            self.selected = slot;
+        if let Some(slot) = slot.filter(|_| !self.submitted) {
+            self.highlight(slot);
         }
         slot.is_some()
     }
@@ -239,7 +266,7 @@ impl Selection {
             return;
         };
         let zone = entry.zone_id.map(|id| id & 0xffff);
-        self.selected = Some(slot);
+        self.highlight(slot);
         self.unavailable.clear();
         let mut show = |id, seconds| {
             if let Some(text) = messages.and_then(|messages| messages.argument_free(id)) {

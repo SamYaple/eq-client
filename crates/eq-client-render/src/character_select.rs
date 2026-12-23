@@ -162,7 +162,7 @@ pub(super) fn update(
                 Action::Choose(slot) => {
                     selection.message.clear();
                     if selection.entries.iter().any(|entry| entry.slot == *slot) {
-                        selection.selected = Some(*slot);
+                        selection.highlight(*slot);
                     } else if selection.can_create_at(*slot) {
                         editor.open(selection, world);
                     }
@@ -189,7 +189,7 @@ pub(super) fn update(
                         (index + 1) % count
                     }
                 });
-                selection.selected = Some(selection.entries[next].slot);
+                selection.highlight(selection.entries[next].slot);
             }
         }
         // The Delete key as a shortcut to the confirmation is this client's

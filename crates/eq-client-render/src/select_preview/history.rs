@@ -1,6 +1,9 @@
 //! Private last-known positions and looks for selection scenes, never gameplay
 //! placement.
-use crate::{ViewerSettings, login::FrontEnd, online::OnlineState, profile_files};
+use crate::{
+    ViewerSettings, character_select::Selection, login::FrontEnd, online::OnlineState,
+    profile_files,
+};
 use bevy::prelude::*;
 use eq_client_core::{PlayerState, WorldPosition, outfit::Appearance};
 use std::{
@@ -17,7 +20,8 @@ const COORDINATE_LIMIT: f32 = 1_000_000.0;
 
 /// The folder of every record, in the settings directory.
 const FOLDER: &str = "select-locations-v1";
-/// Names the record of the character last played, on any login profile.
+/// Names the records of the characters last played, one for each login profile
+/// and world, the latest first.
 const LAST_PLAYED: &str = "last-played.txt";
 
 /// The login profile, the world and the character, by their exact names.
@@ -170,7 +174,7 @@ pub(crate) struct History {
     last_played: profile_files::Store,
 }
 
-/// The file naming the character last played. [`History::stores`] has the
+/// The file naming the characters last played. [`History::stores`] has the
 /// characters' own.
 impl AsMut<profile_files::Store> for History {
     fn as_mut(&mut self) -> &mut profile_files::Store {
@@ -283,9 +287,17 @@ impl History {
         self.last_played.retry(now);
     }
 
-    /// Notes whose record is the last one played.
+    /// Notes whose record is the last one played, on its login profile and
+    /// world and of them all. The oldest go when the file is full.
     fn played(&mut self, root: Option<&std::path::PathBuf>, key: &Key, now: Instant) {
-        let text = serde_json::to_string(&(1, key)).expect("names are JSON");
+        let mut keys = self.latest(root);
+        keys.retain(|(scope, world, _)| (scope, world) != (&key.0, &key.1));
+        keys.insert(0, key.clone());
+        let mut text = encode_latest(&keys);
+        while text.len() > FILE_BYTES && keys.len() > 1 {
+            keys.pop();
+            text = encode_latest(&keys);
+        }
         self.last_played_store(root)
             .save(LAST_PLAYED.to_owned(), text, now);
     }
@@ -302,16 +314,50 @@ impl History {
         store
     }
 
+    /// The character last played on each login profile and world, the latest
+    /// first; none where the file is missing or unreadable.
+    fn latest(&mut self, root: Option<&std::path::PathBuf>) -> Vec<Key> {
+        self.last_played_store(root)
+            .load_bounded(LAST_PLAYED, FILE_BYTES)
+            .ok()
+            .flatten()
+            .map_or_else(Vec::new, |text| decode_latest(&text))
+    }
+
+    /// The name of the character last played on this login profile and world.
+    fn last_played_on(
+        &mut self,
+        root: Option<&std::path::PathBuf>,
+        scope: &str,
+        world: &str,
+    ) -> Option<String> {
+        self.latest(root)
+            .into_iter()
+            .find(|key| key.0 == scope && key.1 == world)
+            .map(|(_, _, character)| character)
+    }
+
+    /// Settles a waiting list, once its world is named.
+    fn start_list(
+        &mut self,
+        root: Option<&std::path::PathBuf>,
+        front: &FrontEnd,
+        online: &mut OnlineState,
+    ) {
+        let (Some(scope), Some(world)) = (front.location_scope(), online.world().world_name())
+        else {
+            return;
+        };
+        let name = self.last_played_on(root, scope, world);
+        if let Some(selection) = online.selection.as_mut() {
+            selection.start_on(name.as_deref());
+        }
+    }
+
     /// The character last played on any login profile. None before one has
     /// played, or where its record or its look is missing or unreadable.
     pub(crate) fn last_played(&mut self, root: Option<&std::path::PathBuf>) -> Option<LastPlayed> {
-        let text = self
-            .last_played_store(root)
-            .load_bounded(LAST_PLAYED, FILE_BYTES)
-            .ok()??;
-        let (1, key) = serde_json::from_str::<(u8, Key)>(&text).ok()? else {
-            return None;
-        };
+        let key = self.latest(root).into_iter().next()?;
         let Location {
             zone,
             position,
@@ -328,6 +374,22 @@ impl History {
             gender: look.gender,
             look: look.worn(),
         })
+    }
+}
+
+/// Version 1 named one character, version 2 names one for each login profile
+/// and world.
+fn encode_latest(keys: &[Key]) -> String {
+    serde_json::to_string(&(2, keys)).expect("names are JSON")
+}
+
+fn decode_latest(text: &str) -> Vec<Key> {
+    if let Ok((2, keys)) = serde_json::from_str::<(u8, Vec<Key>)>(text) {
+        return keys;
+    }
+    match serde_json::from_str::<(u8, Key)>(text) {
+        Ok((1, key)) => vec![key],
+        _ => Vec::new(),
     }
 }
 
@@ -430,6 +492,28 @@ pub(crate) fn remember(
     );
 }
 
+/// Highlights the character last played on this login profile and world when
+/// the world's list arrives, before the preview loads anyone's zone. The
+/// list can arrive before the world's name, and then waits for it.
+///
+/// The official client highlights a saved place in the list, one for all
+/// servers and accounts, or the first where that slot is empty (from the
+/// program, 0x4520e5 and 0x4f1a03). It saves the place on Enter World
+/// (0x4aa52b). A character's name for each login profile and world is this
+/// client's (labelled departure `last-character-by-world`).
+pub(crate) fn start_on_last_played(
+    settings: Res<ViewerSettings>,
+    front: Res<FrontEnd>,
+    mut online: ResMut<OnlineState>,
+    mut history: ResMut<History>,
+) {
+    // Touch the shared state only for a list that waits.
+    if online.selection.as_ref().is_some_and(Selection::unsettled) {
+        let root = settings.0.settings_directory.as_ref();
+        history.start_list(root, &front, &mut online);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,6 +564,16 @@ mod tests {
 
     fn key(scope: &str, world: &str, character: &str) -> Key {
         (scope.into(), world.into(), character.into())
+    }
+
+    fn listed(slot: u8, name: &str) -> eq_client_core::CharacterChoice {
+        eq_client_core::CharacterChoice {
+            slot,
+            name: name.into(),
+            level: None,
+            zone_id: None,
+            look: None,
+        }
     }
 
     fn folder() -> std::path::PathBuf {
@@ -654,7 +748,7 @@ mod tests {
         // Leaving the world forgets nobody.
         history.observe(Some(&root), None, now);
         let noted = std::fs::read_to_string(root.join(FOLDER).join(LAST_PLAYED)).unwrap();
-        assert_eq!(noted, "[1,[\"scope\",\"World\",\"Two\"]]");
+        assert_eq!(noted, "[2,[[\"scope\",\"World\",\"Two\"]]]");
         assert_eq!(history.stores().count(), 2);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -686,6 +780,8 @@ mod tests {
             "not json",
             "[1,[\"scope\",\"World\"]]",
             "[2,[\"scope\",\"World\",\"Two\"]]",
+            "[2,[]]",
+            "[3,[[\"scope\",\"World\",\"Two\"]]]",
             // Nobody's record, then one from before looks were saved.
             "[1,[\"scope\",\"World\",\"Nobody\"]]",
             "[1,[\"scope\",\"World\",\"One\"]]",
@@ -693,6 +789,107 @@ mod tests {
             std::fs::write(&file, text).unwrap();
             assert_eq!(played(&mut History::default()), None, "{text}");
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn each_login_profile_and_world_keeps_its_own_character_last_played() {
+        let root = folder();
+        let now = Instant::now();
+        let mut history = History::default();
+        for (scope, world, character) in [
+            ("a", "World", "One"),
+            ("a", "Other", "Two"),
+            ("b", "World", "Three"),
+            ("a", "World", "Four"),
+        ] {
+            let entry = (key(scope, world, character), point("qeynos", 1.0));
+            history.observe(Some(&root), Some(entry), now);
+        }
+        let mut restarted = History::default();
+        for (scope, world, character) in [
+            ("a", "World", Some("Four")),
+            ("a", "Other", Some("Two")),
+            ("b", "World", Some("Three")),
+            ("b", "Other", None),
+            ("a", "world", None),
+        ] {
+            let last = restarted.last_played_on(Some(&root), scope, world);
+            assert_eq!(last.as_deref(), character, "{scope} {world}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_from_before_one_character_for_each_world_is_still_read() {
+        let root = folder();
+        let folder = root.join(FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(LAST_PLAYED);
+        std::fs::write(&file, "[1,[\"scope\",\"World\",\"One\"]]").unwrap();
+        let mut history = History::default();
+        let last =
+            |history: &mut History, world| history.last_played_on(Some(&root), "scope", world);
+        assert_eq!(last(&mut history, "World").as_deref(), Some("One"));
+        let entry = (key("scope", "Other", "Two"), point("qeynos", 1.0));
+        history.observe(Some(&root), Some(entry), Instant::now());
+        assert_eq!(last(&mut history, "World").as_deref(), Some("One"));
+        assert_eq!(last(&mut history, "Other").as_deref(), Some("Two"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_full_file_drops_the_worlds_played_longest_ago() {
+        let root = folder();
+        let now = Instant::now();
+        let mut history = History::default();
+        let world = |number: usize| format!("{number}-{}", "w".repeat(200));
+        for number in 0..40 {
+            let entry = (key("scope", &world(number), "One"), point("qeynos", 1.0));
+            history.observe(Some(&root), Some(entry), now);
+        }
+        let text = std::fs::read_to_string(root.join(FOLDER).join(LAST_PLAYED)).unwrap();
+        assert!(text.len() <= FILE_BYTES);
+        let mut last = |number| history.last_played_on(Some(&root), "scope", &world(number));
+        assert_eq!(last(39).as_deref(), Some("One"));
+        assert_eq!(last(0), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_list_starts_on_the_character_last_played_once_its_world_is_named() {
+        let root = folder();
+        let mut history = History::default();
+        let played = (key("scope", "World", "Two"), point("qeynos", 1.0));
+        history.observe(Some(&root), Some(played), Instant::now());
+        let front = crate::login::testing::scoped("scope");
+        let mut online = OnlineState::new(true);
+        let mut started = |online: &mut OnlineState| {
+            history.start_list(Some(&root), &front, online);
+            online.selection.as_ref().unwrap().chosen()
+        };
+        let list = |id, names: &[&str]| {
+            let entries = (0..).zip(names).map(|(slot, name)| listed(slot, name));
+            Some(Selection::new(id, entries.collect()))
+        };
+        online.selection = list(1, &["One", "Two"]);
+        assert_eq!(started(&mut online), Some(0));
+        testing::news(
+            &mut online,
+            [eq_client_core::WorldEvent::WorldName {
+                short_name: "World".into(),
+            }],
+        );
+        assert_eq!(started(&mut online), Some(1));
+        // The player's own choice stays.
+        online.selection.as_mut().unwrap().highlight(0);
+        assert_eq!(started(&mut online), Some(0));
+        // The next list starts on the character again, and one without that
+        // character on its first.
+        online.selection = list(2, &["One", "Two"]);
+        assert_eq!(started(&mut online), Some(1));
+        online.selection = list(3, &["One", "Three"]);
+        assert_eq!(started(&mut online), Some(0));
         std::fs::remove_dir_all(root).unwrap();
     }
 

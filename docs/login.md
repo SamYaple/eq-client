@@ -47,6 +47,10 @@ actions have been handled. Leaving character selection returns to login, not
 the world list: the original login session has ended and the password is not
 retained. Login failures leave their reason visible for another attempt.
 
+Character selection starts on the character last played with this login profile on
+this world, or on the first in the list if there is none or it is gone. A character
+just created comes first.
+
 Character selection previews the chosen character's dressed model standing in
 its zone, on every server type the client supports. If this login profile has a
 saved in-world location for that exact world and character, and the character

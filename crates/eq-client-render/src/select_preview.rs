@@ -11,7 +11,7 @@ use eq_client_core::{outfit::Appearance, select_spots::Spots};
 
 mod history;
 mod input;
-pub(super) use history::{History, LastPlayed, remember};
+pub(super) use history::{History, LastPlayed, remember, start_on_last_played};
 pub(super) use input::orbit_input;
 
 /// How fast the camera circles a character shown at select by itself, in
