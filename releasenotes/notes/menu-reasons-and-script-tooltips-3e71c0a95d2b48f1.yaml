@@ -1,0 +1,3 @@
+fixes:
+  - "The greyed-out **Combat Abilities** entry of the **EQ menu** now says that your class has none, not that the server lacks them."
+  - "A script that hovers a control shows its tooltip at the script's own pointer, not at your mouse."

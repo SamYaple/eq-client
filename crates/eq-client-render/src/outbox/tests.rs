@@ -277,6 +277,15 @@ fn a_control_the_client_lacks_keeps_the_skins_look_and_its_own_reason() {
 }
 
 #[test]
+fn a_window_only_some_classes_have_blames_the_class_not_the_server() {
+    use crate::windows::selector::Gate;
+    let reason = Needs::Selector(Gate::CombatSkills).reason();
+    assert_eq!(reason, "Your class has no combat abilities");
+    // The guild window is missing for want of an expansion on the server.
+    assert_eq!(Needs::Selector(Gate::Guild).reason(), UNAVAILABLE);
+}
+
+#[test]
 fn what_the_session_leaves_to_the_player_waits_for_their_setting() {
     use eq_client_core::{options::Toggle, qol::Fix};
     let mut world = admitted_with(vec![Capability::Talking], vec![Capability::Map]);

@@ -5133,6 +5133,36 @@ fn a_hover_glides_there_hovering_what_it_crosses_and_rests_on_its_control() {
 }
 
 #[test]
+fn a_hover_shows_its_tooltip_at_the_scripts_pointer_not_the_players() {
+    let mut app = pointing(vec![
+        Step::Hover(ClickTarget::Give),
+        Step::Wait(Duration::from_secs(2)),
+    ]);
+    app.add_systems(Startup, crate::tooltip::spawn)
+        .add_systems(Update, crate::tooltip::show.after(drive));
+    let (give, _) = give_and_attack(&mut app);
+    app.world_mut()
+        .entity_mut(give)
+        .insert(crate::tooltip::Tooltip("Give".into()));
+    app.world_mut()
+        .query_filtered::<&mut Window, With<PrimaryWindow>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(20.0, 30.0)));
+    for at in [0, 0, 250, 400, 1000] {
+        frame_at(&mut app, at);
+    }
+    assert_eq!(script_pointer(&app), Some(Vec2::new(240.0, 360.0)));
+    let tip = app
+        .world_mut()
+        .query_filtered::<&Node, With<crate::tooltip::TooltipBox>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(tip.display, Display::Flex);
+    assert_eq!((tip.left, tip.top), (px(254), px(378)));
+}
+
+#[test]
 fn a_hover_ends_as_the_window_under_it_closes() {
     let mut app = pointing(vec![
         Step::Hover(ClickTarget::Give),

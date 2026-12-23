@@ -171,8 +171,11 @@ impl Needs {
                 "This session has not reported a supported corpse auto-consent preference."
                     .to_owned()
             }
+            Self::Selector(crate::windows::selector::Gate::CombatSkills) => {
+                "Your class has no combat abilities".to_owned()
+            }
             Self::Capability(_)
-            | Self::Selector(_)
+            | Self::Selector(crate::windows::selector::Gate::Guild)
             | Self::InteractiveAa
             | Self::RaidLeader
             | Self::RaidLooter

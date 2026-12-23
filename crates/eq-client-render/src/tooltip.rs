@@ -95,8 +95,9 @@ impl HoverClock {
 }
 
 /// Shows the hovered control's tooltip beside the pointer; a control the
-/// session does not offer says so instead. A control hovered with no pointer
-/// over the window, as a script hovers one, has it beside its middle.
+/// session does not offer says so instead. The pointer is the script's while a
+/// script points, wherever the player's rests; with neither over the window,
+/// the tooltip is beside the control's middle.
 pub(crate) fn show(
     (online, options, settings): (
         Res<super::online::OnlineState>,
@@ -108,7 +109,10 @@ pub(crate) fn show(
         Local<HoverClock>,
         Option<ResMut<crate::button_trace::Tip>>,
     ),
-    windows: Query<&Window, With<PrimaryWindow>>,
+    (windows, pointer): (
+        Query<&Window, With<PrimaryWindow>>,
+        crate::windows::pointer::Pointer,
+    ),
     scale: Option<Res<UiScale>>,
     controls: Controls,
     mut boxes: Query<
@@ -141,9 +145,10 @@ pub(crate) fn show(
         .filter(|(_, line, _, _)| !line.is_empty());
     // Where the pointer is and how big the window is, as the UI lays out.
     let window = windows.single().ok();
-    let pointer = window
-        .and_then(Window::cursor_position)
-        .map(|at| at / factor)
+    let pointer = pointer
+        .point()
+        .zip(window)
+        .map(|(point, window)| point.at / window.scale_factor() / factor)
         .or_else(|| hovered.as_ref().and_then(|(_, _, middle, _)| *middle));
     let (Some((target, line, _, (button, original))), Some(pointer), Some(window)) =
         (hovered, pointer, window)
