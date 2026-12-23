@@ -862,13 +862,12 @@ fn load_object_placements(
         .filter_map(|(object, actor)| {
             let model_name = object.model_name()?.to_owned();
             let (x, y, z) = object.center();
-            let (rotation_x, rotation_y, rotation_z) = object.rotation();
             let (_, uniform_scale) = object.scale();
             let uniform_scale = nonzero_scale(uniform_scale);
             Some(ObjectPlacement {
                 model_name,
                 translation: render([x, y, z]),
-                rotation: placement_rotation([rotation_x, rotation_y, rotation_z]),
+                rotation: placement_rotation(actor),
                 scale: [uniform_scale; 3],
                 light: placement_light(doc, actor),
             })
@@ -1363,12 +1362,17 @@ fn render(vector: [f32; 3]) -> [f32; 3] {
     eq_client_axes::from_wld(wld(vector)).to_array()
 }
 
-/// Converts libeq's placement rotation, Euler angles in degrees about its
-/// swapped axes, to an `(x, y, z, w)` quaternion in the renderer's frame.
-fn placement_rotation(degrees: [f32; 3]) -> [f32; 4] {
-    let [x, y, z] = degrees.map(f32::to_radians);
-    let swapped = Mat3::from_quat(Quat::from_euler(EulerRot::XYZ, x, y, z));
-    let rotation = Quat::from_mat3(&(LIBEQ_AXES * swapped * LIBEQ_AXES));
+/// A placed object's rotation, an `(x, y, z, w)` quaternion in the renderer's
+/// frame. The file gives its turn, its pitch and its roll in 512ths of a
+/// circle. An object rolls about its own X, pitches about its own Y with a
+/// positive angle raising its X, and turns to its heading last, as every actor
+/// does (`EQGraphicsDX9.dll` `0x1018fd90`).
+fn placement_rotation(actor: &libeq::wld::parser::Actor) -> [f32; 4] {
+    let [turn, pitch, roll] = actor.location.as_ref().map_or([0.0; 3], |at| {
+        [at.rotate_z, at.rotate_y, at.rotate_x]
+            .map(|angle| angle / eq_client_axes::FULL_TURN * std::f32::consts::TAU)
+    });
+    let rotation = Quat::from_euler(EulerRot::ZYX, turn, -pitch, roll);
     eq_client_axes::wld_rotation(rotation).to_array()
 }
 

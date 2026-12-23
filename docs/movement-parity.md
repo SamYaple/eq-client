@@ -356,6 +356,7 @@ The clear-water surface continuation uses the existing native swim calibration a
 | [R] | One dynamics update per frame: gravity, select the stored medium, drag, negligible clear, input, then move. Horizontal forward input is not multiplied by the pitch cosine. | `0x4bfe0f` |
 | [R] | Unsupported dry surface frames keep 0.99 on both axes, add gravity and no new input. | `0x4bfe0f` |
 | [R] | Move first, then refresh liquid for the next frame; a medium crossing does not discard elapsed frame time. | `0x48ba76`, `0x489b0a` |
+| [R] | A point exactly on a plane that splits a zone's regions is on its front side, in every region query: a body resting on the water's plane is on the side its normal shows. | `EQGraphicsDX9.dll` `0x1018aea0`, `0x1018af7e` |
 | [I] | The client keeps its fixed 1/60 second water clock (6.483), across both media and eligible accepted requests. Rendering FPS and network cadence do not select another clock. | Clock is a client inference from the per-frame `0x4bfe0f` step. |
 | [R] | While the swim or tread pose plays with the origin dry, a rise slower than one unit a tick is cleared after damping, so a swimmer looking up slides along the surface. The pose holds until the soles are dry; then the body keeps its rise until the origin is wet again. | `0x4c08ad`-`0x4c08fa`, pose from `0x44fa8f` and `0x450022` |
 | [I] | The existing conservative ordinary-entry cap remains at ownership seams; internal wet/air refreshes do not add a clamp or a new update. | Client modeling choice alongside `0x4bfe0f`. |

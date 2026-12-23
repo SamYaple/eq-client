@@ -245,6 +245,7 @@ fn a_click_point_lies_on_the_door_as_drawn_mid_swing() {
         slide: 0.0,
         definition: definition.clone(),
         collider: None,
+        bridge: None,
     };
     // A ray from in front of the door, at one unit up and one across.
     let ray = Ray3d::new(Vec3::new(1.0, 1.0, 20.0), Dir3::NEG_Z);
@@ -303,6 +304,19 @@ fn a_route_opens_every_door_that_moves_out_of_the_way() {
         Solidity::of(26, 212),
         GameDialect::Titanium
     ));
+    // A drawbridge is lowered and walked over; a lever or a pendulum tips too
+    // and opens no way.
+    for (open_type, bridge) in [
+        (30, true),
+        (35, true),
+        (36, true),
+        (40, false),
+        (130, false),
+    ] {
+        let door = of(open_type);
+        let usable = usable(&door, GameDialect::Titanium);
+        assert_eq!(usable, bridge, "{open_type}");
+    }
     // A lift carries the player, a button gives by a unit, and the rest
     // don't move in any way known.
     assert!(!usable(&of(59), GameDialect::Titanium));
@@ -313,6 +327,38 @@ fn a_route_opens_every_door_that_moves_out_of_the_way() {
         let fraction = passage_fraction(&door, GameDialect::Titanium, 0.0, (10.0, None));
         assert_eq!(fraction, None);
     }
+}
+
+#[test]
+fn a_drawbridge_is_known_lying_down_while_it_still_stands_up() {
+    use eq_client_core::movement::CollisionWorld;
+    // A leaf 20 tall over its foot, 10 wide, facing the model's +X.
+    let model = Model {
+        primitives: Vec::new(),
+        collision: vec![
+            [[0.0, 0.0, -5.0], [0.0, 20.0, -5.0], [0.0, 20.0, 5.0]],
+            [[0.0, 0.0, -5.0], [0.0, 20.0, 5.0], [0.0, 0.0, 5.0]],
+        ],
+        pick: Vec::new(),
+        radius: None,
+    };
+    let door = Door {
+        open_type: 30,
+        ..sliding_door()
+    };
+    let of = |door: &Door, generation| lowered(door, Solidity::BOTH, generation, &model);
+    let lying = of(&door, GameDialect::Titanium).unwrap();
+    let mut world = CollisionWorld::new([[[0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]]).unwrap();
+    world.set_door_obstacles(vec![(door.id, Arc::clone(&lying))]);
+    let (_, low, high) = world.door_bounds()[0];
+    assert!((high - low).abs_diff_eq(Vec3::new(20.0, 0.0, 10.0), 1e-3));
+    let open = turn_of(&door, GameDialect::Titanium).unwrap().by;
+    let drawn = posed(&door, open, Vec3::ZERO).transform_point(Vec3::Y * 20.0);
+    assert!(drawn.x.abs() > 19.9 && drawn.y.abs() < 1e-3, "{drawn}");
+    assert!((low - drawn).x.abs() < 1e-3 || (high - drawn).x.abs() < 1e-3);
+    // Neither a door that slides nor a client with other rules has one.
+    assert!(of(&sliding_door(), GameDialect::Titanium).is_none());
+    assert!(of(&door, GameDialect::EqMac).is_none());
 }
 
 fn sliding_door() -> Door {

@@ -6,6 +6,7 @@ pub use body_response::BodyRoomRefusal;
 mod body;
 mod body_sphere;
 pub use body_sphere::BodySphere;
+mod bridges;
 mod carrier_filter;
 use carrier_filter::SweepPurpose;
 #[cfg(test)]
@@ -321,6 +322,8 @@ pub struct CollisionWorld {
     /// Each obstacle with the door it belongs to, if any, and whether it
     /// holds the player up and stops them walking.
     obstacles: Arc<[Obstruction]>,
+    /// Drawbridges' colliders as they lie lowered (see [`Self::set_bridges`]).
+    bridges: Arc<[(u8, Arc<CollisionMesh>)]>,
     /// Actual model geometry of nearby received carrier spawns.
     spawn_obstacles: Arc<[(u16, CollisionInstance)]>,
     liquids: Option<Arc<dyn Liquids>>,
@@ -349,6 +352,7 @@ impl CollisionWorld {
         Ok(Self {
             terrain: Some(Arc::new(CollisionMesh::new(triangles)?)),
             obstacles: Arc::new([]),
+            bridges: Arc::new([]),
             spawn_obstacles: Arc::new([]),
             liquids: None,
             own_liquids: None,
@@ -496,6 +500,7 @@ impl CollisionWorld {
                 .filter(|(door, ..)| door.is_none_or(|door| !doors.contains(&door)))
                 .cloned()
                 .collect(),
+            bridges: self.bridges.clone(),
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
@@ -529,6 +534,7 @@ impl CollisionWorld {
                 })
                 .cloned()
                 .collect(),
+            bridges: self.bridges.clone(),
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
@@ -569,12 +575,8 @@ impl CollisionWorld {
         self.obstacles
             .iter()
             .filter_map(|(door, mesh, _)| {
-                let bounds = mesh.mesh.local_aabb();
-                Some((
-                    (*door)?,
-                    Vec3::from_array(bounds.mins.into()),
-                    Vec3::from_array(bounds.maxs.into()),
-                ))
+                let (low, high) = bridges::bounds(mesh);
+                Some(((*door)?, low, high))
             })
             .collect()
     }
@@ -586,22 +588,10 @@ impl CollisionWorld {
     }
 
     /// The first of these doors whose collider comes within `margin` of the box
-    /// spanning `from` and `to`.
+    /// spanning `from` and `to`, or would once the door is lowered.
     #[must_use]
     pub fn door_between(&self, doors: &[u8], from: Vec3, to: Vec3, margin: f32) -> Option<u8> {
-        let (low, high) = (
-            from.min(to) - Vec3::splat(margin),
-            from.max(to) + Vec3::splat(margin),
-        );
-        self.obstacles.iter().find_map(|(door, mesh, _)| {
-            let door = (*door).filter(|door| doors.contains(door))?;
-            let bounds = mesh.mesh.local_aabb();
-            let (mins, maxs) = (
-                Vec3::from_array(bounds.mins.into()),
-                Vec3::from_array(bounds.maxs.into()),
-            );
-            (mins.cmple(high).all() && maxs.cmpge(low).all()).then_some(door)
-        })
+        self.doors_between(doors, from, to, margin).next()
     }
 
     /// The point of a door's collider nearest to `at`, as the door stands now;

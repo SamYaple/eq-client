@@ -1,11 +1,11 @@
 //! A script's route through water, swum by the frames themselves: the route
 //! says the way and the look, and the body goes as the program's does.
 
-use super::{Bench, ScriptWalk, moved, rest::with_body};
+use super::{Bench, ScriptWalk, duck::grant, moved, rest::with_body};
 use crate::tests::{Pool, RimPool, WET_SWIMMER};
 use crate::{Act, Vec3};
 use eq_client_core::movement::{
-    AirborneController, CollisionWorld, Liquid, Liquids, Route, RouteStep,
+    AirborneController, CollisionWorld, Liquid, Liquids, Route, RouteStep, SwimCalibration,
     navmesh::{MeshNavigator, NavMesh, Settings},
 };
 use std::sync::{Arc, atomic::AtomicBool};
@@ -18,6 +18,10 @@ const FRAME: Duration = Duration::from_micros(16_667);
 const SURFACE: f32 = -1.0;
 /// A walk that swims this long with the head under in one go drowns.
 const BREATH: f32 = 150.0;
+/// A run over ground and what a stroke gives in water, for a slow character
+/// and for one as fast as they are online.
+const SLOW: (f32, f32) = (6.0, 1.7);
+const FAST: (f32, f32) = (29.6, 3.7);
 
 /// Ground 40 wide through these points, each `(x, y)`, with walls all round.
 fn basin(points: &[(f32, f32)]) -> Triangles {
@@ -66,15 +70,15 @@ fn swim(ground: &Triangles, start: Vec3, goal: Vec3) -> Vec<Vec3> {
         top: SURFACE,
         liquid: Liquid::Water,
     };
-    swim_in(ground, pool, start, goal)
+    swim_in(ground, pool, SLOW, (start, goal))
 }
 
-/// [`swim`] in this water.
+/// [`swim`] in this water, at these rates.
 fn swim_in(
     ground: &Triangles,
     water: impl Liquids + 'static,
-    start: Vec3,
-    goal: Vec3,
+    (run, stroke): (f32, f32),
+    (start, goal): (Vec3, Vec3),
 ) -> Vec<Vec3> {
     let world = with_body(CollisionWorld::new(ground.clone()).unwrap())
         .with_liquids(water)
@@ -88,10 +92,16 @@ fn swim_in(
     )
     .unwrap();
     let mut bench = Bench::new(world, start + Vec3::Y * 3.0, 0.0);
-    bench.controls.granted.swim = Some(WET_SWIMMER);
+    bench.controls.granted.speed = Some(run);
+    bench.controls.granted.swim = Some(SwimCalibration {
+        forward: stroke,
+        ..WET_SWIMMER
+    });
     bench.controls.vertical.airborne = Some(AirborneController::default());
     bench.script.walk = ScriptWalk::Routed;
-    let mut route = Route::new(start, goal, 1.0, bench.body.height)
+    // One sample's run is as near as they can stop to a place.
+    let reach = (run * 0.12).max(1.0);
+    let mut route = Route::new(start, goal, reach, bench.body.height)
         .with_navigator(Box::new(MeshNavigator::new(Arc::new(mesh))))
         .with_exact_height()
         .with_swimming(BREATH);
@@ -101,7 +111,9 @@ fn swim_in(
         let feet = bench.origin() - Vec3::Y * 3.0;
         path.push(feet);
         let world = bench.collision.clone();
-        match route.next(&world, feet, goal, 4096, now) {
+        let airborne = bench.controls.vertical.airborne.as_ref();
+        let falling = airborne.is_some_and(|airborne| airborne.peak().is_some());
+        match route.next_with(&world, (feet, falling), goal, 4096, now) {
             RouteStep::Arrived => return path,
             RouteStep::Searching => bench.release(),
             RouteStep::Toward(next) => {
@@ -109,7 +121,9 @@ fn swim_in(
                 let yaw = to.x.atan2(to.z);
                 bench.script.faces = Some(eq_client_core::world_heading(yaw));
                 bench.viewing.look = route.stroke(&world, feet, goal).unwrap_or(0.0);
-                if route.can_advance_facing(&world, feet, next, yaw) {
+                let heading = bench.online.world().player().unwrap().position.heading;
+                let facing = eq_client_core::render_heading(heading);
+                if route.can_advance_facing(&world, feet, next, facing) {
                     bench.hold(&[Act::Forward]);
                 } else {
                     bench.release();
@@ -117,7 +131,9 @@ fn swim_in(
             }
             other => panic!("{other:?} at {feet}, {:?}", route.planned()),
         }
-        for request in bench.frame(FRAME).into_iter().filter_map(moved) {
+        let commands = bench.frame(FRAME);
+        grant(&mut bench, &commands);
+        for request in commands.into_iter().filter_map(moved) {
             bench.accept(&request);
         }
         now += FRAME;
@@ -191,10 +207,51 @@ fn a_routed_walk_steps_off_a_dock_and_hops_out_onto_the_one_across() {
             (0.0, dock),
             (40.0, dock),
         ]);
-        let goal = Vec3::new(30.0, dock, 0.0);
-        let start = Vec3::new(-130.0, dock, 0.0);
-        let path = swim_in(&ground, RimPool(100.0), start, goal);
-        let end = *path.last().unwrap();
-        assert!(end.distance(goal) < 1.5, "{end} for {goal}");
+        // From far back, from the brink and at angles: the water carries a
+        // swimmer along the far side, and they climb out where it has.
+        for (from, z, to) in [
+            (-130.0, 0.0, 0.0),
+            (-130.0, -10.0, 17.0),
+            (-104.0, -16.0, -16.0),
+            (-101.5, 0.0, 0.0),
+            (-101.5, 14.0, -3.0),
+        ] {
+            let start = Vec3::new(from, dock, z);
+            let goal = Vec3::new(30.0, dock, to);
+            // A fast one turns round for what the water and the hop carried
+            // them past, which must not take them back off the far side.
+            for (pace, near, turns) in [(SLOW, 1.5, 10.0), (FAST, 4.0, 28.0)] {
+                let path = swim_in(&ground, RimPool(100.0), pace, (start, goal));
+                let end = *path.last().unwrap();
+                assert!(end.distance(goal) < near, "{end} for {goal}");
+                let back: f32 = path.windows(2).map(|at| (at[0].x - at[1].x).max(0.0)).sum();
+                assert!(back < turns, "{back} back from {start} to {goal}");
+                let out = path.iter().position(|feet| feet.x > 1.0).unwrap();
+                assert!(path[out..].iter().all(|feet| feet.x > 0.0), "fell back");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_swim_keeps_on_past_the_places_it_is_carried_by() {
+    let ground = basin(&[
+        (-440.0, 2.5),
+        (-400.0, 2.5),
+        (-399.9, -40.0),
+        (-0.1, -40.0),
+        (0.0, 2.5),
+        (40.0, 2.5),
+    ]);
+    let goal = Vec3::new(30.0, 2.5, 0.0);
+    for from in [-8.0, 0.0, 4.0, 8.0, 12.0] {
+        let start = Vec3::new(-396.0, -3.0, from);
+        let path = swim_in(&ground, RimPool(400.0), SLOW, (start, goal));
+        let long: f32 = path
+            .windows(2)
+            .map(|at| (at[1] - at[0]).with_y(0.0).length())
+            .sum();
+        // Turning back for each place it went by made it 592.
+        assert!(long < 450.0, "{long} from {start}");
     }
 }

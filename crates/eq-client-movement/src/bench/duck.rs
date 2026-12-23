@@ -244,6 +244,26 @@ fn a_standing_player_who_only_turns_still_sends_frames() {
     assert!(steps > 0, "the turn is sent");
 }
 
+/// Tells the player's posture, as the session does.
+fn told(posture: PostureState) -> WorldEvent {
+    WorldEvent::Posture {
+        spawn_id: PLAYER,
+        posture,
+    }
+}
+
+/// Grants the postures these commands ask for at once, and says which.
+pub(super) fn grant(bench: &mut Bench, commands: &[ClientCommand]) -> Vec<Posture> {
+    let asked = postures(commands);
+    bench.news(asked.iter().map(|posture| {
+        told(match posture {
+            Posture::Ducking => PostureState::Ducking,
+            _ => PostureState::Standing,
+        })
+    }));
+    asked
+}
+
 /// A human walks ahead for a while: the postures they asked for, each granted
 /// at once, and where they got to.
 fn walk_ahead(world: &CollisionWorld, walk: ScriptWalk) -> (Vec<Posture>, Vec3) {
@@ -254,10 +274,6 @@ fn walk_ahead(world: &CollisionWorld, walk: ScriptWalk) -> (Vec<Posture>, Vec3) 
         size: 6.0,
     };
     bench.script.walk = walk;
-    let told = |posture| WorldEvent::Posture {
-        spawn_id: PLAYER,
-        posture,
-    };
     bench.news([told(PostureState::Standing)]);
     // A body that falls keeps its controller while it stands.
     bench.controls.vertical.airborne = Some(AirborneController::default());
@@ -265,13 +281,7 @@ fn walk_ahead(world: &CollisionWorld, walk: ScriptWalk) -> (Vec<Posture>, Vec3) 
     let mut asked = Vec::new();
     for _ in 0..360 {
         let commands = bench.frame(Duration::from_micros(16_667));
-        for posture in postures(&commands) {
-            asked.push(posture);
-            bench.news([told(match posture {
-                Posture::Ducking => PostureState::Ducking,
-                _ => PostureState::Standing,
-            })]);
-        }
+        asked.extend(grant(&mut bench, &commands));
         for request in commands.into_iter().filter_map(moved) {
             bench.accept(&request);
         }

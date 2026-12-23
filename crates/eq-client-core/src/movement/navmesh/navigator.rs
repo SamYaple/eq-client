@@ -590,7 +590,7 @@ impl MeshSearch {
             low: self
                 .request
                 .ducks
-                .map(|ducked| (world.without_doors(doors), ducked.room)),
+                .map(|ducked| (world.with_doors_open(doors), ducked.room)),
             ..Areas::default()
         };
         for (door, low, high) in world.door_bounds() {
@@ -616,6 +616,14 @@ impl MeshSearch {
             self.request.start = off.end();
             self.walked = self.unwalked();
             self.beyond = self.request.lifts.gone(world, None).map(Arc::new);
+        }
+        // One who bobs out of the water, or falls to it, sets out afloat.
+        let start = self.request.start;
+        if self.request.swims.is_some()
+            && self.mesh.locate(start).is_none()
+            && let Some(afloat) = world.floats_at(start, height)
+        {
+            self.request.start = afloat;
         }
         let beyond = self.beyond.clone();
         let world = beyond.as_deref().unwrap_or(world);
@@ -653,7 +661,7 @@ impl MeshSearch {
                 return known;
             }
             let (shores, breath) = (Arc::clone(way.0), way.1);
-            let world = world.without_doors(doors);
+            let world = world.with_doors_open(doors);
             let height = self.request.height;
             Box::new(Water::new(&self.mesh, shores, world, height, breath))
         });
@@ -1040,7 +1048,7 @@ impl MeshSearch {
         } else {
             None
         };
-        let opened = world.without_doors(&[door]);
+        let opened = world.with_doors_open(&world.opened_with(door, &self.request.doors));
         let start = stop.map_or(from, |(stop, _)| stop);
         let Some(end) = walk(&opened, start, Vec2::new(to.x, to.z), height).filter(|end| {
             let allowed = if to == self.request.goal {

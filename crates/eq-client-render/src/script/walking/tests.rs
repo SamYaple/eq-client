@@ -527,7 +527,7 @@ fn a_line_over_one_long_floor_is_entered_near_its_edge() {
         feet_offset: 3.75,
     };
     let points = mesh_points(Some(&mesh), &regions, body, |at| at == line);
-    assert!(points.iter().all(|at| at[0] > 30.0));
+    assert!(points.iter().all(|at| at[0] >= 30.0));
     let nearest = points.iter().map(|at| at[0]).fold(f32::MAX, f32::min);
     assert!(nearest < 80.0, "{nearest}");
     assert_eq!(mesh_points(None, &regions, body, |_| true).len(), 0);

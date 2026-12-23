@@ -235,7 +235,9 @@ fn a_refused_door_loses_its_connection_and_never_crosses_the_closed_leaf() {
                 assert!(feet.distance(goal) > 10.0);
                 return;
             }
-            other @ (RouteStep::OpenDoor(_) | RouteStep::Lift(_)) => panic!("{other:?}"),
+            other @ (RouteStep::OpenDoor(_) | RouteStep::Lift(_) | RouteStep::Bridge(_)) => {
+                panic!("{other:?}")
+            }
         }
     }
     panic!("refused door did not end the route");

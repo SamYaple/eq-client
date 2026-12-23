@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The rerecast version the mesh is built with, as pinned in Cargo.toml.
 const RERECAST: &str = "1.0.0";
 /// This format's version; raised whenever the bytes or the build change.
-const FORMAT: u32 = 15;
+const FORMAT: u32 = 16;
 const MAGIC: &[u8; 4] = b"EQNM";
 
 /// Where a mesh came from.

@@ -410,7 +410,8 @@ fn titanium_media_use_native_tags_and_keep_unresolved_positions_unknown() {
     assert_eq!(regions.medium_at([0.0, 1.0, 0.0]), Some(Medium::Air));
     assert_eq!(regions.medium_at([0.0, -0.0625, 0.0]), Some(Medium::Lava));
     assert_eq!(regions.medium_at([0.0, -1.0, 0.0]), Some(Medium::Water));
-    assert_eq!(regions.medium_at([0.0, 0.0, 0.0]), None);
+    // On a split plane is on its front side.
+    assert_eq!(regions.medium_at([0.0, 0.0, 0.0]), Some(Medium::Air));
     assert_eq!(ZoneRegions::default().medium_at([0.0; 3]), None);
 }
 
@@ -428,7 +429,7 @@ fn titanium_collision_uses_native_assignments_for_point_and_segment_queries() {
     assert_eq!(regions.liquid_at(water), Some(Liquid::Water));
     assert!(regions.passes_through(air, water, Liquid::Water));
     assert!(regions.first_outside(water, air, Liquid::Water).is_some());
-    assert_eq!(regions.medium_at([0.0; 3]), None);
+    assert_eq!(regions.medium_at([0.0; 3]), Some(Medium::Air));
 }
 
 #[cfg(feature = "testing")]
@@ -480,7 +481,7 @@ fn every_titanium_water_kind_can_surface_through_its_movement_view() {
         assert_eq!(regions.medium_at(wet), Some(kind.medium()));
         assert!(regions.water_surface_exit(wet, air), "{kind:?}");
         assert!(!regions.water_surface_exit(air, wet), "{kind:?}");
-        assert!(!regions.water_surface_exit(wet, [0.0; 3]), "{kind:?}");
+        assert!(regions.water_surface_exit(wet, [0.0; 3]), "{kind:?}");
     }
     // The original view keeps its old classification. A native kind
     // alone must not turn an unmapped medium into movement water.
@@ -515,7 +516,7 @@ fn every_titanium_own_liquid_surfaces_but_guarded_lava_does_not() {
             "guarded: {kind:?}"
         );
         assert!(own.water_surface_exit(wet, air), "own: {kind:?}");
-        assert!(!own.water_surface_exit(wet, [0.0; 3]), "{kind:?}");
+        assert!(own.water_surface_exit(wet, [0.0; 3]), "{kind:?}");
         assert_eq!(own.medium_at(wet), Some(kind.medium()));
     }
 }
@@ -669,7 +670,7 @@ fn a_water_surface_exit_requires_resolved_air_and_no_other_medium() {
     let (water, air) = ([-1.0, -0.01, 0.0], [1.0, -0.01, 0.0]);
     assert!(regions.water_surface_exit(water, air));
     assert!(!regions.water_surface_exit(air, water));
-    assert!(!regions.water_surface_exit(water, [0.0; 3]));
+    assert!(regions.water_surface_exit(water, [0.0; 3]));
     for medium in [Medium::Lava, Medium::OtherSubmerging] {
         regions.media.insert(0, medium);
         assert!(!regions.water_surface_exit(water, air));
@@ -956,7 +957,10 @@ fn positive_plane_side_enters_boundary_and_invalid_queries_fail_closed() {
         Some(ZoneLine::Reference(7))
     );
     assert_eq!(regions.zone_line_at([9.0, 50.0, 1.0]), None);
-    assert_eq!(regions.zone_line_at([10.0, 50.0, 1.0]), None);
+    assert_eq!(
+        regions.zone_line_at([10.0, 50.0, 1.0]),
+        Some(ZoneLine::Reference(7))
+    );
     assert_eq!(regions.zone_line_at([f32::NAN, 0.0, 0.0]), None);
     regions.nodes[0].front = Some(0);
     assert_eq!(regions.zone_line_at([11.0, 0.0, 0.0]), None);
@@ -965,15 +969,10 @@ fn positive_plane_side_enters_boundary_and_invalid_queries_fail_closed() {
 }
 
 #[test]
-fn explicit_volume_faces_do_not_change_classic_plane_policy_or_cache_identity() {
+fn explicit_volumes_keep_their_own_cache_identity() {
     let mut regions = tree();
-    assert_eq!(regions.zone_line_at([10.0, 0.0, 0.0]), None);
     let classic = regions.liquid_fingerprint();
     regions.boundaries_inclusive = true;
-    assert_eq!(
-        regions.zone_line_at([10.0, 0.0, 0.0]),
-        Some(ZoneLine::Reference(7))
-    );
     assert_ne!(regions.liquid_fingerprint(), classic);
 }
 

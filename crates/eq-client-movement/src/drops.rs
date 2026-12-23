@@ -15,6 +15,8 @@ const UNKNOWN_LANDING: &str = "drop has no verified landing";
 const UNKNOWN_COST: &str = "drop damage is unavailable";
 const SLICE: f32 = 0.05;
 const FORECAST_STEPS: usize = 200;
+/// How far beside a leg its forecast still says what a walk along it does.
+const STRAY: f32 = 4.0;
 
 /// The exact next input's displacement and physical body, or a short slice
 /// of a route leg. A forecast owns a clone of the airborne state.
@@ -210,6 +212,11 @@ pub fn leg(
             break;
         }
         at = next;
+        // Slid off along a hillside, it no longer shows what the leg does.
+        let along = delta.normalize_or_zero();
+        if (at - from).with_y(0.0).reject_from(along).length() > STRAY {
+            break;
+        }
     }
     Ok(at)
 }

@@ -239,6 +239,13 @@ impl DoorTable {
         self.hinges.get(&id).map(eqmac::Hinge::fraction)
     }
 
+    /// When door `id` goes back to its rest by itself, if it is away from it
+    /// and does so without another click.
+    #[must_use]
+    pub fn returns_at(&self, id: u8) -> Option<Instant> {
+        self.closing.get(&id).copied()
+    }
+
     /// Whether any door is due to close by `now`.
     #[must_use]
     pub fn closes_due(&self, now: Instant) -> bool {

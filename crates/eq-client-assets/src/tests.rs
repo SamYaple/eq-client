@@ -1109,3 +1109,49 @@ fn keys_an_8_bit_bmp_on_palette_zero_only_as_the_program_does() {
     assert_eq!(bmp_color_key(&four_bit), None);
     assert_eq!(bmp_color_key(b"not a bitmap"), None);
 }
+
+/// A placed object rolls about its own length, then tips about its own side,
+/// then turns to its heading, whatever that heading is.
+#[test]
+fn a_placed_object_leans_the_way_it_faces() {
+    use crate::test_world::{OLD_FORMAT, WorldFile};
+    use glam::{Quat, Vec3};
+    use libeq::wld::parser::{Actor, WldDoc};
+    let turned = |[turn, pitch, roll]: [f32; 3], axis: Vec3| {
+        let mut world = WorldFile::new(OLD_FORMAT);
+        let model = world.name("LADDER_ACTORDEF");
+        // Name, model, flags (a location), sphere, the location, its last
+        // word, and no user data.
+        let mut placement = [0, model, 0x02, 0].map(i32::to_le_bytes).concat();
+        placement.extend(
+            [0.0, 0.0, 0.0, turn, pitch, roll]
+                .map(f32::to_le_bytes)
+                .concat(),
+        );
+        placement.extend([0; 8]);
+        world.fragment(0x15, placement);
+        let bytes = world.bytes();
+        let doc = WldDoc::parse(&bytes).unwrap();
+        let actor = doc.fragment_iter::<Actor>().next().unwrap();
+        let rotation = Quat::from_array(crate::placement_rotation(actor));
+        let turned = rotation * eq_client_axes::from_wld(axis);
+        // The axes back from the renderer's frame.
+        Vec3::from([Vec3::X, Vec3::Y, Vec3::Z].map(|to| turned.dot(eq_client_axes::from_wld(to))))
+    };
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    for (angles, axis, expected) in [
+        // The heading alone: X goes to Y, as with any actor.
+        ([128.0, 0.0, 0.0], Vec3::X, Vec3::Y),
+        // An eighth up: the object's own X rises, so its top leans back.
+        ([0.0, 64.0, 0.0], Vec3::X, Vec3::new(half, 0.0, half)),
+        ([0.0, 64.0, 0.0], Vec3::Z, Vec3::new(-half, 0.0, half)),
+        // The same object facing Y leans back along Y, and not along X.
+        ([128.0, 64.0, 0.0], Vec3::Z, Vec3::new(0.0, -half, half)),
+        ([128.0, 64.0, 0.0], Vec3::Y, Vec3::NEG_X),
+        // A quarter roll comes first: Y stands up before the object tips.
+        ([0.0, 64.0, 128.0], Vec3::Y, Vec3::new(-half, 0.0, half)),
+    ] {
+        let got = turned(angles, axis);
+        assert!(got.distance(expected) < 1e-5, "{angles:?} {axis}: {got}");
+    }
+}

@@ -21,8 +21,9 @@ struct Candidate {
 }
 
 /// Only listed, collidable doors can propose links. Each direction is
-/// independently walked with that door alone removed; every other solid,
-/// floor and liquid rule remains active. Actual following still stops and
+/// independently walked with that door alone open, and a drawbridge with the
+/// others its lowered end meets; every other solid, floor and liquid rule
+/// remains active. Actual following still stops and
 /// uses the door interaction until the live collider permits the crossing.
 pub(super) fn links(
     mesh: &NavMesh,
@@ -31,16 +32,46 @@ pub(super) fn links(
     height: f32,
 ) -> Vec<GroundLink> {
     let mut links = Vec::new();
-    for (id, low, high) in world
+    let doors: Vec<_> = world
         .door_bounds()
         .into_iter()
         .filter(|(id, ..)| allowed.contains(id))
-    {
-        let opened = world.without_doors(&[id]);
+        .collect();
+    let mut done = HashSet::new();
+    for &(id, mut low, mut high) in &doors {
+        // A drawbridge is walked with the ones it meets, from where it stands
+        // raised to its far end.
+        let open = world.opened_with(id, allowed);
+        if !done.insert(id) {
+            continue;
+        }
+        done.extend(&open);
+        let opened = world.with_doors_open(&open);
+        let mut span = 0.0;
+        if world.is_bridge(id) {
+            for (_, a, b) in opened
+                .door_bounds()
+                .into_iter()
+                .chain(doors.iter().copied())
+                .filter(|(id, ..)| open.contains(id))
+            {
+                (low, high) = (low.min(a), high.max(b));
+            }
+            span = flat(high - low);
+        }
+        // The door to ask for first from either end.
+        let nearest = |from: Vec3| {
+            let gap = |low: Vec3, high: Vec3| flat(from.clamp(low, high) - from);
+            doors
+                .iter()
+                .filter(|(id, ..)| open.contains(id))
+                .min_by(|a, b| gap(a.1, a.2).total_cmp(&gap(b.1, b.2)))
+                .map_or(id, |(id, ..)| *id)
+        };
         let candidates = candidates(mesh, &opened, low, high, height);
         for (i, a) in candidates.iter().enumerate() {
             for b in candidates.iter().skip(i + 1) {
-                if mesh.connected(a.polygon, b.polygon) || flat(a.at - b.at) > 2.0 * REACH {
+                if mesh.connected(a.polygon, b.polygon) || flat(a.at - b.at) > 2.0 * REACH + span {
                     continue;
                 }
                 let widened = Vec3::new(
@@ -56,7 +87,7 @@ pub(super) fn links(
                         .is_some_and(|end| (end.y - to.at.y).abs() <= MAX_GROUNDED_STEP)
                     {
                         links.push(GroundLink {
-                            passage: Some(Passage::Door(id)),
+                            passage: Some(Passage::Door(nearest(from.at))),
                             from: from.polygon,
                             to: to.polygon,
                             start: from.at,

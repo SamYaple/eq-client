@@ -719,6 +719,25 @@ fn a_door_that_does_not_open_or_still_blocks_is_given_up() {
 }
 
 #[test]
+fn a_walk_that_turns_back_to_a_locked_door_does_not_ask_it_again() {
+    let at = Duration::from_millis;
+    let mut wait = DoorWait::new(4);
+    assert_eq!(wait.leave(Some(false)), None, "never asked");
+    wait.act(Some(false), Some(0.0), true, at(0));
+    assert_eq!(wait.leave(Some(true)), None, "it opened");
+    // The way leads off for a moment and back again.
+    let mut again = wait.leave(Some(false)).unwrap();
+    assert_eq!(
+        again.act(Some(false), Some(0.0), true, at(2_000)),
+        DoorAction::Wait
+    );
+    assert_eq!(
+        again.act(Some(false), Some(0.0), true, at(3_000)),
+        DoorAction::Refuse("it did not open")
+    );
+}
+
+#[test]
 fn a_door_that_shuts_again_is_clicked_once_more_then_given_up() {
     let at = Duration::from_millis;
     let mut wait = DoorWait::new(4);

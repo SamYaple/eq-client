@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Automatic walks go up and down ladders and other steep ways you can walk yourself."
+  - "Zone maps for automatic walks build once more after this update."

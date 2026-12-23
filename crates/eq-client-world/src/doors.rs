@@ -261,6 +261,8 @@ pub struct DoorEntity {
     slide: f32,
     definition: Door,
     collider: Option<Arc<CollisionMesh>>,
+    /// A drawbridge's collider as it lies lowered (see [`lowered`]).
+    bridge: Option<Arc<CollisionMesh>>,
 }
 
 impl DoorEntity {
@@ -274,6 +276,14 @@ impl DoorEntity {
 }
 
 impl DoorEntity {
+    /// Whether `definition` differs by more than its state: a changed one may
+    /// reuse an ID for a different mechanism.
+    fn redefined(&self, definition: &Door) -> bool {
+        let mut previous = self.definition.clone();
+        previous.action = definition.action;
+        previous != *definition
+    }
+
     fn update_pose(
         &mut self,
         definition: &Door,
@@ -281,10 +291,7 @@ impl DoorEntity {
         (hinge, lift): (Option<f32>, Option<f32>),
         seconds: f32,
     ) -> Transform {
-        // A changed definition may reuse an ID for a different mechanism.
-        let mut previous = self.definition.clone();
-        previous.action = definition.action;
-        let replaced = previous != *definition;
+        let replaced = self.redefined(definition);
         self.turned = turned(
             definition,
             generation,
@@ -497,14 +504,39 @@ pub fn swings(door: &Door, generation: GameDialect) -> bool {
         && endpoint(door, generation).is_some()
 }
 
+/// Whether this door is a drawbridge: one that tips about its foot (types 30,
+/// 35 and 36) and holds the player up, so a route may lower it and walk over
+/// it. Levers and pendulums tip too (40 and 130), but open no way.
+fn is_drawbridge(door: &Door, solidity: Solidity, generation: GameDialect) -> bool {
+    matches!(door.open_type, 30 | 35 | 36)
+        && solidity.floor
+        && eq_client_state::generations::dialect(generation).routes_through_moved_doors
+        && turn_of(door, generation).is_some_and(|turn| turn.axis == TurnAxis::Incline)
+        && endpoint(door, generation).is_some()
+}
+
+/// A drawbridge's collider as it lies lowered, wherever it stands now; None
+/// for any other door.
+fn lowered(
+    door: &Door,
+    solidity: Solidity,
+    generation: GameDialect,
+    model: &Model,
+) -> Option<Arc<CollisionMesh>> {
+    let turn = turn_of(door, generation)?;
+    is_drawbridge(door, solidity, generation)
+        .then(|| collider(model, &posed(door, turn.by, Vec3::ZERO)))?
+}
+
 /// Whether a route may open this door: any whose motion out of the way is
-/// drawn, whether it swings, slides, rises or sinks. Lifts, which carry the
-/// player instead, buttons, which only give a little, what only tips, and
-/// mechanisms whose motion isn't known remain obstacles.
+/// drawn, whether it swings, slides, rises or sinks, and a drawbridge, which
+/// makes the way. Lifts, which carry the player instead, buttons, which only
+/// give a little, whatever else tips, and mechanisms whose motion isn't known
+/// remain obstacles.
 pub fn route_usable(door: &Door, solidity: Solidity, generation: GameDialect) -> bool {
     /// How far a button gives (types 45 and 109), which opens no way.
     const NUDGE: f32 = 1.0;
-    if swings(door, generation) {
+    if swings(door, generation) || is_drawbridge(door, solidity, generation) {
         return true;
     }
     let slides = || Slide::of(door).is_some_and(|slide| slide.distance > NUDGE);
@@ -776,6 +808,7 @@ pub fn reconcile(
     let generation = state.world().generation();
     let doors = state.world().doors();
     let mut obstacles = Vec::new();
+    let mut bridges = Vec::new();
     let mut remaining = BTreeSet::new();
     if state.world().connected()
         && let Some(player) = state.world().player()
@@ -796,6 +829,7 @@ pub fn reconcile(
             commands.entity(entity).despawn();
         } else if let Some(definition) = definition {
             remaining.remove(&door.id);
+            let replaced = door.redefined(definition);
             let hinge = state.world().doors().hinge_fraction(door.id);
             let lift = doors.lift_offset(door.id, now);
             let next = door.update_pose(definition, generation, (hinge, lift), time.delta_secs());
@@ -811,6 +845,15 @@ pub fn reconcile(
                     .and_then(|model| collider(model, &next));
                 *transform = next;
             }
+            if replaced {
+                door.bridge = models
+                    .as_ref()
+                    .and_then(|models| models.0.get(&door.model))
+                    .and_then(|model| {
+                        lowered(definition, doors.solidity(door.id), generation, model)
+                    });
+            }
+            bridges.extend(door.bridge.iter().map(|mesh| (door.id, Arc::clone(mesh))));
             obstacles.extend(
                 door.collider
                     .iter()
@@ -834,6 +877,7 @@ pub fn reconcile(
             .and_then(|collision| collision.0.as_mut())
         {
             world.set_door_obstacles(Vec::new());
+            world.set_bridges(Vec::new());
         }
         return;
     };
@@ -854,6 +898,8 @@ pub fn reconcile(
         }
         let transform = posed(door, turned, offset + rise(doors.lift_offset(id, now)));
         let collider = collider(model, &transform);
+        let bridge = lowered(door, doors.solidity(id), generation, model);
+        bridges.extend(bridge.iter().map(|mesh| (id, Arc::clone(mesh))));
         obstacles.extend(
             collider
                 .iter()
@@ -878,6 +924,7 @@ pub fn reconcile(
                     slide,
                     definition: door.clone(),
                     collider,
+                    bridge,
                 },
                 transform,
                 Visibility::Inherited,
@@ -893,6 +940,7 @@ pub fn reconcile(
         .and_then(|collision| collision.0.as_mut())
     {
         world.set_door_obstacles_with(obstacles);
+        world.set_bridges(bridges);
     }
 }
 

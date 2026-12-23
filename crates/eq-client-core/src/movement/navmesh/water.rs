@@ -99,7 +99,7 @@ impl Shores {
         let threads = super::build_threads();
         let each = |outline: &Outline| along(mesh, &world, height, outline);
         let (mut all, _) =
-            super::ledges::over_outline(mesh, threads, &|| false, &each).unwrap_or_default();
+            super::ledges::over(&mesh.outline, threads, &|| false, &each).unwrap_or_default();
         let mut seen = HashSet::new();
         all.retain(|shore: &(Cell, Shore)| seen.insert((shore.0, shore.1.polygon)));
         let all: Vec<Shore> = all.into_iter().map(|(_, shore)| shore).collect();
@@ -213,19 +213,25 @@ fn afloat(world: &CollisionWorld, height: f32, at: Vec3) -> Option<f32> {
 
 impl CollisionWorld {
     /// Where a swimmer `height` tall would have the feet at `at`: there, if
-    /// that is in water, or else afloat in the first water under it.
+    /// that is in water, or else afloat in the first water under it. None where
+    /// a wall leaves no room for them.
     #[must_use]
     pub fn swimmer_at(&self, at: Vec3, height: f32) -> Option<Vec3> {
-        let place = if self.in_swimmable_water(at, height) {
-            at
-        } else {
-            at.with_y(afloat(self, height, at)?)
-        };
-        (self.in_swimmable_water(place, height)
-            && self
-                .clearance(place, height, 0.0)
-                .is_none_or(|room| room >= 0.0))
-        .then_some(place)
+        self.floats_at(at, height).filter(|&place| {
+            self.clearance(place, height, 0.0)
+                .is_none_or(|room| room >= 0.0)
+        })
+    }
+
+    /// The same for one who is there already, however near a wall, and may be
+    /// bobbing out of the water: no higher than one swims on from.
+    pub(super) fn floats_at(&self, at: Vec3, height: f32) -> Option<Vec3> {
+        let wet = |place: &Vec3| self.in_swimmable_water(*place, height);
+        Some(at)
+            .filter(|at| wet(at) && wet(&(*at + Vec3::Y * FLOAT)))
+            .or_else(|| afloat(self, height, at).map(|y| at.with_y(y)))
+            .filter(wet)
+            .or(Some(at).filter(wet))
     }
 }
 
@@ -238,6 +244,25 @@ impl CollisionWorld {
             self.ray_distance(at + Vec3::Y * 0.5, -Vec3::Y, fall + 0.5)
                 .is_none()
         })
+    }
+}
+
+impl CollisionWorld {
+    /// Whether a swimmer `height` tall gets straight from `from` to `to`, both
+    /// feet, in water all the way and with room on either side.
+    pub(in crate::movement) fn swims_straight(&self, from: Vec3, to: Vec3, height: f32) -> bool {
+        let Some(liquids) = &self.liquids else {
+            return false;
+        };
+        let (probe, soles) = (self.swim_probe(height), Vec3::Y * SOLES);
+        let side = Vec3::new(to.z - from.z, 0.0, from.x - to.x).normalize_or_zero() * ROOM;
+        liquids
+            .first_outside(from + probe, to + probe, Liquid::Water)
+            .is_none()
+            && !liquids.passes_through(from + soles, to + soles, Liquid::Lava)
+            && [Vec3::ZERO, side, -side]
+                .into_iter()
+                .all(|by| clear(self, height, from + by, to + by))
     }
 }
 
@@ -856,20 +881,6 @@ impl Water {
     /// The legs of one run of strokes through `points`.
     fn legs(&self, mut points: Vec<Vec3>) -> Vec<Crossing> {
         points.dedup_by(|a, b| a.distance_squared(*b) < 1e-4);
-        let probe = self.world.swim_probe(self.height);
-        let Some(liquids) = &self.world.liquids else {
-            return Vec::new();
-        };
-        let straight = |a: Vec3, b: Vec3| {
-            let side = Vec3::new(b.z - a.z, 0.0, a.x - b.x).normalize_or_zero() * ROOM;
-            liquids
-                .first_outside(a + probe, b + probe, Liquid::Water)
-                .is_none()
-                && !self.burns(a, b)
-                && [Vec3::ZERO, side, -side]
-                    .into_iter()
-                    .all(|by| clear(&self.world, self.height, a + by, b + by))
-        };
         // The breath along the way as it was found, to each point.
         let mut found = vec![(0.0, 0.0)];
         for leg in points.windows(2) {
@@ -893,7 +904,11 @@ impl Water {
                     .fold(0.0, f32::max);
                 let lasts =
                     left <= found[farther].0 + ROUNDING / 2.0 && most <= longest + ROUNDING / 2.0;
-                if lasts && straight(points[at], points[farther]) {
+                if lasts
+                    && self
+                        .world
+                        .swims_straight(points[at], points[farther], self.height)
+                {
                     (next, ahead) = (farther, ahead * 2);
                 } else if ahead > 1 {
                     ahead = 1;

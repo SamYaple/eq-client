@@ -172,7 +172,9 @@ pub(super) fn aim(
             }
         }
         RouteStep::Unreachable | RouteStep::Stalled => Err(no_route(script)),
-        RouteStep::OpenDoor(_) => Err("safe chase route is blocked by a door".into()),
+        RouteStep::OpenDoor(_) | RouteStep::Bridge(_) => {
+            Err("safe chase route is blocked by a door".into())
+        }
         // A chase is planned without lifts.
         RouteStep::Lift(_) => Err("safe chase route is blocked by a lift".into()),
     }

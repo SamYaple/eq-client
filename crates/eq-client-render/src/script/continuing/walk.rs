@@ -117,10 +117,9 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.walk_failed(&mut *keys, &mut *mouse, "walk lost its goal or collision");
                 return false;
             };
-            // The route is planned and followed in its own view; what the
-            // body itself does on a leg is asked of the zone's.
-            let solid = world;
-            let world = &eq_client_movement::body_model::route_world(client, solid);
+            // The route is planned and followed in its own view. Its drops hurt
+            // nobody, and every step the body takes is checked as it is taken.
+            let world = &eq_client_movement::body_model::route_world(client, world);
             let range = match step {
                 Step::Walk(range, _)
                 | Step::WalkObject { range, .. }
@@ -237,10 +236,12 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.walk_failed(&mut *keys, &mut *mouse, "walk lost its route");
                 return false;
             };
-            if script.door_wait.is_none() {
+            if script.door_wait.is_none_or(|wait| wait.left) {
                 route.refresh_passages(world, feet, goal, |id| route_door(&*online, id));
             }
             route.lifts_leaving(leaving_lifts(&*online));
+            let speed = observed.3.speeds().units_per_second;
+            route.bridges_rising(rising_bridges(world, &*online, speed, real.now()));
             let searching = route.is_searching();
             route.movement_height(height, feet, goal);
             let call = std::time::Instant::now();
@@ -265,23 +266,6 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             let call = call.elapsed();
             let stroke = route.stroke(world, feet, goal);
             if let RouteStep::Toward(toward) = step {
-                if !falling
-                    && stroke.is_none()
-                    && !route.climbing()
-                    && script.following.is_none_or(|last| last.toward != toward)
-                    && let Err(reason) = drops::leg(
-                        &solid.clone().with_collision_height(height),
-                        online.world(),
-                        client,
-                        body,
-                        feet,
-                        toward,
-                        script.allow_drops,
-                    )
-                {
-                    script.walk_failed(&mut *keys, &mut *mouse, reason);
-                    return false;
-                }
                 let traced = script.following.and_then(|following| following.traced);
                 let mut following = Following {
                     toward,
@@ -470,6 +454,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         .door_wait
                         .filter(|wait| wait.id == id)
                         .unwrap_or(DoorWait::new(id));
+                    wait.left = false;
                     let open = door.and_then(eq_client_core::doors::Door::active_endpoint);
                     let hinge = observed
                         .5
@@ -523,21 +508,22 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     }
                     (false, elapsed >= *duration)
                 }
-                RouteStep::Searching => {
-                    // Stand still while a stalled route searches again.
+                RouteStep::Searching | RouteStep::Bridge(_) => {
+                    // Stand still while a stalled route searches again, or
+                    // until a drawbridge has gone up to be lowered afresh.
                     script.release_step(&mut *keys, &mut *mouse);
                     (false, elapsed >= *duration)
                 }
                 RouteStep::Toward(next) => {
                     script.lift_wait = None;
-                    if let Some(DoorWait {
-                        id,
-                        asked: Some(asked),
-                        ..
-                    }) = script.door_wait.take()
-                    {
-                        let waited = now.saturating_sub(asked).as_secs_f32();
-                        info!(id, waited, "Script walk door opened");
+                    if let Some(wait) = script.door_wait.take() {
+                        let door = online.world().doors().entries().get(&wait.id);
+                        script.door_wait =
+                            wait.leave(door.and_then(eq_client_core::doors::Door::active_endpoint));
+                        if let (Some(asked), None) = (wait.asked, script.door_wait) {
+                            let waited = now.saturating_sub(asked).as_secs_f32();
+                            info!(id = wait.id, waited, "Script walk door opened");
+                        }
                     }
                     let to = next - feet;
                     script.guidance = Some(eq_client_core::world_heading(to.x.atan2(to.z)));

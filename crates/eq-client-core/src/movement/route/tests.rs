@@ -219,7 +219,8 @@ fn follow(route: &mut Route, world: &CollisionWorld, mut feet: Vec3, goal: Vec3)
             end @ (RouteStep::Unreachable
             | RouteStep::Stalled
             | RouteStep::OpenDoor(_)
-            | RouteStep::Lift(_)) => {
+            | RouteStep::Lift(_)
+            | RouteStep::Bridge(_)) => {
                 panic!("{end:?} at {feet:?}")
             }
         }
@@ -659,7 +660,7 @@ fn newly_streamed_door_geometry_preserves_a_refusal_and_does_not_reset_for_hinge
     world.set_door_obstacles(vec![(26, Arc::clone(&leaf))]);
     route.refresh_passages(&world, start, goal, |_| true);
     assert_eq!(route.doors, [26]);
-    assert!(matches!(route.replan, Replan::Spent));
+    assert!(matches!(route.replan, Replan::Ready));
     route.search = None;
     world.set_door_obstacles(vec![
         (26, Arc::clone(&leaf)),
@@ -1006,6 +1007,127 @@ fn a_door_whose_open_leaf_still_blocks_the_doorway_is_asked_for_again() {
     }
 }
 
+/// Two floors with a gap from x = -20 to x = 20 between them, and a pit under
+/// it. Doors 21 and 22 are the halves of a drawbridge, hinged at either edge,
+/// each standing raised unless it is in `down`.
+fn drawbridge(down: &[u8]) -> CollisionWorld {
+    let floor = |from: f32, to: f32, y: f32| {
+        let corner = |x: f32, z: f32| [x, y, z];
+        quad(
+            corner(from, -5.0),
+            corner(from, 5.0),
+            corner(to, 5.0),
+            corner(to, -5.0),
+        )
+    };
+    let slab = |x: f32| {
+        let corner = |y: f32, z: f32| [x, y, z];
+        quad(
+            corner(0.0, -5.0),
+            corner(0.0, 5.0),
+            corner(20.0, 5.0),
+            corner(20.0, -5.0),
+        )
+    };
+    let mesh = |triangles: [[[f32; 3]; 3]; 2]| {
+        Arc::new(crate::movement::CollisionMesh::new(triangles.to_vec()).unwrap())
+    };
+    let ground = [
+        floor(-50.0, -20.0, 0.0),
+        floor(20.0, 50.0, 0.0),
+        floor(-50.0, 50.0, -60.0),
+    ];
+    let mut world = CollisionWorld::new(ground.concat()).unwrap();
+    let lying = |id| match id {
+        21 => mesh(floor(-20.0, 0.0, 0.0)),
+        _ => mesh(floor(0.0, 20.0, 0.0)),
+    };
+    let stands = |id: u8| match id {
+        _ if down.contains(&id) => lying(id),
+        21 => mesh(slab(-20.0)),
+        _ => mesh(slab(20.0)),
+    };
+    world.set_door_obstacles(vec![(21, stands(21)), (22, stands(22))]);
+    world.set_bridges(vec![(21, lying(21)), (22, lying(22))]);
+    world
+}
+
+#[test]
+fn a_route_lowers_both_halves_of_a_drawbridge_from_either_side() {
+    let (west, east) = (Vec3::new(-35.0, 0.0, 0.0), Vec3::new(35.0, 0.0, 0.0));
+    let world = drawbridge(&[]);
+    for planner in planners(&world) {
+        for (start, goal, [first, second]) in [(west, east, [21, 22]), (east, west, [22, 21])] {
+            let mut route = planner
+                .route(start, goal, 1.0, 6.0)
+                .with_doors(vec![21, 22]);
+            let (step, feet) = follow_to_door(&mut route, &world, start, goal, 0);
+            assert_eq!(step, RouteStep::OpenDoor(first));
+            assert!(!route.partial() && feet.x.abs() > 20.0, "{feet:?}");
+            // With one half down, the walk goes to its end for the other.
+            let half = drawbridge(&[first]);
+            let (step, feet) = follow_to_door(&mut route, &half, feet, goal, 1000);
+            assert_eq!(step, RouteStep::OpenDoor(second), "{feet:?}");
+            assert!(feet.x.abs() < 6.0 && feet.y.abs() < 1.0, "{feet:?}");
+            let (step, feet) = follow_to_door(&mut route, &drawbridge(&[21, 22]), feet, goal, 2000);
+            assert_eq!(step, RouteStep::Arrived);
+            assert!(feet.distance(goal) < 2.0, "{feet:?}");
+        }
+        // Where one half may not be lowered, half the gap is still there.
+        let mut route = planner.route(west, east, 1.0, 6.0).with_doors(vec![21]);
+        follow_to_door(&mut route, &world, west, east, 0);
+        assert!(route.partial());
+    }
+}
+
+#[test]
+fn a_route_waits_beside_a_lowered_drawbridge_that_would_rise_under_the_walker() {
+    let (west, east) = (Vec3::new(-35.0, 0.0, 0.0), Vec3::new(35.0, 0.0, 0.0));
+    let (up, down) = (drawbridge(&[]), drawbridge(&[21, 22]));
+    let across = down.bridge_length(&[21, 22]);
+    assert!((across - 41.0).abs() < 1.0, "{across}");
+    for planner in planners(&up) {
+        for (start, goal, [first, second]) in [(west, east, [21, 22]), (east, west, [22, 21])] {
+            let route = |rising| {
+                let route = planner.route(start, goal, 1.0, 6.0);
+                let mut route = route.with_doors(vec![21, 22]);
+                route.bridges_rising(rising);
+                route
+            };
+            // It goes on over one that stays down, or long enough.
+            for stays in [vec![], vec![(first, 200.0), (second, 200.0)]] {
+                let end = follow_to_door(&mut route(stays), &down, start, goal, 0);
+                assert_eq!(end.0, RouteStep::Arrived);
+            }
+            // With either half too soon to rise, or up already, it waits
+            // on firm ground.
+            for [near, far] in [[50.0, 50.0], [200.0, 50.0], [200.0, 0.0]] {
+                let mut route = route(vec![(first, near), (second, far)]);
+                let (step, feet) = follow_to_door(&mut route, &down, start, goal, 0);
+                assert_eq!(step, RouteStep::Bridge(first));
+                assert!(feet.x.abs() > 20.0, "{feet:?}");
+                // Once it is up the walk lowers it afresh, and then goes over
+                // it whatever little time a slow walker has.
+                route.bridges_rising(vec![(first, 0.0), (second, 0.0)]);
+                let (step, feet) = follow_to_door(&mut route, &up, feet, goal, 1000);
+                assert_eq!(step, RouteStep::OpenDoor(first));
+                // If only its near half came down with that, it waits again.
+                route.bridges_rising(vec![(first, 45.0), (second, 0.0)]);
+                let (step, feet) = follow_to_door(&mut route, &down, feet, goal, 1500);
+                assert_eq!(step, RouteStep::Bridge(first));
+                route.bridges_rising(vec![(first, 45.0), (second, 45.0)]);
+                let (step, _) = follow_to_door(&mut route, &down, feet, goal, 2000);
+                assert_eq!(step, RouteStep::Arrived);
+            }
+            // On the bridge it goes on, and never stops there to think.
+            let mut route = route(vec![(first, 30.0), (second, 30.0)]);
+            let on = start * (18.0 / 35.0);
+            let (step, _) = follow_to_door(&mut route, &down, on, goal, 0);
+            assert_eq!(step, RouteStep::Arrived);
+        }
+    }
+}
+
 #[test]
 fn a_door_the_route_may_not_open_is_a_wall() {
     let (world, _) = doorway(false);
@@ -1028,16 +1150,52 @@ fn a_door_that_does_not_open_turns_the_route_back_once() {
         let (step, feet) = follow_to_door(&mut route, &world, start, goal, 0);
         assert_eq!(step, RouteStep::OpenDoor(7));
         route.refused(7, feet, goal);
-        // Searched again without the door: only a partial route is left.
-        let (step, _) = follow_to_door(&mut route, &world, feet, goal, 1000);
-        assert_eq!(step, RouteStep::Arrived);
-        assert!(route.partial());
-        // A second refusal has no replan left.
+        // Searched again without the door: no way is left, and it stays there.
+        let (step, at) = follow_to_door(&mut route, &world, feet, goal, 1000);
+        assert_eq!((step, at), (RouteStep::Unreachable, feet));
+        assert!(route.met_shut_door());
+        // Refused again, it was no wall after all, and the walk ends.
         route.refused(7, feet, goal);
         assert_eq!(
             route.next(&world, feet, goal, 256, Duration::from_mins(15)),
             RouteStep::Stalled
         );
+    }
+}
+
+#[test]
+fn a_door_that_did_not_open_stays_shut_once_it_is_too_far_away_to_be_loaded() {
+    let (world, _) = doorway(true);
+    let mut unloaded = world.clone();
+    unloaded.set_door_obstacles(Vec::new());
+    for planner in planners(&world) {
+        let (start, goal) = (Vec3::new(10.5, 0.0, -10.0), Vec3::new(10.5, 0.0, 10.0));
+        let mut route = planner.route(start, goal, 1.0, 6.0).with_doors(vec![7]);
+        route.refused(7, start, goal);
+        assert_eq!(
+            route.next(&world, start, goal, 0, Duration::ZERO),
+            RouteStep::Searching
+        );
+        // Searched afresh with the door gone from the world, the way still
+        // goes round by the gap.
+        route.replan(start, goal);
+        let mut feet = start;
+        let mut widest = f32::MIN;
+        for tick in 1..500 {
+            match route.next(&unloaded, feet, goal, 256, Duration::from_millis(tick * 50)) {
+                RouteStep::Searching => (),
+                RouteStep::Toward(next) => {
+                    let to = (next - feet).with_y(0.0).clamp_length_max(1.0);
+                    feet = unloaded.step(feet, to, 6.0);
+                    widest = widest.max(feet.x);
+                }
+                end => {
+                    assert_eq!(end, RouteStep::Arrived);
+                    break;
+                }
+            }
+        }
+        assert!(feet.z > 8.0 && widest > 16.0, "{feet:?} {widest}");
     }
 }
 

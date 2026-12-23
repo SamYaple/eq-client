@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Ladders, planks and other objects that lean now lean the way they should. Before, many leaned the wrong way, and ladders missed the ledge they lead to."

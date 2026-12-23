@@ -1001,6 +1001,15 @@ impl Script {
         mouse: &mut ButtonInput<MouseButton>,
         reason: &str,
     ) {
+        let shut = self
+            .route
+            .as_ref()
+            .is_some_and(eq_client_core::movement::Route::met_shut_door);
+        let reason = if shut {
+            &format!("{reason}; a door on the way did not open and may be locked")
+        } else {
+            reason
+        };
         let walking = self
             .crossing
             .as_ref()

@@ -29,19 +29,30 @@ fn ledge(height: f32) -> Vec<[[f32; 3]; 3]> {
     ground
 }
 
-/// Where a route's walk from `start` on the low floor to `goal` on the high one
-/// ends, by the frames themselves.
-fn walk(height: f32, start: Vec3, goal: Vec3) -> Result<Vec3, String> {
-    let ground = ledge(height);
-    let world = with_body(CollisionWorld::new(ground.clone()).unwrap());
-    let (mesh, _) = NavMesh::build_in(
-        &ground,
-        Some(&world),
-        &Settings::walker(6.0),
-        2,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+/// The map of `ground`.
+fn map(ground: &[[[f32; 3]; 3]]) -> NavMesh {
+    let world = with_body(CollisionWorld::new(ground.to_vec()).unwrap());
+    let settings = Settings {
+        steps_over: 1.9,
+        ..Settings::walker(6.0)
+    };
+    NavMesh::build_in(ground, Some(&world), &settings, 2, &AtomicBool::new(false))
+        .unwrap()
+        .0
+}
+
+/// Whether the map of `ground` itself joins the floors at `a` and `b`.
+fn joined(ground: &[[[f32; 3]; 3]], a: Vec3, b: Vec3) -> bool {
+    let map = map(ground);
+    let on = |at| map.locate(at).unwrap().0;
+    map.connected(on(a), on(b))
+}
+
+/// Where a route's walk over `ground` from `start` to `goal` ends, by the frames
+/// themselves.
+fn walk(ground: &[[[f32; 3]; 3]], start: Vec3, goal: Vec3) -> Result<Vec3, String> {
+    let world = with_body(CollisionWorld::new(ground.to_vec()).unwrap());
+    let mesh = map(ground);
     let mut bench = Bench::new(world, start + Vec3::Y * 3.0, 0.0);
     bench.controls.vertical.airborne = Some(AirborneController::default());
     bench.script.walk = ScriptWalk::Routed;
@@ -53,9 +64,9 @@ fn walk(height: f32, start: Vec3, goal: Vec3) -> Result<Vec3, String> {
     let mut now = Duration::ZERO;
     for _ in 0..2_000 {
         let feet = bench.origin() - Vec3::Y * 3.0;
-        let world = bench.collision.clone();
+        let world = crate::body_model::route_world(InstalledClient::Titanium, &bench.collision);
         match route.next(&world, feet, goal, 4096, now) {
-            RouteStep::Arrived => return Ok(feet),
+            RouteStep::Arrived if !route.partial() => return Ok(feet),
             RouteStep::Searching => bench.release(),
             RouteStep::Toward(next) => {
                 let to = next - feet;
@@ -88,7 +99,7 @@ fn a_routed_walk_strides_up_an_edge_no_higher_than_the_body_takes() {
     ];
     for height in [2.5, 3.5, 4.0] {
         for (start, goal) in ways {
-            let end = walk(height, start, goal.with_y(height)).unwrap();
+            let end = walk(&ledge(height), start, goal.with_y(height)).unwrap();
             assert!(
                 (end.y - height).abs() < 0.1,
                 "{height} from {start}: ends at {end}"
@@ -96,7 +107,67 @@ fn a_routed_walk_strides_up_an_edge_no_higher_than_the_body_takes() {
         }
     }
     let (start, goal) = ways[0];
-    walk(5.0, start, goal.with_y(5.0)).unwrap_err();
+    walk(&ledge(5.0), start, goal.with_y(5.0)).unwrap_err();
+}
+
+/// [`ledge`] with a ladder five wide leaning on it, a rung for each 1.4 up and
+/// `run` along, with nothing between them.
+fn ladder(height: f32, run: f32) -> Vec<[[f32; 3]; 3]> {
+    let mut ground = ledge(height);
+    let (mut x, mut y) = (0.0, height);
+    while y > 0.5 {
+        let (a, b) = (x - 0.7, x);
+        ground.extend([
+            [[a, y, -2.5], [a, y, 2.5], [b, y, 2.5]],
+            [[a, y, -2.5], [b, y, 2.5], [b, y, -2.5]],
+            [[a, y - 0.3, -2.5], [a, y, 2.5], [a, y, -2.5]],
+            [[a, y - 0.3, -2.5], [a, y - 0.3, 2.5], [a, y, 2.5]],
+        ]);
+        x -= run;
+        y -= 1.4;
+    }
+    ground
+}
+
+#[test]
+fn a_routed_walk_goes_up_a_ladder_and_down_again() {
+    let (low, high) = (Vec3::new(-30.0, 0.0, 8.0), Vec3::new(20.0, 14.0, -9.0));
+    for run in [1.4, 2.0] {
+        assert!(joined(&ladder(14.0, run), low, high), "{run}");
+        for (start, goal) in [(low, high), (high, low)] {
+            let end = walk(&ladder(14.0, run), start, goal).unwrap();
+            assert!((end.y - goal.y).abs() < 0.1, "{run} from {start}: {end}");
+        }
+    }
+    walk(&ledge(14.0), low, high).unwrap_err();
+}
+
+/// [`ledge`] with rungs like [`ladder`]'s that turn a corner halfway.
+fn turning(height: f32) -> Vec<[[f32; 3]; 3]> {
+    let mut ground = ledge(height);
+    // Where the next rung's upper edge has its middle.
+    let mut edge = Vec3::Y * height;
+    while edge.y > 0.5 {
+        let along = edge.y > height / 2.0;
+        let (low, high) = if along {
+            (Vec3::new(-0.7, 0.0, -2.5), Vec3::new(0.0, 0.0, 2.5))
+        } else {
+            (Vec3::new(-2.5, 0.0, -0.7), Vec3::new(2.5, 0.0, 0.0))
+        };
+        let (low, high) = (edge + low, edge + high);
+        let (near, far) = (low.with_z(high.z), high.with_z(low.z));
+        ground.extend([[low, near, high], [low, high, far]].map(|t| t.map(|p| p.to_array())));
+        edge -= if along { Vec3::X } else { Vec3::Z } * 1.4 + Vec3::Y * 1.4;
+    }
+    ground
+}
+
+#[test]
+fn the_map_leads_no_route_straight_over_a_ladder_that_turns() {
+    for height in [8.4, 11.2, 14.0, 19.6] {
+        let (low, high) = (Vec3::new(-30.0, 0.0, 8.0), Vec3::new(20.0, height, -9.0));
+        assert!(!joined(&turning(height), low, high), "{height}");
+    }
 }
 
 #[test]

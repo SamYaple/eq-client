@@ -296,6 +296,10 @@ fn opening_again_restarts_the_delay() {
     );
     assert!(!table.closes_due(start + SWUNG_CLOSE_DELAY));
     assert!(table.closes_due(later + SWUNG_CLOSE_DELAY));
+    let returns = table.returns_at(4).unwrap();
+    assert!(returns > start + SWUNG_CLOSE_DELAY && returns <= later + SWUNG_CLOSE_DELAY);
+    table.close_due(later + SWUNG_CLOSE_DELAY);
+    assert_eq!(table.returns_at(4), None);
 }
 
 #[test]

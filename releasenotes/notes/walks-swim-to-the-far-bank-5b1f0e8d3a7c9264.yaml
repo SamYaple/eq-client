@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Scripted walks and the way to a place on the map no longer stop or turn back while swimming, such as across the pools of Halas."

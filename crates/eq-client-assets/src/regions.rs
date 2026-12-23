@@ -510,7 +510,7 @@ impl ZoneRegions {
 
     /// Finds a boundary at a position in the renderer's frame.
     ///
-    /// A point on a classic split plane, a broken tree, or a cycle yields no route. Explicit EQG volume faces are inclusive.
+    /// A broken tree or a cycle yields no route.
     pub fn zone_line_at(&self, position: [f32; 3]) -> Option<ZoneLine> {
         self.routes.get(&self.region_at(position)?).copied()
     }
@@ -597,15 +597,13 @@ impl ZoneRegions {
     /// What fills the zone at a position in the renderer's frame: water,
     /// lava, or neither.
     ///
-    /// A point exactly on a split plane, a broken tree, or a cycle is in
-    /// neither.
+    /// A broken tree or a cycle is in neither.
     pub fn liquid_at(&self, position: [f32; 3]) -> Option<Liquid> {
         self.liquids.get(&self.region_at(position)?).copied()
     }
 
     /// The Titanium program's kind for the region at a point ([`RegionKind`]);
-    /// dry where no tag gives one. Missing geometry or an ambiguous split
-    /// plane supplies none.
+    /// dry where no tag gives one. Missing geometry supplies none.
     #[must_use]
     pub fn kind_at(&self, position: [f32; 3]) -> Option<RegionKind> {
         let region = self.region_at(position)?;
@@ -613,7 +611,7 @@ impl ZoneRegions {
     }
 
     /// Reads Titanium's classic WLD classification for a resolved leaf.
-    /// Missing geometry or an ambiguous split plane supplies no medium.
+    /// Missing geometry supplies no medium.
     #[must_use]
     pub fn medium_at(&self, position: [f32; 3]) -> Option<Medium> {
         let region = self.region_at(position)?;
@@ -908,17 +906,10 @@ impl ZoneRegions {
             };
             let a = distance(start);
             let b = distance(end);
-            if !a.is_finite()
-                || !b.is_finite()
-                || (!self.boundaries_inclusive && a == 0.0 && b == 0.0)
-            {
+            if !a.is_finite() || !b.is_finite() {
                 if matches(SpanKind::Unresolved) {
                     return Some((part, SpanKind::Unresolved));
                 }
-                continue;
-            }
-            if self.boundaries_inclusive && a == 0.0 && b == 0.0 {
-                parts.push((node.front, part, depth + 1));
                 continue;
             }
             let cut = a / (a - b);
@@ -928,7 +919,7 @@ impl ZoneRegions {
                 parts.push((child(a > b), part.start..cut, depth + 1));
             } else {
                 let middle = f64::midpoint(part.start, part.end);
-                let positive = (b - a).mul_add(middle, a) > 0.0;
+                let positive = (b - a).mul_add(middle, a) >= 0.0;
                 parts.push((child(positive), part, depth + 1));
             }
         }
@@ -950,10 +941,10 @@ impl ZoneRegions {
                 .iter()
                 .zip(node.normal)
                 .fold(node.distance, |sum, (p, n)| sum + p * n);
-            if !distance.is_finite() || (!self.boundaries_inclusive && distance == 0.0) {
+            if !distance.is_finite() {
                 return None;
             }
-            cursor = if distance > 0.0 || (self.boundaries_inclusive && distance == 0.0) {
+            cursor = if distance >= 0.0 {
                 node.front
             } else {
                 node.back

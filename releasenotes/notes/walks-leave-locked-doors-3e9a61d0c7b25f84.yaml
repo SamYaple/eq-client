@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Automatic walks look for another way when a door stays locked. If there is none, they stop and say so."
