@@ -518,8 +518,8 @@ pub fn observer(world: &ClientWorld, names: Option<&SpellNames>) -> Vision {
 /// follows is taken as its hour, inferred); type 4 is 0.5 grey and every
 /// other type 0.1 grey. Without the day's colours, types 1, 2 and 5 take 0.1
 /// grey too. The original takes the sky system's colour before the program's
-/// table, and keeps the last sky's while a zone shows none; the table stands
-/// in for it there (`steady-sun-colour`, see [`sunlight`]).
+/// table, and keeps the last sky's while a zone shows none; here that zone's own
+/// installed sky stands in for it (`steady-sun-colour`, see [`sunlight`]).
 fn zone_ambient(time_type: u8, now: Option<Daytime>) -> [f32; 3] {
     match (time_type, now) {
         (1 | 2 | 5, Some(now)) => now.ambient,
@@ -546,7 +546,8 @@ const fn lit_minute(minute: Option<u16>) -> u16 {
 ///
 /// Labelled departure `steady-sun-colour`: while a zone shows no sky, the
 /// original keeps the sun colour of the last zone that did, or black after
-/// login. Here the table gives the same light however the player arrived.
+/// login. Here the zone's own installed sky gives the same light however the
+/// player arrived; nearly every sky's sun is black.
 fn sunlight(time_type: u8, minute: Option<u16>, now: Option<Daytime>) -> Option<Sunlight> {
     let now = now.filter(|_| matches!(time_type, 1 | 2 | 5))?;
     let turn = (f32::from(lit_minute(minute)) / (24.0 * 60.0) - 0.5) * std::f32::consts::TAU;
@@ -630,13 +631,13 @@ const FAR: f32 = 100_000.0;
 
 impl SceneLights {
     /// The sun, moon and ambient at a minute after the sky hour's 12 AM: the
-    /// zone's own sky's, else the installed program's. A classic zone sent
-    /// without a sky takes the program's (`steady-sun-colour`).
-    pub fn daytime(&self, zone: &ZoneSky, minute: Option<u16>) -> Option<Daytime> {
+    /// zone's own sky's, sent to be shown or not (`steady-sun-colour`), else the
+    /// installed program's.
+    pub fn daytime(&self, minute: Option<u16>) -> Option<Daytime> {
         let minute = lit_minute(minute);
-        let shown = zone.sky != 0 || self.surface_light == SurfaceLight::Eqg;
-        let sky = self.sky.as_ref().filter(|_| shown);
-        sky.map(|sky| sky.at(minute))
+        self.sky
+            .as_ref()
+            .map(|sky| sky.at(minute))
             .or_else(|| self.day.as_ref().map(|day| day.at(minute)))
     }
 
@@ -1154,7 +1155,7 @@ pub fn update(
             sky.time_type,
             minute,
             observer(world, names.as_deref()),
-            scene.daytime(&sky, minute),
+            scene.daytime(minute),
             (brightness, scene.own_ambient),
         )
     });

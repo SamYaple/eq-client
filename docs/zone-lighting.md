@@ -74,9 +74,9 @@ The zone ambient is chosen by the zone header's time type, at header offset
   holds no copy of the values. An installation whose program doesn't hold
   the table there gives types 1, 2 and 5 the 0.1 grey and no sun.
 - [R] The original asks its sky system for the colour first, in a zone
-  without a sky too, and uses the table without it. Here a zone that shows a
-  sky takes that sky's colours where the installation has them, and any other
-  the table (`steady-sun-colour`, below).
+  without a sky too, and uses the table without it. Here every zone takes the
+  colours of its own sky in the installation's `Resources/Sky`, shown or not
+  (`steady-sun-colour`, below), and the table only where they can't be read.
 - Which hour indexes the table is inferred: the client takes the hour the
   sky follows.
 - The ambient is then raised, channel by channel, to a floor. The floor
@@ -166,12 +166,20 @@ the east and sets in the west: the direction is in the frame the zone file store
 sun, moon and ambient colours only while a zone shows a sky. In a zone
 without one, the original keeps the last sky's colours, or black if there was
 none since login, so the light depends on where the player came from. This
-client uses the program's own hourly tables instead, read from the installed
-eqgame.exe, so the zone looks the same however the player arrived.
+client takes the colours that the zone's own installed sky has at the hour, so the
+zone looks the same however the player arrived.
+
+In the skies of a Titanium installation the sun and the moon are black, one part of 255 at
+every hour, but for a few weathers, and the ambient is 229 grey from 10 AM to 4:30 PM
+by the sky's hour. That hour runs one ahead of the one `/time` shows (see
+`eq-client-assets/src/clock.rs`), so on the clock it is 9 AM to 3:30 PM. Open snow takes
+the ambient alone and holds its light for as long. A picture of the original's Everfrost, some time after 11 AM, shows the same: no
+surface is lit from above, the ice shows 0.82 to 0.83 of its texture where this sum gives
+0.83 to 0.85, and the fog is 146, 168, 187 where the sum below gives 147, 170, 189.
 
 [R] No region or zone flag keeps the sun out of a hall: the engine multiplies
 both the ambient and the sun by the vertex's weight A, but not the point lights.
-So open snow is bright at noon, while halls whose vertices carry little weight
+So open snow takes the day whole, while halls whose vertices carry little weight
 stay dim.
 
 The engine works this sum out on the graphics card every frame. This client writes it

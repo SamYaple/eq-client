@@ -372,7 +372,7 @@ pub fn update(
     let vision = crate::lighting::observer(world, names.as_deref());
     let now = scene_lights
         .as_deref()
-        .and_then(|scene| scene.daytime(&sky, lit_minute));
+        .and_then(|scene| scene.daytime(lit_minute));
     if !clearly && observer_dark {
         let darkness = lit_minute
             .filter(|_| outdoors(&sky))

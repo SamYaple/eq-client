@@ -685,22 +685,19 @@ fn the_ground_by_the_player_dims_the_floor() {
 }
 
 #[test]
-fn a_sky_s_colours_light_a_classic_zone_only_while_it_shows() {
+fn a_zone_s_installed_sky_lights_it_before_the_program_s_table() {
     let mut scene = SceneLights::new("hills".to_owned(), Vec::new(), Some(&made_up_day()));
-    let zone = |sky| ZoneSky {
-        sky,
-        time_type: 2,
-        fog: [Fog {
-            color: [0; 3],
-            near: 0.0,
-            far: 0.0,
-        }; 4],
+    let light = |scene: &SceneLights| {
+        let now = scene.daytime(None);
+        interior_inputs(2, None, Vision::Ordinary, now, (1.0, [0.0; 3]))
     };
-    let table = scene.daytime(&zone(0), None);
-    assert!(table.is_some_and(|now| now.fog.is_none()));
-    scene.sky = Some(eq_client_assets::lighting::SkyLight::steady([[9; 3]; 4]));
-    assert_eq!(scene.daytime(&zone(0), None), table);
-    assert!(scene.daytime(&zone(1), None).unwrap().fog.is_some());
+    let table = light(&scene);
+    assert!(table.sun.is_some() && scene.daytime(None).unwrap().fog.is_none());
+    // Nearly every installed sky has a sun of one part in 255.
+    let sky = [[1; 3], [1; 3], [200; 3], [229; 3]];
+    scene.sky = Some(eq_client_assets::lighting::SkyLight::steady(sky));
+    let shown = light(&scene);
+    assert_eq!((shown.ambient, shown.sun), ([229.0 / 255.0; 3], None));
 }
 
 /// Water everywhere.
