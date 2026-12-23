@@ -105,7 +105,7 @@ fn no_tangent_stops_and_a_positive_remainder_uses_its_own_minimum() {
 }
 
 #[test]
-fn second_block_stops_without_a_third_cast_and_retry_starts_at_original_origin() {
+fn a_wall_met_twice_ends_the_step_and_the_retry_starts_at_the_original_origin() {
     let start = Vec3::new(2.0, 3.0, 4.0);
     let delta = Vec3::new(10.0, 0.0, 10.0);
     let mut calls = Vec::new();
@@ -118,10 +118,42 @@ fn second_block_stops_without_a_third_cast_and_retry_starts_at_original_origin()
         }))
     })
     .unwrap();
-    assert_eq!(calls.len(), 2);
-    assert!(calls.iter().all(|(from, _)| *from == start));
-    close(result, reached(start, calls[1].1, 0.5));
+    assert!(calls[..2].iter().all(|(from, _)| *from == start));
+    let held = reached(start, calls[1].1, 0.5);
+    // What goes on from there is a way along the wall, not into it.
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[2].0, held);
+    assert!(calls[2].1.x < 0.0);
+    close(result, reached(held, calls[2].1, 0.5));
     assert!(result.z < start.z + delta.z);
+}
+
+#[test]
+fn a_step_into_a_corner_goes_on_along_the_edge_the_two_faces_share() {
+    // Down, and into walls to the east and to the north. A touch nearer than
+    // 0.001 has a push-off of its own.
+    let down = 1.0;
+    let mut calls = 0;
+    let result = resolve(Vec3::ZERO, Vec3::new(2.0, -down, 1.0), |_, _| {
+        calls += 1;
+        Ok(match calls {
+            1 => Some(Hit {
+                fraction: 0.01,
+                outward: Vec3::NEG_X,
+                ladder: false,
+            }),
+            2 => Some(Hit {
+                fraction: 0.01,
+                outward: Vec3::NEG_Z,
+                ladder: false,
+            }),
+            _ => None,
+        })
+    })
+    .unwrap();
+    assert_eq!(calls, 3);
+    assert!((result.y + down).abs() < 0.04, "{result:?}");
+    assert!(result.x.abs() < 0.05 && result.z.abs() < 0.05, "{result:?}");
 }
 
 #[test]

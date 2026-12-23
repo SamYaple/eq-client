@@ -12,7 +12,7 @@
 //! walls it meets there, and no ladder is a ceiling over the one who climbs it.
 use super::{
     CollisionWorld, Obstacle, Vec3, VerticalPhysics,
-    body_response::{Hit, reached},
+    body_response::{Hit, along, reached},
     ground::DRAG,
 };
 use parry3d::{math::Vector, transformation::try_convex_hull};
@@ -128,26 +128,6 @@ fn up(push: Vec3, face: Vec3) -> Vec3 {
     }
     let slide = push - face * push.dot(face);
     slide - aside * slide.dot(aside)
-}
-
-/// The most of `delta` that goes into none of the faces `met`: along one of
-/// them, or along the crease between two.
-fn along(delta: Vec3, met: &[Vec3]) -> Vec3 {
-    let free = |way: &Vec3| {
-        met.iter()
-            .all(|face| way.dot(*face) >= -1e-4 * way.length())
-    };
-    let one = met.iter().map(|face| delta - *face * delta.dot(*face));
-    let two = met.iter().enumerate().flat_map(|(index, a)| {
-        met[..index].iter().map(|b| {
-            let crease = a.cross(*b).normalize_or_zero();
-            crease * delta.dot(crease)
-        })
-    });
-    one.chain(two)
-        .filter(free)
-        .max_by(|a, b| a.length().total_cmp(&b.length()))
-        .unwrap_or(Vec3::ZERO)
 }
 
 #[cfg(test)]

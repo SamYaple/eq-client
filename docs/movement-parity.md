@@ -436,6 +436,18 @@ walls.
 [I] Doors, placed objects and carriers go through the same sweep and follow
 the same rule.
 
+[R] The program works out where the sphere touches a face, an edge or a corner
+(`0x1019d160`). So does the client (`movement/sphere_contact.rs`): a search that
+stops when it is near enough takes a body on its way along a wall, a hair off
+it, for one that touches it, and the body halts. Difference: at an edge or a
+corner the program slides along the face's own plane, and the client along the
+sphere there. [I] The ceiling probe goes through the same test, so the back of
+a wall that leans away from the body is no ceiling to it.
+
+Kept departure: the program slides once in a step (`0x48b0ce`) and ends it at
+the second face. A body pushed into a corner then stays where it is, on the
+floor or in the air. Ours goes on along both faces.
+
 The body sweep (`movement/facing.rs`) offers a mover those faces alone, for the
 program's body sphere and for the raised capsule that checks a route's legs.
 [I] A face's normal comes from its corners' order, which the program's stored

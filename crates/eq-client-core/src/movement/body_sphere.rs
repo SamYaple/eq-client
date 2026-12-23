@@ -2,11 +2,8 @@
 use super::{CollisionWorld, Pose, Surface, Vec3, facing::Facing};
 use parry3d::{
     math::Vector,
-    query::{
-        DefaultQueryDispatcher, PointQueryWithLocation, ShapeCastHit, ShapeCastOptions,
-        ShapeCastStatus,
-    },
-    shape::{CompositeShape, CompositeShapeRef, SharedShape, TrianglePointLocation},
+    query::{ShapeCastHit, ShapeCastOptions, ShapeCastStatus},
+    shape::SharedShape,
 };
 
 /// A validated world-space body sphere on a disposable movement snapshot.
@@ -61,44 +58,21 @@ impl BodySphere {
             along: local_velocity,
             radius: if straight { self.radius } else { 0.0 },
         };
-        let (index, hit) = CompositeShapeRef(&facing as &dyn CompositeShape).cast_shape(
-            &DefaultQueryDispatcher,
-            &relative,
-            local_velocity,
-            &parry3d::shape::Ball::new(self.radius),
-            options,
-        )?;
-        let mut hit = hit.swapped();
-        // Keep the cast's triangle and TOI. GJK's search direction need not be
-        // the sphere's geometric normal: on a large planar wall its tiny
-        // tangential error would otherwise become actual vertical movement.
-        // A sphere that touches at the start is told the same way. Overlaps,
-        // uncertain contacts and faces it steps off retain the backend's
-        // penetration policy.
-        if hit.status == ShapeCastStatus::Converged {
-            let triangle = surface.mesh.triangle(index);
-            let centre = relative.translation + local_velocity * hit.time_of_impact;
-            let (projection, location) =
-                triangle.project_local_point_and_get_location(centre, false);
-            let offset = centre - projection.point;
-            let outward = match location {
-                TrianglePointLocation::OnFace(..) => triangle.normal().map(|normal| {
-                    if normal.dot(offset) < 0.0 {
-                        -normal
-                    } else {
-                        normal
-                    }
-                }),
-                _ => offset.try_normalize(),
-            };
-            let leaves = |outward: &Vector| outward.dot(local_velocity) > 0.0;
-            if let Some(outward) = outward.filter(|outward| !leaves(outward)) {
-                hit.normal1 = relative.rotation.inverse() * -outward;
-                hit.normal2 = outward;
-                hit.witness1 = hit.normal1 * self.radius;
-                hit.witness2 = projection.point;
-            }
-        }
+        let (index, contact) = facing.first_contact(self.radius, options.max_time_of_impact)?;
+        let outward = contact.outward.as_vec3();
+        let normal1 = relative.rotation.inverse() * -outward;
+        let hit = ShapeCastHit {
+            time_of_impact: contact.share(),
+            normal1,
+            normal2: outward,
+            witness1: normal1 * self.radius,
+            witness2: contact.point.as_vec3(),
+            status: if contact.overlaps {
+                ShapeCastStatus::PenetratingOrWithinTargetDist
+            } else {
+                ShapeCastStatus::Converged
+            },
+        };
         Some((index, hit))
     }
 

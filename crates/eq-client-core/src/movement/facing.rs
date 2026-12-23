@@ -10,11 +10,13 @@
 //! program does meet it (0x1019d160) and pushes the body off, unless a ceiling
 //! is in the way: then the body hangs. Ours falls (our choice). A body that
 //! also moves across is pushed off as the program's is.
+use super::sphere_contact::{Contact, contact};
 use parry3d::{
+    bounding_volume::{Aabb, BoundingVolume},
     math::{Pose, Vector},
-    partitioning::Bvh,
-    query::{PointQuery, details::NormalConstraints},
-    shape::{CompositeShape, Shape, TriMesh},
+    partitioning::{Bvh, BvhLeafCost},
+    query::{PointQuery, Ray, RayCast, details::NormalConstraints},
+    shape::{CompositeShape, Shape, TriMesh, Triangle},
 };
 use std::cmp::Ordering;
 
@@ -34,12 +36,38 @@ pub(super) struct Facing<'a> {
     pub radius: f32,
 }
 
-impl CompositeShape for Facing<'_> {
-    fn map_part_at(
-        &self,
-        index: u32,
-        f: &mut dyn FnMut(Option<&Pose>, &dyn Shape, Option<&dyn NormalConstraints>),
-    ) {
+impl BvhLeafCost for Contact {
+    fn cost(&self) -> f32 {
+        self.share()
+    }
+}
+
+impl Facing<'_> {
+    /// The first of these faces that a sphere touches on its way, by its index
+    /// in the mesh, and how.
+    pub(super) fn first_contact(&self, radius: f32, end: f32) -> Option<(u32, Contact)> {
+        let way = Ray::new(self.from, self.along);
+        self.mesh.bvh().find_best(
+            end,
+            |node, best| {
+                let near = Aabb::new(node.mins(), node.maxs()).loosened(radius);
+                near.cast_local_ray(&way, best, true).unwrap_or(f32::MAX)
+            },
+            |index, _| {
+                let face = self.met(index)?;
+                let corners = [face.a, face.b, face.c].map(glam::Vec3::as_dvec3);
+                contact(
+                    corners,
+                    self.from.as_dvec3(),
+                    self.along.as_dvec3(),
+                    f64::from(radius),
+                )
+            },
+        )
+    }
+
+    /// This face, where the body meets it.
+    fn met(&self, index: u32) -> Option<Triangle> {
         let face = self.mesh.triangle(index);
         let normal = face.scaled_normal();
         let met = match normal.dot(self.along).partial_cmp(&0.0) {
@@ -50,7 +78,18 @@ impl CompositeShape for Facing<'_> {
             _ => false,
         };
         let goes_along = -normal.dot(self.along) <= ALONG * normal.length() * self.along.length();
-        if met && !(goes_along && face.distance_to_local_point(self.from, false) < self.radius) {
+        (met && !(goes_along && face.distance_to_local_point(self.from, false) < self.radius))
+            .then_some(face)
+    }
+}
+
+impl CompositeShape for Facing<'_> {
+    fn map_part_at(
+        &self,
+        index: u32,
+        f: &mut dyn FnMut(Option<&Pose>, &dyn Shape, Option<&dyn NormalConstraints>),
+    ) {
+        if let Some(face) = self.met(index) {
             f(None, &face, None);
         }
     }

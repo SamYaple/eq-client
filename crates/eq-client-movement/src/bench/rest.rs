@@ -611,3 +611,107 @@ fn a_step_under_the_edge_of_a_wall_is_climbed() {
         }
     }
 }
+
+#[test]
+fn a_walk_along_a_wall_never_halts() {
+    // A body on its way along a wall is always a hair off it. A sweep that
+    // took that for a touch held it for as long as the frames kept one length.
+    for lean in [0.0_f32, 4.0, 10.0] {
+        for turn in [-45.0_f32, -10.0, 2.0, 10.0, 45.0] {
+            for micros in [4_000, 8_000, 16_667, 33_333] {
+                let mut ground = slope(0.0, 0.0);
+                for side in [4.0_f32, -4.0] {
+                    // Away from the walker as it goes up, and seen from both sides.
+                    let at =
+                        |x: f32, y: f32| [x, y, side + side.signum() * y * lean.to_radians().tan()];
+                    let [a, b, c, d] = [
+                        at(-90.0, 0.0),
+                        at(90.0, 0.0),
+                        at(90.0, 20.0),
+                        at(-90.0, 20.0),
+                    ];
+                    ground.extend([[a, b, c], [a, c, d], [a, c, b], [a, d, c]]);
+                }
+                let mut bench = Bench::new(
+                    with_body(CollisionWorld::new(ground).unwrap()),
+                    Vec3::new(-6.0, 3.0, 0.0),
+                    eq_client_core::world_heading((90.0 + turn).to_radians()),
+                );
+                bench.controls.vertical.airborne = Some(AirborneController::default());
+                bench.keys.press(ActSet::of(&[Act::Forward]));
+                let (mut at, mut still) = (bench.origin(), 0);
+                for frame in 0..4_000_000 / micros {
+                    for command in bench.frame(Duration::from_micros(micros)) {
+                        if let Some(request) = super::moved(command) {
+                            bench.accept(&request);
+                        }
+                    }
+                    let now = bench.origin();
+                    still = if now.distance(at) < 1e-6 {
+                        still + 1
+                    } else {
+                        0
+                    };
+                    assert!(
+                        still < 3,
+                        "lean {lean}, turn {turn}, {micros} us: held at {now} from frame {frame}"
+                    );
+                    at = now;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_jump_in_a_corner_goes_up_and_comes_down() {
+    // Pushed into two walls at once, a body that slides but once a step stays
+    // where it is: it could not leave the floor, or hung where it was.
+    for lean in [0.0_f32, 0.24, 2.0] {
+        for corner in [70.0_f32, 90.0, 120.0] {
+            for turn in [0.0_f32, 5.0, -13.0, 30.0] {
+                for micros in [7_000, 16_667, 33_333] {
+                    let mut ground = slope(0.0, 0.0);
+                    for side in [1.0_f32, -1.0] {
+                        // From behind the corner toward the walker, and up away
+                        // from them.
+                        let (sin, cos) = (corner / 2.0).to_radians().sin_cos();
+                        let along = Vec3::new(-cos, 0.0, side * sin);
+                        let away = Vec3::new(sin, 0.0, side * cos);
+                        let up = (Vec3::Y + away * lean.to_radians().tan()) * 40.0;
+                        let foot = Vec3::X * 8.0;
+                        let (low, far) = (foot - along * 20.0, foot + along * 40.0);
+                        let [a, b, c, d] = [low, far, far + up, low + up].map(|at| at.to_array());
+                        ground.extend([[a, b, c], [a, c, d], [a, c, b], [a, d, c]]);
+                    }
+                    let mut bench = Bench::new(
+                        with_body(CollisionWorld::new(ground).unwrap()),
+                        Vec3::new(0.0, 3.0, 0.3),
+                        eq_client_core::world_heading((90.0 + turn).to_radians()),
+                    );
+                    bench.controls.vertical.airborne = Some(AirborneController::default());
+                    let mut go = |acts: &[Act], length: u64| {
+                        bench.hold(acts);
+                        let mut top = f32::MIN;
+                        for _ in 0..length / micros {
+                            for command in bench.frame(Duration::from_micros(micros)) {
+                                if let Some(request) = super::moved(command) {
+                                    bench.accept(&request);
+                                }
+                            }
+                            top = top.max(bench.origin().y);
+                        }
+                        (top, bench.origin().y)
+                    };
+                    let note = format!("lean {lean}, {corner} wide, turn {turn}, {micros} us");
+                    let (_, floor) = go(&[Act::Forward], 1_500_000);
+                    let (first, _) = go(&[Act::Forward, Act::Jump], 70_000);
+                    let (top, end) = go(&[Act::Forward], 3_000_000);
+                    let top = first.max(top) - floor;
+                    assert!(top > 4.0, "{note}: up by {top}");
+                    assert!(end - floor < 0.6, "{note}: still {} up", end - floor);
+                }
+            }
+        }
+    }
+}

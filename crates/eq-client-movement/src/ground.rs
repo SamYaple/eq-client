@@ -433,8 +433,7 @@ impl Control {
         })
     }
 
-    /// Report the last completed state where it has not been told: once it is
-    /// over, and before the next input where it was too soon by a ship.
+    /// Report the last completed state as soon as it is over.
     /// This never changes its creation stamp to manufacture an interval.
     ///
     /// # Errors
@@ -806,13 +805,13 @@ fn start(controls: &mut Controls, context: &Context<'_>) -> Result<(), Why> {
     Ok(())
 }
 
-/// Tells the session of the last frame, where it has not been told. False
-/// where that failed, which holds the player.
+/// Tells the session of the frame just made. Where that fails the player is
+/// held.
 ///
 /// A frame is told as soon as it is over. By the end of the next one it may be
 /// older than the session takes: a player whose every frame is that long would
 /// never move, and one long frame would put them back.
-fn tell(controls: &mut Controls, context: &Context<'_>) -> bool {
+fn tell(controls: &mut Controls, context: &Context<'_>) {
     let told = controls
         .ground
         .report(context.online.world(), context.outbox, context.now);
@@ -825,10 +824,8 @@ fn tell(controls: &mut Controls, context: &Context<'_>) -> bool {
         Err(reason) => {
             controls.send_failed(reason);
             controls.sample.held = Some(Held::Refused);
-            return false;
         }
     }
-    true
 }
 
 /// Own only observed, collision-resolved ordinary ground frames. All other
@@ -859,9 +856,6 @@ pub(crate) fn input(
     } = context;
     if controls.ground.blocked {
         controls.ground.blocked = controls.ground.awaits(now);
-        return Ok(());
-    }
-    if !tell(controls, &context) {
         return Ok(());
     }
     if controls.ground.current.is_none() {

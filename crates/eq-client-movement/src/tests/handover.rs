@@ -1578,3 +1578,48 @@ fn a_walking_pace_climbs_a_ladder_as_the_connection_allows_it() {
         assert!(play.refused.is_empty(), "{:?}", play.refused);
     }
 }
+
+/// Where the session's answers stop, the player stops within the result
+/// wait and the session's shortest interval, and goes on when they come.
+#[test]
+fn a_player_stops_where_the_answers_stop_and_goes_on_when_they_come() {
+    let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
+    for (frame, most) in [(16_u64, 320_u128), (7, 320), (49, 350), (100, 350)] {
+        for short in 60..76 {
+            let note = format!("{short} frames, then none answered at {frame} ms");
+            let mut play = Play::new(zone(10.0), 13.0, 16, 5);
+            play.hold(&[Act::Forward]).frames(short);
+            // From here no answer comes.
+            play.delay = Duration::from_secs(600);
+            let stalled = play.bench.now;
+            play.frame = Duration::from_millis(frame);
+            let mut moved_until = stalled;
+            for _ in 0..1500 / frame {
+                let before = play.bench.drawn.translation;
+                play.frames(1);
+                let step = (play.bench.drawn.translation - before).dot(along);
+                assert!(step > -0.001, "{note}: {step}");
+                if step > 0.001 {
+                    moved_until = play.bench.now;
+                }
+            }
+            let lasted = moved_until.duration_since(stalled).as_millis();
+            assert!(lasted <= most, "{note}: went on for {lasted} ms");
+            // The answers come after all.
+            let now = play.bench.now;
+            for answer in &mut play.answers {
+                answer.due = now;
+            }
+            play.delay = Duration::from_millis(5);
+            play.frame = Duration::from_millis(16);
+            for turn in 0..40 {
+                let before = play.bench.drawn.translation;
+                play.frames(1);
+                let step = (play.bench.drawn.translation - before).dot(along);
+                assert!(step > -0.001, "{note}: {step}");
+                assert!(turn < 20 || step > 0.4, "{note}: {step} at frame {turn}");
+            }
+            assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+        }
+    }
+}

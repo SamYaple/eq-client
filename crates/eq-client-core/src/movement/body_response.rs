@@ -64,8 +64,43 @@ fn resolve(
         return Some(from);
     }
     // eqgame.exe 0x48b0ce-0x48b141. One retry, from the original start.
-    let fraction = cast(from, retry).ok()?.map_or(1.0, |hit| hit.fraction);
-    Some(reached(from, retry, fraction))
+    let Some(second) = cast(from, retry).ok()? else {
+        return Some(reached(from, retry, 1.0));
+    };
+    let held = reached(from, retry, second.fraction);
+    // The program ends its step here. In a corner that is where it began, and
+    // a body that is pushed into one could neither jump nor fall. What is left
+    // goes on along both faces. Labelled departure `slides-on-in-corners`.
+    let left = retry * (1.0 - second.fraction);
+    let met = [unit(first.outward)?, unit(second.outward)?];
+    let mut rest = along(left, &met);
+    if rest.length() < 0.001 {
+        return Some(held);
+    }
+    // Off each face by a hair, as the program's own slide is.
+    rest += (met[0] + met[1]) * 0.01 * rest.length();
+    let fraction = cast(held, rest).ok()?.map_or(1.0, |hit| hit.fraction);
+    Some(reached(held, rest, fraction))
+}
+
+/// The most of `delta` that goes into none of the faces `met`: along one of
+/// them, or along the crease between two.
+pub(super) fn along(delta: Vec3, met: &[Vec3]) -> Vec3 {
+    let free = |way: &Vec3| {
+        met.iter()
+            .all(|face| way.dot(*face) >= -1e-4 * way.length())
+    };
+    let one = met.iter().map(|face| delta - *face * delta.dot(*face));
+    let two = met.iter().enumerate().flat_map(|(index, a)| {
+        met[..index].iter().map(|b| {
+            let crease = a.cross(*b).normalize_or_zero();
+            crease * delta.dot(crease)
+        })
+    });
+    one.chain(two)
+        .filter(free)
+        .max_by(|a, b| a.length().total_cmp(&b.length()))
+        .unwrap_or(Vec3::ZERO)
 }
 
 #[derive(Clone, Copy)]

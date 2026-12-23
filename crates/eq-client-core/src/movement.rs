@@ -40,6 +40,7 @@ mod pad;
 mod path;
 pub mod physics;
 mod route;
+mod sphere_contact;
 mod surface;
 mod swimming;
 pub use airborne::{AirborneController, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics};

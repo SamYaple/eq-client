@@ -313,7 +313,10 @@ fn ceiling_contacts(
     let mut contacts = Vec::new();
     for index in surface.mesh.bvh().intersect_aabb(&bounds) {
         let triangle = surface.mesh.triangle(index);
-        if triangle.scaled_normal().dot(up) >= 0.0 || is_ladder(index) {
+        let normal = triangle.scaled_normal();
+        // Its back is no ceiling to a body behind it: the far side of a wall
+        // that leans back, say (EQGraphicsDX9.dll 0x1019d160).
+        if normal.dot(up) >= 0.0 || normal.dot(begin - triangle.a) <= 0.0 || is_ladder(index) {
             continue;
         }
         let hit = cast_shapes(

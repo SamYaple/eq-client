@@ -1,0 +1,3 @@
+fixes:
+  - "A character that slides along a wall keeps an even pace. It could halt for a moment there, longest at a wall that leans away from it."
+  - "A character that runs into a corner can jump there, and comes down again. With Forward held it often stayed on the floor or hung in the air."
