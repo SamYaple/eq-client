@@ -97,6 +97,7 @@ impl Model {
             pieces,
             source,
             graphics: None,
+            origin: None,
             luclin: false,
             root_bone: rig.root_bone,
             catalog: HashMap::new(),

@@ -1,7 +1,8 @@
-//! Refresh the base look of retained actors without respawning them. Instance
+//! Refresh actor visuals while preserving their logical roots. Instance
 //! count may change during a read. The identity of the prepared source, not
 //! the race name or a spawn ID, decides whether its result still applies.
 use super::{AnimatedCharacter, Model, PreparedCharacter};
+use crate::staged::{Staged, Stages};
 use crate::{
     entities::NearbyEntities,
     gpu_assets::{BuiltTextures, ZoneGraphics, ZoneTextures},
@@ -17,9 +18,18 @@ struct Source {
     bases: Bases,
 }
 
+fn stages(world: &World) -> Option<Stages> {
+    Some(Stages::of(
+        world.get_resource()?,
+        world.get_resource()?,
+        world.get_resource()?,
+        world.get_resource()?,
+    ))
+}
+
 /// Strong references to the distinct models a worker needs to read.
 #[derive(Default)]
-pub struct CharacterSources(Vec<Source>);
+pub struct CharacterSources(Vec<Source>, Option<Stages>);
 
 impl CharacterSources {
     /// Include hidden parts, the player's reusable model and cached models
@@ -40,6 +50,7 @@ impl CharacterSources {
                 sources.prepared(prepared);
             }
         }
+        sources.1 = stages(world);
         sources
     }
 
@@ -65,49 +76,78 @@ impl CharacterSources {
         &mut self.0[index].bases
     }
 
-    /// Read installed pixels, apply the requested overlays and build the
-    /// images off the frame thread.
+    /// Read and stage models, their attachments and images off the frame thread.
     ///
     /// # Errors
     /// Returns the first archive or texture error without changing any draw.
     pub fn read(self, packs: &GraphicsPacks) -> Result<CharacterTextures, LoadError> {
-        self.load_with(|asset| asset.reloaded_graphics(packs))
+        let cache = eq_client_assets::characters::CharacterArchives::default();
+        self.load_with(
+            |asset| match asset.reload_model(&cache, packs) {
+                Ok(next) => Ok(Some(next)),
+                Err(error @ LoadError::GraphicsPack(_)) => Err(error),
+                Err(_) if asset.pack_only() => Ok(None),
+                Err(error) => Err(error),
+            },
+            CharacterAsset::has_model_overlay,
+        )
     }
 
     fn load_with(
         self,
-        mut read: impl FnMut(&CharacterAsset) -> Result<CharacterAsset, LoadError>,
+        mut read: impl FnMut(&CharacterAsset) -> Result<Option<CharacterAsset>, LoadError>,
+        rebuild: impl Fn(&CharacterAsset) -> bool,
     ) -> Result<CharacterTextures, LoadError> {
         let mut loaded = Vec::new();
+        let mut staged = self.1.map(|names| names.stage());
         for source in self.0 {
-            let fresh = Arc::new(read(&source.asset)?);
-            let textures = BuiltTextures::of(fresh.textures.clone(), "character texture");
+            let Some(asset) = read(&source.asset)? else {
+                loaded.push(Reread {
+                    source: source.asset,
+                    update: Change::Unavailable,
+                });
+                continue;
+            };
+            let update = if rebuild(&source.asset) || rebuild(&asset) {
+                let invalid =
+                    || LoadError::ParseWorld("cannot prepare replacement character".into());
+                let model = super::prepare(asset, staged.as_mut().ok_or_else(invalid)?)
+                    .ok_or_else(invalid)?;
+                Change::Model(Box::new(model))
+            } else {
+                let images = BuiltTextures::of(asset.textures.clone(), "character texture");
+                Change::Images(Arc::new(asset), Some(images))
+            };
             loaded.push(Reread {
                 source: source.asset,
-                fresh,
-                textures,
+                update,
             });
         }
-        Ok(CharacterTextures(loaded))
+        Ok(CharacterTextures(loaded, staged))
     }
 }
 
 /// One model read again, and its textures built.
 struct Reread {
     source: Arc<CharacterAsset>,
-    fresh: Arc<CharacterAsset>,
-    textures: BuiltTextures,
+    update: Change,
+}
+
+enum Change {
+    Unavailable,
+    Images(Arc<CharacterAsset>, Option<BuiltTextures>),
+    Model(Box<PreparedCharacter>),
 }
 
 /// A worker result, still bound to the exact sources it read.
-pub struct CharacterTextures(Vec<Reread>);
+pub struct CharacterTextures(Vec<Reread>, Option<Staged>);
 
 impl CharacterTextures {
-    fn fresh(&self, old: &Arc<CharacterAsset>) -> Option<&Arc<CharacterAsset>> {
+    fn fresh(&self, old: &Arc<CharacterAsset>) -> Option<&Change> {
         self.0
             .iter()
             .find(|reread| Arc::ptr_eq(&reread.source, old))
-            .map(|reread| &reread.fresh)
+            .map(|reread| &reread.update)
     }
 
     /// Check all character bindings before touching the static scene. The
@@ -121,12 +161,37 @@ impl CharacterTextures {
         packs: &[String],
     ) -> bool {
         let current = CharacterSources::capture(world);
+        // Only the nearby resolver knows how to replace a missing model.
+        // Never commit a partial scene if a player or preview would lose its rig.
+        let missing =
+            |asset: &Arc<CharacterAsset>| matches!(self.fresh(asset), Some(Change::Unavailable));
+        if world
+            .query::<&Model>()
+            .iter(world)
+            .any(|model| missing(&model.0.asset))
+        {
+            return false;
+        }
+        let mut actors = world.query::<(Entity, &AnimatedCharacter)>();
+        let nearby = world.get_resource::<NearbyEntities>();
+        if actors.iter(world).any(|(root, actor)| {
+            missing(&actor.asset)
+                && !nearby.is_some_and(|n| n.rendered.values().any(|&e| e == root))
+        }) {
+            return false;
+        }
         let Some(materials) = world.get_resource::<Assets<StandardMaterial>>() else {
             return false;
         };
         for source in &current.0 {
             let Some(fresh) = self.fresh(&source.asset) else {
                 return false;
+            };
+            let Change::Images(fresh, _) = fresh else {
+                if current.1.is_none() || source.bases.keys().any(|id| !materials.contains(*id)) {
+                    return false;
+                }
+                continue;
             };
             for (&material, &index) in &source.bases {
                 let Some(part) = fresh.primitives.get(index) else {
@@ -149,6 +214,12 @@ impl CharacterTextures {
     }
 
     fn apply(mut self, world: &mut World, current: CharacterSources, packs: &[String]) {
+        if let Some(stage) = self.1.take() {
+            stage.images.install(&mut world.resource_mut());
+            stage.meshes.install(&mut world.resource_mut());
+            stage.materials.install(&mut world.resource_mut());
+            stage.bindposes.install(&mut world.resource_mut());
+        }
         for source in current.0 {
             let reread = self
                 .0
@@ -156,9 +227,13 @@ impl CharacterTextures {
                 .find(|reread| Arc::ptr_eq(&reread.source, &source.asset))
                 .expect("validated source");
             // The current sources name each model once.
-            let images = std::mem::take(&mut reread.textures)
+            let Change::Images(fresh, images) = &mut reread.update else {
+                continue;
+            };
+            let images = images
+                .take()
+                .expect("one source per model")
                 .store(&mut *world.resource_mut::<Assets<Image>>());
-            let fresh = &reread.fresh;
             let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
             for (id, index) in source.bases {
                 let part = &fresh.primitives[index];
@@ -168,23 +243,69 @@ impl CharacterTextures {
                     .map(|slot| images[slot].for_draw(part.material_mode));
             }
         }
-        let rebind = |asset: &mut Arc<CharacterAsset>| {
-            *asset = self.fresh(asset).expect("validated model").clone();
-        };
-        for mut actor in world.query::<&mut AnimatedCharacter>().iter_mut(world) {
-            rebind(&mut actor.asset);
+        let mut rebuild = Vec::new();
+        let mut removed = Vec::new();
+        for (root, mut actor) in world
+            .query::<(Entity, &mut AnimatedCharacter)>()
+            .iter_mut(world)
+        {
+            match self.fresh(&actor.asset).expect("validated model") {
+                Change::Unavailable => removed.push(root),
+                Change::Images(fresh, _) => actor.asset = fresh.clone(),
+                Change::Model(model) => rebuild.push((
+                    root,
+                    actor.model,
+                    model,
+                    (actor.feet, actor.scale),
+                    actor.layers.clone(),
+                )),
+            }
         }
+        // Drop only the old visual hierarchy. The movement root, session
+        // identity and unrelated children survive even a skeleton change.
+        if !rebuild.is_empty() {
+            let mut commands = world.commands();
+            for (root, old, model, placement, layers) in rebuild {
+                commands.entity(old).despawn();
+                super::hang(&mut commands, root, model, placement, &layers);
+            }
+            world.flush();
+        }
+        let rebind = |model: &mut PreparedCharacter| match self
+            .fresh(&model.asset)
+            .expect("validated model")
+        {
+            Change::Unavailable => unreachable!("validated model"),
+            Change::Images(fresh, _) => model.asset = fresh.clone(),
+            Change::Model(fresh) => *model = (**fresh).clone(),
+        };
         for mut model in world.query::<&mut Model>().iter_mut(world) {
-            rebind(&mut model.0.asset);
+            rebind(&mut model.0);
         }
         if let Some(mut nearby) = world.get_resource_mut::<NearbyEntities>() {
-            for model in nearby.models.values_mut().flatten() {
-                rebind(&mut model.asset);
+            // Let normal spawn reconciliation choose a stand-in or marker.
+            nearby.models.retain(|_, entry| {
+                if let Some(model) = entry {
+                    if matches!(self.fresh(&model.asset), Some(Change::Unavailable)) {
+                        return false;
+                    }
+                    rebind(model);
+                }
+                true
+            });
+            nearby.rendered.retain(|_, root| !removed.contains(root));
+            nearby.archives = eq_client_assets::characters::CharacterArchives::default();
+            if nearby.models.values().any(Option::is_none) {
+                nearby.models.retain(|_, model| model.is_some());
+                nearby.revisions.clear();
             }
             // A pending read still belongs to the previous pack contents,
             // even if the ordered names are identical.
             nearby.loading.clear();
             packs.clone_into(&mut nearby.graphics_packs);
+        }
+        for root in removed {
+            world.despawn(root);
         }
     }
 }
@@ -217,11 +338,14 @@ mod tests {
         let sources = CharacterSources::capture(world);
         assert_eq!(sources.0.len(), 1);
         sources
-            .load_with(|asset| {
-                let mut next = asset.clone();
-                next.textures[0].rgba8[0] = 33;
-                Ok(next)
-            })
+            .load_with(
+                |asset| {
+                    let mut next = asset.clone();
+                    next.textures[0].rgba8[0] = 33;
+                    Ok(Some(next))
+                },
+                |_| false,
+            )
             .unwrap()
     }
 
@@ -240,6 +364,80 @@ mod tests {
             .data
             .as_ref()
             .unwrap()[0]
+    }
+
+    #[test]
+    fn refreshing_a_rig_replaces_visual_children_and_cached_models_only() {
+        let (mut app, scene, _, _) = lit_sheet();
+        let world = app.world_mut();
+        let prepared = model(world);
+        let root = testing::drawn(world, &prepared);
+        let old = world.get::<AnimatedCharacter>(root).unwrap().model;
+        let extra = world.spawn(ChildOf(root)).id();
+        world.entity_mut(root).insert(Model(prepared.clone()));
+        let key = ("HUM", Generation::Classic);
+        let mut nearby = NearbyEntities::default();
+        nearby.models.insert(key, Some(prepared.clone()));
+        nearby.models.insert(("ELM", Generation::Classic), None);
+        world.insert_resource(nearby);
+        let update = CharacterSources::capture(world)
+            .load_with(
+                |asset| {
+                    let mut fresh = asset.clone();
+                    fresh.textures[0].rgba8[0] = 92;
+                    fresh.primitives[0].positions[0][0] += 1.0;
+                    Ok(Some(fresh))
+                },
+                |_| true,
+            )
+            .unwrap();
+        assert!(update.replace_scene(world, scene, sheet(15).into(), &["new".into()]));
+        assert!(world.get_entity(old).is_err());
+        assert_eq!(world.get::<ChildOf>(extra).unwrap().parent(), root);
+        let drawn = world.get::<AnimatedCharacter>(root).unwrap();
+        assert_ne!(old, drawn.model);
+        assert_eq!(pixel(world, &drawn.parts[0].base), 92);
+        let cached = world.resource::<NearbyEntities>();
+        assert!(!cached.models.contains_key(&("ELM", Generation::Classic)));
+        assert!(Arc::ptr_eq(
+            &drawn.asset,
+            &cached.models[&key].as_ref().unwrap().asset
+        ));
+        assert!(Arc::ptr_eq(
+            &drawn.asset,
+            &world.get::<Model>(root).unwrap().0.asset
+        ));
+        assert_ne!(
+            prepared.primitives[0].1,
+            world.get::<Model>(root).unwrap().0.primitives[0].1
+        );
+    }
+
+    #[test]
+    fn clearing_a_pack_only_model_leaves_nearby_fallback_to_the_spawn_resolver() {
+        let (mut app, scene, _, _) = lit_sheet();
+        let world = app.world_mut();
+        let prepared = model(world);
+        let root = testing::drawn(world, &prepared);
+        let key = ("ELM", Generation::Classic);
+        let mut nearby = NearbyEntities::default();
+        nearby.models.insert(key, Some(prepared.clone()));
+        nearby.rendered.insert(7, root);
+        world.insert_resource(nearby);
+        let missing = |world: &mut World| {
+            CharacterSources::capture(world)
+                .load_with(|_| Ok(None), |_| true)
+                .unwrap()
+        };
+        world.entity_mut(root).insert(Model(prepared));
+        assert!(!missing(world).replace_scene(world, scene, sheet(15).into(), &[]));
+        assert!(world.get::<AnimatedCharacter>(root).is_some());
+        world.entity_mut(root).remove::<Model>();
+        assert!(missing(world).replace_scene(world, scene, sheet(15).into(), &[]));
+        assert!(world.get_entity(root).is_err());
+        let nearby = world.resource::<NearbyEntities>();
+        assert!(!nearby.rendered.contains_key(&7));
+        assert!(!nearby.models.contains_key(&key));
     }
 
     #[test]

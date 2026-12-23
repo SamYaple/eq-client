@@ -1,4 +1,4 @@
-//! Item models from the installed `gequip*.s3d` archives: what EQ draws for an
+//! Item models from `gequip*.s3d` archives: what EQ draws for an
 //! item on the ground, such as `IT63`, the small bag servers show by default.
 
 use crate::Archive;
@@ -57,15 +57,44 @@ struct Entry {
 }
 
 struct ItemArchive {
+    installed: bool,
     reader: Archive,
     textures: crate::TextureIndex,
 }
 
-/// The installed item models by name. Opening reads every model's geometry;
+/// Item models by name and source priority. Opening reads every model's geometry;
 /// textures are decoded only when a model is built.
 pub struct ItemModels {
     archives: Vec<ItemArchive>,
-    models: HashMap<String, Entry>,
+    models: HashMap<String, Vec<Entry>>,
+}
+
+type ArchiveWarning<'a> = dyn FnMut(&str, &io::Error) + 'a;
+type ArchiveModels = (Archive, HashMap<String, Entry>);
+
+fn read_models(path: &Path, stem: &str, index: usize) -> Result<Option<ArchiveModels>, LoadError> {
+    let Some(mut archive) = Archive::open_installed(path)? else {
+        return Ok(None);
+    };
+    let world_name = format!("{stem}.wld");
+    let bytes = archive
+        .get(&world_name)?
+        .ok_or_else(|| LoadError::MissingWorld(world_name.clone()))?;
+    let world = crate::parse_wld(&bytes, &world_name)?;
+    let mut models = HashMap::new();
+    for model in world.models() {
+        let (Some(name), Some(mesh)) = (model.name(), model.mesh()) else {
+            continue;
+        };
+        let primitives = crate::stage_mesh(&mesh, &[], None)?;
+        if !primitives.is_empty() {
+            models.entry(model_key(name)).or_insert(Entry {
+                archive: index,
+                primitives,
+            });
+        }
+    }
+    Ok(Some((archive, models)))
 }
 
 impl ItemModels {
@@ -78,8 +107,8 @@ impl ItemModels {
         Self::open_with_graphics(eq_directory, &[])
     }
 
-    /// Opens the same classic models with texture packs in increasing priority.
-    /// The installed model determines which archive and image names to look up.
+    /// Opens classic models and per-archive overlays in increasing priority.
+    /// Earlier archive stems still win, including when a pack supplies one.
     /// Reopen after changing the selection or installation.
     ///
     /// # Errors
@@ -88,7 +117,7 @@ impl ItemModels {
     pub fn open_with_graphics(eq_directory: &Path, ids: &[String]) -> Result<Self, LoadError> {
         let packs =
             crate::GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
-        Self::read_archives(eq_directory, |name| packs.index(name))
+        Self::read_archives(eq_directory, &packs, None)
     }
 
     /// As [`Self::open_with_graphics`], but report a broken replacement archive
@@ -105,50 +134,64 @@ impl ItemModels {
     ) -> Result<Self, LoadError> {
         let packs =
             crate::GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
-        Self::read_archives(eq_directory, |name| {
-            crate::graphics_packs::retry_pack_error(
-                packs.index(name),
-                || Ok(crate::TextureIndex::default()),
-                |error| report(name, error),
-            )
-        })
+        Self::read_archives(eq_directory, &packs, Some(&mut report))
     }
 
     fn read_archives(
-        eq_directory: &Path,
-        mut index: impl FnMut(&str) -> Result<crate::TextureIndex, LoadError>,
+        directory: &Path,
+        packs: &crate::GraphicsPacks,
+        mut report: Option<&mut ArchiveWarning<'_>>,
     ) -> Result<Self, LoadError> {
-        let mut archives = Vec::new();
-        let mut models = HashMap::new();
+        let mut result = Self {
+            archives: Vec::new(),
+            models: HashMap::new(),
+        };
         for stem in crate::archives::ITEMS {
-            let path = crate::archives::path(eq_directory, stem);
-            let Some(mut archive) = Archive::open_installed(&path)? else {
-                continue;
-            };
-            let world_name = format!("{stem}.wld");
-            let bytes = archive
-                .get(&world_name)?
-                .ok_or_else(|| LoadError::MissingWorld(world_name.clone()))?;
-            let world = crate::parse_wld(&bytes, &world_name)?;
-            for model in world.models() {
-                let (Some(name), Some(mesh)) = (model.name(), model.mesh()) else {
-                    continue;
-                };
-                let primitives = crate::stage_mesh(&mesh, &[], None)?;
-                if !primitives.is_empty() {
-                    // Earlier archives win, as the list above orders them.
-                    models.entry(model_key(name)).or_insert(Entry {
-                        archive: archives.len(),
-                        primitives,
-                    });
+            let path = crate::archives::path(directory, stem);
+            let name = crate::archives::s3d_name(stem);
+            let sources = match packs.model_sources(&path) {
+                Err(LoadError::GraphicsPack(error)) if report.is_some() => {
+                    if let Some(warn) = report.as_mut() {
+                        warn(&name, &error);
+                    }
+                    crate::GraphicsPacks::default().model_sources(&path)?
                 }
+                other => other?,
+            };
+            for source in sources {
+                let installed = source.path == path;
+                let loaded = read_models(&source.path, stem, result.archives.len());
+                let (reader, entries) = match loaded {
+                    Ok(Some(loaded)) => loaded,
+                    Ok(None) => continue,
+                    Err(error) if !installed => {
+                        if let Some(warn) = report.as_mut() {
+                            warn(&name, &io::Error::other(error));
+                        }
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                let textures = match source.images.index(&name) {
+                    Err(LoadError::GraphicsPack(error)) if report.is_some() => {
+                        if let Some(warn) = report.as_mut() {
+                            warn(&name, &error);
+                        }
+                        crate::TextureIndex::default()
+                    }
+                    other => other?,
+                };
+                for (key, entry) in entries {
+                    result.models.entry(key).or_default().push(entry);
+                }
+                result.archives.push(ItemArchive {
+                    installed,
+                    reader,
+                    textures,
+                });
             }
-            archives.push(ItemArchive {
-                reader: archive,
-                textures: index(&crate::archives::s3d_name(stem))?,
-            });
         }
-        Ok(Self { archives, models })
+        Ok(result)
     }
 
     /// Number of models available.
@@ -174,7 +217,7 @@ impl ItemModels {
         self.models.contains_key(&model_key(name))
     }
 
-    /// Build a model using the original textures, keeping the selected readers
+    /// Build a model using the original geometry and textures, keeping the selected readers
     /// for the next request.
     ///
     /// # Errors
@@ -193,34 +236,53 @@ impl ItemModels {
 
     fn build_model(&mut self, name: &str, installed: bool) -> Result<Option<ItemModel>, LoadError> {
         let key = model_key(name);
-        let Some(entry) = self.models.get(&key) else {
+        let Some(entries) = self.models.get(&key) else {
             return Ok(None);
         };
-        let archive = &mut self.archives[entry.archive];
-        let mut textures = Vec::new();
-        // Reuse the archive readers, but offsets in one model's texture
-        // vector cannot refer to images in the next model.
-        let index = if installed {
-            &mut crate::TextureIndex::default()
-        } else {
-            archive.textures.entries.clear();
-            &mut archive.textures
-        };
-        let primitives: Vec<ZonePrimitive> = entry
-            .primitives
-            .iter()
-            .cloned()
-            .map(|primitive| primitive.realize(&mut archive.reader, &mut textures, index))
-            .collect::<Result<_, _>>()?;
-        Ok(Some(ItemModel {
-            name: key,
-            flat: flat(&primitives),
-            primitives,
-            textures,
-            actor_emitters: Vec::new(),
-            rig: None,
-        }))
+        for entry in entries {
+            let archive = &mut self.archives[entry.archive];
+            if installed && !archive.installed {
+                continue;
+            }
+            match realize(archive, entry, &key, installed) {
+                Err(error @ LoadError::GraphicsPack(_)) => return Err(error),
+                Err(_) if !archive.installed => {}
+                result => return result.map(Some),
+            }
+        }
+        Ok(None)
     }
+}
+
+fn realize(
+    archive: &mut ItemArchive,
+    entry: &Entry,
+    key: &str,
+    installed: bool,
+) -> Result<ItemModel, LoadError> {
+    let mut textures = Vec::new();
+    // Reuse the archive readers, but offsets in one model's texture
+    // vector cannot refer to images in the next model.
+    let index = if installed {
+        &mut crate::TextureIndex::default()
+    } else {
+        archive.textures.entries.clear();
+        &mut archive.textures
+    };
+    let primitives: Vec<ZonePrimitive> = entry
+        .primitives
+        .iter()
+        .cloned()
+        .map(|primitive| primitive.realize(&mut archive.reader, &mut textures, index))
+        .collect::<Result<_, _>>()?;
+    Ok(ItemModel {
+        name: key.to_owned(),
+        flat: flat(&primitives),
+        primitives,
+        textures,
+        actor_emitters: Vec::new(),
+        rig: None,
+    })
 }
 
 #[cfg(test)]
@@ -250,23 +312,24 @@ mod tests {
         };
         let mut models = ItemModels {
             archives: vec![ItemArchive {
+                installed: true,
                 reader: Archive::open(&path).unwrap(),
                 textures: packs.index("gequip.s3d").unwrap(),
             }],
             models: HashMap::from([
                 (
                     "IT63".to_owned(),
-                    Entry {
+                    vec![Entry {
                         archive: 0,
                         primitives: vec![part("a.bmp"), part("b.bmp")],
-                    },
+                    }],
                 ),
                 (
                     "IT1".to_owned(),
-                    Entry {
+                    vec![Entry {
                         archive: 0,
                         primitives: vec![part("a.bmp")],
-                    },
+                    }],
                 ),
             ]),
         };

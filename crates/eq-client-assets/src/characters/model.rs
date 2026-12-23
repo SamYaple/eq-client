@@ -17,6 +17,7 @@ use crate::{LoadError, MaterialMode, ZonePrimitive, ZoneTexture, load_texture, s
 
 #[path = "appearance.rs"]
 mod appearance;
+pub(super) use appearance::creation;
 pub use appearance::{
     CreationAppearance, load_creation_character, load_luclin_character, luclin_source,
 };
@@ -47,6 +48,7 @@ pub struct CharacterAsset {
     pub pieces: Vec<Piece>,
     /// The archive the model came from, for the textures of other looks.
     source: PathBuf,
+    pub(super) origin: Option<Box<super::visual::Origin>>,
     /// Keep the same pack readers for base textures and later equipment.
     /// Clones share their seek positions, so each lookup takes the lock.
     graphics: Option<Arc<Mutex<crate::TextureIndex>>>,
@@ -67,7 +69,7 @@ pub struct CharacterAsset {
     cosmetics: [Option<usize>; 2],
     head: Option<usize>,
     /// Collision input from this selected hierarchy, not its visible mesh.
-    collision_definition: Option<crate::body::DefinitionRadius>,
+    pub(super) collision_definition: Option<crate::body::DefinitionRadius>,
     eqg: Option<eqg_rig::Rig>,
 }
 
@@ -550,13 +552,15 @@ impl CharacterAsset {
         )
     }
 
-    /// Read a replacement classic texture set off the frame thread, retaining
-    /// the selected model, skin, animation donors and equipment catalog. A new
-    /// set owns its own archive reader. EQG and Luclin retain their textures.
+    /// Reopen the original model request, including any borrowed movements.
+    /// Standalone classic assets without a request refresh only their images.
     ///
     /// # Errors
     /// Returns an error on a missing original or unreadable replacement.
     pub fn reloaded_graphics(&self, packs: &crate::GraphicsPacks) -> Result<Self, LoadError> {
+        if self.origin.is_some() {
+            return self.reload_model(&super::CharacterArchives::default(), packs);
+        }
         let mut next = self.clone();
         if next.eqg.is_some() || next.luclin {
             return Ok(next);
@@ -918,6 +922,7 @@ impl CharacterAsset {
             pieces: vec![Piece::Body(0)],
             source: PathBuf::new(),
             graphics: None,
+            origin: None,
             luclin: false,
             root_bone: false,
             catalog: HashMap::from([("TSTHE0301_MDF".into(), (None, MaterialMode::Opaque))]),
@@ -1020,7 +1025,7 @@ impl CharacterAsset {
 /// Rejects missing models, unsupported legacy skins/tracks, invalid hierarchies,
 /// or skin groups that do not cover the mesh. It never fabricates missing bones.
 pub fn load_character(path: &Path, model: &str) -> Result<CharacterAsset, LoadError> {
-    load_with_donors(path, model, &[], &super::CharacterArchives::default())
+    super::load_character_with_graphics(path, model, &crate::GraphicsPacks::default())
 }
 
 /// Loads a model as [`load_character`] does, reading its donor's animation
@@ -1047,8 +1052,31 @@ pub(super) fn load_with_donors(
 
 // Classic and Luclin models have different skeleton families. The caller that
 // selects a model generation also selects its animation source.
-#[allow(clippy::too_many_lines)]
 pub(super) fn load_with_source(
+    path: &Path,
+    model: &str,
+    donors: &[PathBuf],
+    parsed: &super::CharacterArchives,
+    source: Option<&str>,
+) -> Result<CharacterAsset, LoadError> {
+    let mut donor_paths = Vec::new();
+    if source.is_some() {
+        for donor in donors {
+            donor_paths.extend(parsed.candidates(donor)?.into_iter().map(|row| row.path));
+        }
+    }
+    for row in parsed.candidates(path)? {
+        match load_one(&row.path, model, &donor_paths, parsed, source) {
+            Ok(asset) => return asset.with_graphics(&row.images),
+            Err(error) if row.path == path => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Err(invalid("missing model source"))
+}
+
+#[allow(clippy::too_many_lines)]
+fn load_one(
     path: &Path,
     model: &str,
     donor_archives: &[PathBuf],
@@ -1200,6 +1228,7 @@ pub(super) fn load_with_source(
         pieces,
         source: path.to_owned(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: has_root_bone(skeleton.dags.iter().filter_map(|bone| {
             doc.get_string(libeq::wld::parser::StringReference(bone.name_reference))

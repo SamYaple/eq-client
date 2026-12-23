@@ -475,6 +475,54 @@ fn item_archives() -> crate::graphics_packs::tests::Installation {
 }
 
 #[test]
+fn packed_equipment_selects_complete_model_sources_and_keeps_missing_items() {
+    use crate::{items::ItemModels, test_world::archive};
+    let dir = item_archives();
+    for (id, second, red) in [("low", "FOUR_ACTORDEF", 4), ("high", "FIVE_ACTORDEF", 5)] {
+        dir.put(
+            &format!("{id}/gequip.s3d"),
+            &archive(&[
+                ("gequip.wld", model_world(None, second)),
+                ("a.png", png([red, 0, 0, 255])),
+            ]),
+        );
+    }
+    dir.put(
+        "extra/gequip2.s3d",
+        &archive(&[
+            ("gequip2.wld", model_world(None, "SIX_ACTORDEF")),
+            ("a.png", png([6, 0, 0, 255])),
+        ]),
+    );
+    for (first, last, pixel) in [("low", "high", 5), ("high", "low", 4)] {
+        let mut items =
+            ItemModels::open_with_graphics(&dir.0, &[first.into(), last.into(), "extra".into()])
+                .unwrap();
+        for (name, expected) in [
+            ("ONE", pixel),
+            ("FOUR", 4),
+            ("FIVE", 5),
+            ("SIX", 6),
+            ("THREE", 3),
+            ("TWO", 1),
+        ] {
+            let model = items
+                .model(name)
+                .unwrap()
+                .unwrap_or_else(|| panic!("{name}"));
+            let index = model.primitives.iter().find_map(|p| p.texture).unwrap();
+            assert_eq!(model.textures[index].rgba8[0], expected, "{name}");
+        }
+        assert!(items.installed_model("FOUR").unwrap().is_none());
+        assert_eq!(
+            items.installed_model("ONE").unwrap().unwrap().textures[0].rgba8[0],
+            1
+        );
+    }
+    assert!(!ItemModels::open(&dir.0).unwrap().contains("FIVE"));
+}
+
+#[test]
 fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices() {
     use crate::items::ItemModels;
     use crate::test_world::archive;

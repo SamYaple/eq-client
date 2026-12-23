@@ -51,7 +51,7 @@ impl<A: Asset> Stage<A> {
     }
 
     /// Stores everything made. `store` is the one that reserved the names.
-    fn install(self, store: &mut Assets<A>) {
+    pub(crate) fn install(self, store: &mut Assets<A>) {
         for (handle, asset) in self.made {
             store
                 .insert(&handle, asset)

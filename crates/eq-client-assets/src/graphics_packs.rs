@@ -1,5 +1,5 @@
-//! Read-only replacements for textures requested by the original materials.
-//! Opening an overlay never hands an archive or a path to a world reader.
+//! Ordered visual overrides. Zone readers receive textures only. Model
+//! archives are resolved separately for characters and equipment.
 
 use crate::Archive;
 use crate::{
@@ -48,9 +48,78 @@ pub(crate) fn retry_pack_error<T>(
     }
 }
 
+/// A complete model source and the higher priority image-only overlays
+/// that may dress it. Other complete archives never lend it their pixels.
+#[derive(Clone, Debug)]
+pub(crate) struct ModelSource {
+    pub path: PathBuf,
+    pub images: GraphicsPacks,
+}
+
+impl GraphicsPacks {
+    pub(crate) fn model_sources(
+        &self,
+        installed: &Path,
+    ) -> Result<Vec<ModelSource>, crate::LoadError> {
+        let mut sources = Vec::new();
+        let mut images = Vec::new();
+        let name = installed
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| crate::LoadError::GraphicsPack(invalid("model archive name")))?;
+        component(name).map_err(crate::LoadError::GraphicsPack)?;
+        for folder in self.0.iter().rev() {
+            let Some(path) = child(folder, name).map_err(crate::LoadError::GraphicsPack)? else {
+                continue;
+            };
+            let info = metadata(&path).map_err(crate::LoadError::GraphicsPack)?;
+            if info.is_file() && model_world(&path).map_err(crate::LoadError::GraphicsPack)? {
+                sources.push(ModelSource {
+                    path,
+                    images: Self(images.iter().rev().cloned().collect()),
+                });
+            } else {
+                images.push(folder.clone());
+            }
+        }
+        images.reverse();
+        sources.push(ModelSource {
+            path: installed.to_owned(),
+            images: Self(images),
+        });
+        Ok(sources)
+    }
+}
+
+// Exact member names matter because archive lookups also use checksums.
+// A texture-only S3D may contain a placeholder in place of the WLD.
+fn model_world(path: &Path) -> io::Result<bool> {
+    let mut archive = Archive::open(path).map_err(io::Error::other)?;
+    let expected = path.with_extension("wld");
+    let name = expected
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("model name"))?;
+    let mut names = archive
+        .filenames()
+        .map_err(io::Error::other)?
+        .into_iter()
+        .filter(|n| n.eq_ignore_ascii_case(name));
+    let Some(member) = names.next() else {
+        return Ok(false);
+    };
+    if names.next().is_some() {
+        return Err(invalid("ambiguous model world"));
+    }
+    Ok(archive
+        .get(&member)
+        .map_err(io::Error::other)?
+        .is_some_and(|data| data.starts_with(&[2, 0x3d, 0x50, 0x54])))
+}
+
 /// An ordered texture pack selection, from lowest to highest priority.
 /// Reopen after changing the installation or selection.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct GraphicsPacks(Vec<PathBuf>);
 
 impl GraphicsPacks {

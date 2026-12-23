@@ -123,16 +123,21 @@ pub fn load_creation_character(
     model: &str,
     look: CreationAppearance,
 ) -> Result<CharacterAsset, LoadError> {
+    creation(directory, model, look, &CharacterArchives::default())
+}
+
+pub(in crate::characters) fn creation(
+    directory: &Path,
+    model: &str,
+    look: CreationAppearance,
+    parsed: &CharacterArchives,
+) -> Result<CharacterAsset, LoadError> {
     if look.classic {
-        let mut asset = crate::characters::load_global_character(
-            directory,
-            model,
-            &CharacterArchives::default(),
-        )?;
+        let mut asset = crate::characters::load_global_character(directory, model, parsed)?;
         asset.dress_materials(|name| look.material(model, name))?;
         return Ok(asset);
     }
-    load_luclin(directory, model, look, &CharacterArchives::default())
+    load_luclin(directory, model, look, parsed)
 }
 
 /// Loads a player race's Luclin model for the world, in its base look: the
@@ -215,7 +220,18 @@ fn apply_layers(
     };
     let mut replacements = HashMap::new();
     let mut textures = Vec::new();
-    let mut indices = crate::TextureIndex::default();
+    let name = asset
+        .source()
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| invalid("face archive"))?;
+    let mut indices = parsed
+        .candidates(&crate::archives::find(directory, name))?
+        .into_iter()
+        .find(|row| row.path == asset.source())
+        .ok_or_else(|| invalid("missing face source"))?
+        .images
+        .index(name)?;
     for (primitive, material) in asset.primitives.iter_mut().zip(&asset.materials) {
         let Some(name) = material else {
             continue;
@@ -292,8 +308,34 @@ fn apply_eyes(
         "lgequip"
     };
     let path = crate::archives::path(directory, stem);
-    let world = parsed.read(&path)?;
-    let mut archive = Archive::open(&path)?;
+    for row in parsed.candidates(&path)? {
+        if row.path == path {
+            return read_eyes(asset, &row, look, parsed, true);
+        }
+        let mut candidate = asset.clone();
+        if read_eyes(&mut candidate, &row, look, parsed, false).is_ok() {
+            *asset = candidate;
+            return Ok(());
+        }
+    }
+    Err(invalid("eye source"))
+}
+
+fn read_eyes(
+    asset: &mut CharacterAsset,
+    row: &crate::graphics_packs::ModelSource,
+    look: CreationAppearance,
+    parsed: &CharacterArchives,
+    installed: bool,
+) -> Result<(), LoadError> {
+    let path = &row.path;
+    let world = parsed.read(path)?;
+    let mut archive = Archive::open(path)?;
+    let mut images = row.images.index(
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| invalid("eye archive"))?,
+    )?;
     let replacements: Vec<_> = world
         .materials()
         .filter_map(|m| {
@@ -306,17 +348,12 @@ fn apply_eyes(
     for side in 0..2 {
         let eye_name = format!("CHR_EYE{:03}_MDF", look.eye(side));
         let Some((_, texture)) = replacements.iter().find(|(name, _)| *name == eye_name) else {
-            if look.eyes[side] == 0 {
+            if look.eyes[side] == 0 && installed {
                 continue;
             }
             return Err(invalid(&format!("installed eye material {eye_name}")));
         };
-        let texture = crate::load_texture(
-            &mut archive,
-            texture,
-            &mut asset.textures,
-            &mut crate::TextureIndex::default(),
-        )?;
+        let texture = crate::load_texture(&mut archive, texture, &mut asset.textures, &mut images)?;
         let target = format!("{}{}_EYE_MDF", asset.name, ["L", "R"][side]);
         for (primitive, material) in asset.primitives.iter_mut().zip(&asset.materials) {
             if material.as_deref() == Some(&target) {

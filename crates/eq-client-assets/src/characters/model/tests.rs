@@ -88,6 +88,7 @@ fn held_pose_keeps_final_frame_while_locomotion_still_loops() {
         pieces: Vec::new(),
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -144,6 +145,7 @@ fn a_clip_lasts_as_long_as_its_longest_track() {
         pieces: Vec::new(),
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -218,6 +220,7 @@ fn a_clip_moves_the_body_only_with_a_track_below_the_root() {
         pieces: Vec::new(),
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -300,6 +303,7 @@ fn attachments_come_in_the_poses_frame() {
         pieces: Vec::new(),
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -336,6 +340,7 @@ fn the_top_is_the_drawn_heads_else_the_highest_drawn_point() {
         pieces: vec![Piece::Body(0), Piece::Head(0), Piece::Head(1)],
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -395,6 +400,7 @@ fn a_model_stands_on_the_lowest_point_its_standing_clip_reaches() {
             pieces: vec![Piece::Body(0)],
             source: PathBuf::new(),
             graphics: None,
+            origin: None,
             luclin: false,
             root_bone: false,
             catalog: HashMap::new(),
@@ -454,6 +460,7 @@ fn joints_place_the_bind_vertices_where_wld_skinning_puts_them() {
         pieces: vec![Piece::Body(0)],
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -546,6 +553,7 @@ fn turning() -> CharacterAsset {
         pieces: Vec::new(),
         source: PathBuf::new(),
         graphics: None,
+        origin: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -665,6 +673,169 @@ fn chest_point_uses_authored_alias_priority_independent_of_bone_order() {
     assert_eq!(spell_points(&names[..1], "HUM", &parents[..1])[1], None);
     let names = ["HUMCH_TRACK", "HUMCHEST_POINT_TRACK", "SPELLPOINT_CHEST"];
     assert_eq!(spell_points(&names, "HUM", &parents)[1], Some(2));
+}
+
+// A real WLD with one bone, an authored material and a translated skin.
+fn rig_world(tag: &str, shift: i16, method: u32) -> Vec<u8> {
+    use crate::test_world::{
+        Coordinates, OLD_FORMAT, WorldFile, material, palette, skinned_triangle,
+    };
+    let words = |v: &[u32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+    let mut w = WorldFile::new(OLD_FORMAT);
+    let m = w.name("CLOTH_MDF");
+    let m = w.fragment(0x30, material(m, method));
+    let p = w.name("BODY_MP");
+    let p = w.fragment(0x31, palette(p, m));
+    let name = w.name(&format!("{tag}_DMSPRITEDEF"));
+    let tri = w.fragment(
+        0x36,
+        skinned_triangle(
+            name,
+            p,
+            &Coordinates::Old([(0, 0), (256, 0), (0, 256)]),
+            1,
+            &[(3, 0)],
+        ),
+    );
+    let sprite = w.fragment(0x2d, words(&[0, tri.cast_unsigned(), 0]));
+    let name = w.name("ROOT_TRACKDEF");
+    let mut def = words(&[name.cast_unsigned(), 8, 1]);
+    for v in [16384_i16, 0, 0, 0, shift, 0, 0, 256] {
+        def.extend(v.to_le_bytes());
+    }
+    let def = w.fragment(0x12, def);
+    let name = w.name(&format!("{tag}_TRACK"));
+    let track = w.fragment(0x13, words(&[name.cast_unsigned(), def.cast_unsigned(), 0]));
+    let bone = w.name("ROOT_BONE");
+    let name = w.name(&format!("{tag}_HS_DEF"));
+    w.fragment(
+        0x10,
+        words(&[
+            name.cast_unsigned(),
+            0x200,
+            1,
+            0,
+            bone.cast_unsigned(),
+            0,
+            track.cast_unsigned(),
+            0,
+            0,
+            1,
+            sprite.cast_unsigned(),
+            0,
+        ]),
+    );
+    w.bytes()
+}
+
+fn pack_rig(tag: &str, shift: i16, method: u32) -> Vec<u8> {
+    crate::test_world::archive(&[("global_chr.wld", rig_world(tag, shift, method))])
+}
+
+#[test]
+fn damaged_character_worlds_never_expose_invalid_draws() {
+    let root = crate::graphics_packs::tests::Installation::new();
+    let path = root.0.join("global_chr.s3d");
+    let original = rig_world("HUM", 0, 0x8000_0001);
+    // The rig has no external textures. Reuse the same S3D for the archive
+    // reader and vary just the parsed model, without thousands of file writes.
+    std::fs::write(&path, pack_rig("HUM", 0, 0x8000_0001)).unwrap();
+    let read = |bytes: &[u8]| {
+        let world = Wld::from(WldDoc::parse(bytes).ok()?);
+        let parsed = super::super::CharacterArchives::default();
+        let entry = super::super::Parsed::default();
+        *entry.lock().unwrap() = Some(Arc::new(world));
+        parsed.archives.lock().unwrap().insert(path.clone(), entry);
+        load_with_donors(&path, "HUM", &[], &parsed).ok()
+    };
+    let intact = read(&original).unwrap();
+    assert_eq!(intact.primitives[0].indices.len(), 3);
+    let mut damaged = original.clone();
+    for (offset, &byte) in original.iter().enumerate() {
+        if let Some(asset) = read(&original[..offset]) {
+            check_draws(&asset, offset, None);
+        }
+        for replacement in [0, 255, byte ^ 1, byte ^ 128, byte.wrapping_add(1), 127] {
+            if replacement != byte {
+                damaged[offset] = replacement;
+                if let Some(asset) = read(&damaged) {
+                    check_draws(&asset, offset, Some(replacement));
+                }
+            }
+        }
+        damaged[offset] = byte;
+    }
+}
+
+fn check_draws(asset: &CharacterAsset, offset: usize, replacement: Option<u8>) {
+    for part in &asset.primitives {
+        let count = part.positions.len();
+        assert_eq!(part.normals.len(), count);
+        assert_eq!(part.texture_coordinates.len(), count);
+        assert!(part.light.is_empty() || part.light.len() == count);
+        assert!(part.texture.is_none_or(|i| i < asset.textures.len()));
+        assert_eq!(part.indices.len() % 3, 0);
+        assert!(
+            part.indices.iter().all(|&i| (i as usize) < count),
+            "invalid triangle at {offset}, {replacement:?}"
+        );
+        assert!(
+            part.positions.iter().flatten().all(|p| p.is_finite()),
+            "invalid position at {offset}, {replacement:?}"
+        );
+    }
+    let _ = asset.pose("", 0.0);
+    let _ = asset.pose_held("C01", 3.0);
+}
+
+#[test]
+fn model_apply_reloads_the_winning_rig_and_material_then_restores_the_original() {
+    use crate::{
+        GraphicsPacks,
+        characters::{CharacterArchives, load_installed_character_with_graphics},
+    };
+    let root = crate::graphics_packs::tests::Installation::new();
+    let original = root.0.join("global_chr.s3d");
+    std::fs::write(&original, pack_rig("HUM", 0, 0x8000_0001)).unwrap();
+    root.put("a/global_chr.s3d", &pack_rig("HUM", 256, 0x8000_0013));
+    root.put("b/global_chr.s3d", &pack_rig("HUM", 512, 0x8000_0017));
+    root.put("other/global_chr.s3d", &pack_rig("ELM", 768, 0x8000_0001));
+    let cache = CharacterArchives::default();
+    let select = |names: &[&str]| {
+        GraphicsPacks::open(
+            &root.0,
+            &names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    let stock = load_installed_character_with_graphics(&root.0, None, "HUM", &cache, &[]).unwrap();
+    let a = stock.reloaded_graphics(&select(&["b", "a"])).unwrap();
+    let b = a.reloaded_graphics(&select(&["a", "b", "other"])).unwrap();
+    for (id, asset) in [("a", &a), ("b", &b)] {
+        assert_eq!(
+            asset.source(),
+            root.0.join(format!("graphics/packs/{id}/global_chr.s3d"))
+        );
+        assert_eq!(asset.bone_count(), 1);
+        assert_eq!(asset.installed_height(), stock.height());
+    }
+    assert_ne!(a.primitives[0].material_mode, b.primitives[0].material_mode);
+    assert_ne!(a.joints("", 0., false), b.joints("", 0., false));
+    root.put("b/global_chr.s3d", &pack_rig("HUM", 1024, 0x8000_0013));
+    let updated = b.reloaded_graphics(&select(&["a", "b", "other"])).unwrap();
+    assert_eq!(updated.source(), b.source());
+    assert_ne!(updated.joints("", 0., false), b.joints("", 0., false));
+    assert!(updated.has_model_overlay());
+    let back = updated.reloaded_graphics(&select(&[])).unwrap();
+    assert!(!back.has_model_overlay());
+    assert_eq!(back.source(), original);
+    assert_eq!(back.joints("", 0., false), stock.joints("", 0., false));
+    let elf =
+        load_installed_character_with_graphics(&root.0, None, "ELM", &cache, &["other".into()])
+            .unwrap();
+    assert!(elf.collision_definition().is_none());
+    assert!(elf.pack_only());
+    assert!(elf.reloaded_graphics(&select(&[])).is_err());
 }
 
 fn packed_character(root: &crate::graphics_packs::tests::Installation) -> CharacterAsset {

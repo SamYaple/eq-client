@@ -1,6 +1,7 @@
 //! Classic character archive discovery, independent of the renderer and session.
 
 mod model;
+mod visual;
 pub(crate) use model::load_eqg_item;
 pub use model::{
     Attachment, BonePose, CharacterAsset, CharacterPose, CreationAppearance, Influences, Piece,
@@ -25,7 +26,13 @@ use crate::LoadError;
 /// spawns come from the same two or three. Clones share the archives, so
 /// models can be read side by side; a fresh handle starts empty.
 #[derive(Clone, Default)]
-pub struct CharacterArchives(Arc<Mutex<HashMap<PathBuf, Parsed>>>);
+pub struct CharacterArchives {
+    archives: Arc<Mutex<HashMap<PathBuf, Parsed>>>,
+    sources: visual::Sources,
+    packs: crate::GraphicsPacks,
+    // Local to one logical read, including its donors and attachments.
+    model_overlay: std::sync::OnceLock<()>,
+}
 
 /// One archive's WLD, once parsed. Its own lock is held while it is read, so
 /// the readers of other archives go on meanwhile.
@@ -36,7 +43,7 @@ impl CharacterArchives {
     /// who want it wait. A failure is not kept: the next to ask tries again.
     fn read(&self, path: &Path) -> Result<Arc<Wld>, LoadError> {
         let entry = {
-            let mut archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut archives = self.archives.lock().unwrap_or_else(PoisonError::into_inner);
             Arc::clone(archives.entry(path.to_owned()).or_default())
         };
         let mut parsed = entry.lock().unwrap_or_else(PoisonError::into_inner);
@@ -51,14 +58,18 @@ impl CharacterArchives {
     /// Forgets the archives, once no more models are to be read from them for
     /// now. Reads still running keep theirs.
     pub fn clear(&self) {
-        let mut archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut archives = self.archives.lock().unwrap_or_else(PoisonError::into_inner);
         archives.clear();
+        self.sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     /// The archives parsed and still held.
     #[cfg(test)]
     fn held(&self) -> usize {
-        let archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let archives = self.archives.lock().unwrap_or_else(PoisonError::into_inner);
         archives
             .values()
             .filter(|entry| entry.lock().is_ok_and(|parsed| parsed.is_some()))
@@ -87,7 +98,7 @@ pub fn load_installed_character(
         .or_else(|classic| model::load_eqg(directory, Some(zone), model).ok_or(classic))
 }
 
-/// Load the creation portrait with the selected classic textures.
+/// Load the creation portrait with the selected models and textures.
 ///
 /// # Errors
 /// Returns the original preview error or an invalid graphics pack.
@@ -97,17 +108,15 @@ pub fn load_creation_character_with_graphics(
     look: CreationAppearance,
     ids: &[String],
 ) -> Result<CharacterAsset, LoadError> {
-    // Resolve the face and its materials before replacing their images.
-    let asset = load_creation_character(directory, model, look)?;
-    if !look.classic || ids.is_empty() {
-        return Ok(asset);
-    }
     let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
-    asset.with_graphics(&packs)
+    visual::Request::Creation(directory.into(), look).load(
+        model,
+        &CharacterArchives::default(),
+        &packs,
+    )
 }
 
-/// Load the requested classic archive exactly as [`load_character`] does,
-/// then apply the selected replacements to its textures.
+/// Load a classic model from the selected packs or the requested archive.
 ///
 /// # Errors
 /// Returns the original character error or an unreadable pack texture.
@@ -116,19 +125,14 @@ pub fn load_character_with_graphics(
     model: &str,
     packs: &crate::graphics_packs::GraphicsPacks,
 ) -> Result<CharacterAsset, LoadError> {
-    load_character(path, model)?.with_graphics(packs)
+    visual::Request::Single(path.into()).load(model, &CharacterArchives::default(), packs)
 }
 
-/// Resolve a model from the installed files, then apply texture packs to its
-/// classic materials. With no zone, look only in the global archives. A pack
-/// cannot change the chosen model, its skeleton or its movement donors.
-/// EQG and Luclin models retain their installed textures. Classic models and
-/// their clones share open pack archives for subsequent equipment changes.
-/// Reload the model after changing packs. Loose files are read on demand.
+/// Resolve complete models and animation donors in normal archive order.
+/// Within a given archive the last pack supplying the requested model wins.
 ///
 /// # Errors
-/// Returns the normal model loading errors and errors selecting or decoding
-/// pack images. A broken replacement cannot select a different model.
+/// Returns errors reading a model or selecting its images.
 pub fn load_installed_character_with_graphics(
     directory: &Path,
     zone: Option<&str>,
@@ -137,11 +141,27 @@ pub fn load_installed_character_with_graphics(
     ids: &[String],
 ) -> Result<CharacterAsset, LoadError> {
     let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
-    let asset = match zone {
-        Some(zone) => load_installed_character(directory, zone, model, parsed)?,
-        None => load_global_character(directory, model, parsed)?,
+    visual::Request::Classic(directory.into(), zone.map(str::to_owned)).load(model, parsed, &packs)
+}
+
+/// Read a Luclin player and its supporting appearance archives together.
+///
+/// # Errors
+/// Returns an error if the model or a required appearance resource is unavailable.
+pub fn load_luclin_with_graphics(
+    directory: &Path,
+    model: &str,
+    (race, gender): (u32, u32),
+    parsed: &CharacterArchives,
+    ids: &[String],
+) -> Result<CharacterAsset, LoadError> {
+    let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
+    let look = CreationAppearance {
+        race,
+        gender,
+        ..CreationAppearance::default()
     };
-    asset.with_graphics(&packs)
+    visual::Request::Creation(directory.into(), look).load(model, parsed, &packs)
 }
 
 /// Finds a classic model in the installation's global archives alone, as
@@ -187,6 +207,7 @@ fn load_from(
             .collect();
         match model::load_with_donors(archive, model, &others, parsed) {
             Ok(asset) => return Ok(asset),
+            Err(error @ LoadError::GraphicsPack(_)) => return Err(error),
             Err(error) => last_error = Some(error),
         }
     }
@@ -620,7 +641,7 @@ mod tests {
         let archives = super::CharacterArchives::default();
         let slow = super::Parsed::default();
         archives
-            .0
+            .archives
             .lock()
             .unwrap()
             .insert("slow_chr.s3d".into(), slow.clone());

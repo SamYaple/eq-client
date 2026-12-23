@@ -1423,6 +1423,23 @@ fn stage_mesh(
                 ]
             })
             .collect();
+        if positions.iter().flatten().any(|value| !value.is_finite()) {
+            return Err(LoadError::ParseWorld("non-finite mesh position".into()));
+        }
+        // A missing vertex invalidates its whole face. Keep the remaining
+        // triangles in order and the vertex numbers used by skinning intact.
+        let mut indices = primitive.indices();
+        let count = positions.len();
+        if indices.iter().any(|&index| index as usize >= count) {
+            indices = indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|face| face.iter().all(|&index| (index as usize) < count))
+                .flatten()
+                .copied()
+                .collect();
+        }
         // Attribute rows belong to this mesh's vertices, including before posing
         // and material merging. Surplus rows must not shift the next primitive;
         // absent rows retain no authored normal or texture displacement.
@@ -1439,7 +1456,7 @@ fn stage_mesh(
             positions,
             normals,
             texture_coordinates,
-            indices: primitive.indices(),
+            indices,
             material_mode,
             texture,
             material: name,

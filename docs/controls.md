@@ -257,7 +257,7 @@ Higher numbers take priority where packs overlap.
 
 With **Graphics** selected and a zone loaded, **Apply** tries the draft
 for this run. You can apply the same order again after updating a pack,
-or use **Clear** then **Apply** to return to installed textures. Keep
+or use **Clear** then **Apply** to return to installed models and textures. Keep
 playing while the files load. If the scene changes or a read fails, check
 the status and the **Active** column before trying again. Equipment may
 take longer to update than the zone.
@@ -275,7 +275,7 @@ run. You can still edit the saved order while an override is active.
 
 ## Graphics packs
 
-Use `--graphics-pack ID` once per texture pack, for example
+Use `--graphics-pack ID` once per graphics pack, for example
 `--graphics-pack Landscape --graphics-pack Armor`. Each ID must match a
 folder in `graphics/packs/`. For the same archive and texture path, the last
 matching pack wins. Missing textures use the installed image. An explicit missing or
@@ -283,8 +283,21 @@ duplicate command-line selection stops startup. If a selected replacement cannot
 the client warns and retries the affected asset using installed textures.
 A texture over 16,384 pixels a side, or 512 MiB as a file or once decoded, counts as one
 that cannot be read.
-The selection applies to classic zone, character and equipment textures.
-UI skins and map packs have separate controls.
+A pack can also supply character and equipment models. Place complete
+S3D archives such as `global_chr.s3d` or `gequip.s3d` directly in
+`graphics/packs/ID/`, using the same filenames as in the game directory.
+The client looks in the usual zone and global character archives in their
+normal order. Within each archive, it tries the highest-priority pack
+first. If a model is missing, it looks in lower-priority packs and then
+the installation. Each model uses its own archive's materials and images.
+To override just the images, put a texture-only pack above the model pack.
+
+**Apply** reloads the models and their animation sources. This also works
+for the supporting S3D files used by Luclin characters. A new model in a
+pack only appears where the client already requests that model. Packs
+can change zone textures, but zone geometry, transitions and collision
+still come from the installation. UI skins and map packs have separate
+controls.
 
 Packs layer over the files currently installed, including texture changes
 you made for the original game. Clear and save the graphics order

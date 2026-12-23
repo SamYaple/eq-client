@@ -6,7 +6,7 @@ pub(crate) use eq_client_world::entities::DrawnSpawn;
 
 use super::{ViewerSettings, character, online::OnlineState};
 use bevy::prelude::*;
-use eq_client_assets::characters::{CharacterAsset, load_luclin_character};
+use eq_client_assets::characters::CharacterAsset;
 use eq_client_core::{
     SpawnKind,
     entities::nearby_with_invisible,
@@ -365,7 +365,7 @@ impl Resolve for NearbyEntities {
                     };
                     let (asset, luclin_missing) = load_model(
                         generation,
-                        || load_luclin_character(&directory, code, (race, gender), &archives),
+                        || source.luclin(code, (race, gender)),
                         || {
                             // Read once per model and zone: a failure draws the
                             // Human stand-in for the rest of the zone, so it is

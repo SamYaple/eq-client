@@ -177,6 +177,26 @@ impl SceneSource<'_> {
         .map_err(|error| format!("Zone {name} could not be loaded: {error}"))
     }
 
+    /// Read the selected Luclin model using the same archive ordering as classic.
+    ///
+    /// # Errors
+    /// The character and its appearance archives could not be loaded.
+    pub fn luclin(
+        self,
+        model: &str,
+        identity: (u32, u32),
+    ) -> Result<CharacterAsset, eq_client_assets::LoadError> {
+        read_textures(self.packs, |ids| {
+            eq_client_assets::characters::load_luclin_with_graphics(
+                self.directory,
+                model,
+                identity,
+                self.archives,
+                ids,
+            )
+        })
+    }
+
     /// Read the classic character for admission, selection or a nearby spawn.
     ///
     /// # Errors
@@ -204,7 +224,7 @@ impl Entry {
     /// The player's own model is drawn by the installed client's rule, with
     /// the zone header's classic model scale flag, as every other spawn is
     /// ([`crate::drawn::Drawn`]).
-    /// The selected actual WLD model supplies native body metadata where the
+    /// The installed WLD model supplies native body metadata where the
     /// complete ordinary-player path is supported. Other sources keep their
     /// existing provisional dimensions `[I]`.
     ///
@@ -237,18 +257,16 @@ impl Entry {
         let luclin = match generation {
             eq_client_core::player_models::Generation::Classic => None,
             eq_client_core::player_models::Generation::Luclin => model.and_then(|model| {
-                eq_client_assets::characters::load_luclin_character(
-                    directory,
-                    model,
-                    (player.race, player.gender),
-                    source.archives,
-                )
-                .inspect_err(|error| {
-                    if first_miss(model) {
-                        warn!("Luclin model {model} unavailable, drawing the classic one: {error}");
-                    }
-                })
-                .ok()
+                source
+                    .luclin(model, (player.race, player.gender))
+                    .inspect_err(|error| {
+                        if first_miss(model) {
+                            warn!(
+                                "Luclin model {model} unavailable, drawing the classic one: {error}"
+                            );
+                        }
+                    })
+                    .ok()
             }),
         };
         let (character, height) = own_model(character, luclin);
@@ -312,7 +330,7 @@ impl Entry {
                     .character(zone_name, model)
                     .map_err(|error| format!("Character model: {error}"))
             })?;
-        let height = character.height();
+        let height = character.installed_height();
         Ok(Self {
             zone,
             character: Some(character),
@@ -439,7 +457,9 @@ fn own_model(
     classic: Option<CharacterAsset>,
     luclin: Option<CharacterAsset>,
 ) -> (Option<CharacterAsset>, f32) {
-    let height = classic.as_ref().map_or(6.0, CharacterAsset::height);
+    let height = classic
+        .as_ref()
+        .map_or(6.0, CharacterAsset::installed_height);
     (luclin.or(classic), height)
 }
 
