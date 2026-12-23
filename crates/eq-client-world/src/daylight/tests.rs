@@ -408,3 +408,15 @@ fn a_header_s_black_fog_is_grey() {
     assert_eq!(header_fog_colour(&zone(0, [0; 3])), [192.0 / 255.0; 3]);
     assert_eq!(header_fog_colour(&zone(0, [51, 0, 255])), [0.2, 0.0, 1.0]);
 }
+
+#[test]
+fn a_staged_scenes_sky_shows_until_a_world_has_its_own() {
+    let mut online = crate::online::OnlineState::new(true);
+    let staged = StagedSky(Some(zone(1, [0; 3])));
+    assert_eq!(drawn_sky(online.world(), None), None);
+    assert_eq!(drawn_sky(online.world(), Some(&StagedSky(None))), None);
+    assert_eq!(drawn_sky(online.world(), Some(&staged)), staged.0);
+    let own = zone(0, [51, 0, 255]);
+    eq_client_state::online::testing::news(&mut online, [eq_client_core::WorldEvent::Sky(own)]);
+    assert_eq!(drawn_sky(online.world(), Some(&staged)), Some(own));
+}

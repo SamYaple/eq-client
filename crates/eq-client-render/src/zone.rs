@@ -104,9 +104,34 @@ impl Scene<'_, '_> {
         }
     }
 
+    /// Draws one shape of each kind of surface, behind the login screen.
+    pub(super) fn spawn_surface_shapes(&mut self, commands: &mut Commands) {
+        eq_client_world::surface_shapes::spawn(
+            commands,
+            &mut self.meshes,
+            &mut self.materials,
+            &mut self.bindposes,
+        );
+    }
+
     /// Where a job makes the assets of the entry it prepares.
     pub(super) fn stage(&self) -> Staged {
-        Stages::of(&self.images, &self.meshes, &self.materials, &self.bindposes).stage()
+        self.stages().stage()
+    }
+
+    /// Names for a job that makes assets more than once.
+    pub(super) fn stages(&self) -> Stages {
+        Stages::of(&self.images, &self.meshes, &self.materials, &self.bindposes)
+    }
+
+    /// Stores what a job made besides an entry.
+    pub(super) fn install(&mut self, staged: Staged) {
+        staged.install((
+            &mut self.images,
+            &mut self.meshes,
+            &mut self.materials,
+            &mut self.bindposes,
+        ));
     }
 
     /// The archives the spawns' models are read from, which the player's own
@@ -174,12 +199,7 @@ impl Scene<'_, '_> {
             );
         }
         commands.insert_resource(SceneInfo { zone_name });
-        staged.install((
-            &mut self.images,
-            &mut self.meshes,
-            &mut self.materials,
-            &mut self.bindposes,
-        ));
+        self.install(staged);
         scene.spawn(commands);
         let player = spawn_player_and_hud(
             commands,

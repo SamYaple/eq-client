@@ -102,6 +102,7 @@ cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest" --off
 | `--demo-character-creation [FACE]` | Open the Appearance page of an editable classic human male draft offline. Use Back to edit Identity. Faces are numbered 0 through 7 and default to 0. |
 | `--demo-trade [KIND]` | Item windows: `loot`, `merchant` or `trade`; with no kind, all three at once |
 | `--demo-weather [KIND]` | Synthetic weather: `light-rain`, `heavy-rain` or `snow` held steady; with no kind, all three then clearing |
+| `--demo-login-scene [SPOT]` | The login screen with its live scene, at one of its spots by number or at any without one, for a run with `--screenshot` or `--script`, which otherwise keeps the still picture. Not an `--offline` run: it opens the login screen, but connects to nothing until you log in. A screenshot waits for the scene |
 | `--terrain-only` | Hide placed objects to inspect terrain/materials |
 | `--character-model HUM` | Choose the offline character model code |
 

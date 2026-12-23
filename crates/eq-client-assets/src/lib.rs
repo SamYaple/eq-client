@@ -211,8 +211,9 @@ pub struct ZoneObject {
     pub light: Option<Vec<[u8; 4]>>,
 }
 
-/// Renderer-independent geometry and textures for a zone.
-#[derive(Clone, Debug)]
+/// Renderer-independent geometry and textures for a zone; the default is no
+/// zone at all.
+#[derive(Clone, Debug, Default)]
 pub struct ZoneAsset {
     /// Local boundary volumes; destination routing comes from the server.
     pub regions: regions::ZoneRegions,

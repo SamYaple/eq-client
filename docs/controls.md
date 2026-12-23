@@ -151,8 +151,8 @@ closes it (0x5422b5); with the option off it only follows the player.
 The **EQ menu** at the bottom right opens and hides windows, including Map,
 Options and Scripts. Lit squares mark windows currently shown; each entry also
 shows its assigned shortcut. Choose an entry, click outside, or press Escape to
-close the menu. Escape closes this menu before another window. Scripts starts
-closed and remains available from this menu before login. The EQ button artwork
+close the menu. Escape closes this menu before another window. The button shows
+once you are in a world, not on the login or character screens. Its artwork
 comes from your installed skin; a text button is used if it is unavailable.
 The button is semi-transparent and stays behind movable windows, so a window
 dragged over it receives the pointer instead. Its popup opens above the windows.

@@ -1,7 +1,8 @@
-//! Private last-known positions for selection scenes, never gameplay placement.
+//! Private last-known positions and looks for selection scenes, never gameplay
+//! placement.
 use crate::{ViewerSettings, login::FrontEnd, online::OnlineState, profile_files};
 use bevy::prelude::*;
-use eq_client_core::WorldPosition;
+use eq_client_core::{PlayerState, WorldPosition, outfit::Appearance};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
@@ -14,13 +15,116 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 // would overflow scene/camera calculations. Zero is a legitimate world point.
 const COORDINATE_LIMIT: f32 = 1_000_000.0;
 
+/// The folder of every record, in the settings directory.
+const FOLDER: &str = "select-locations-v1";
+/// Names the record of the character last played, on any login profile.
+const LAST_PLAYED: &str = "last-played.txt";
+
+/// The login profile, the world and the character, by their exact names.
 type Key = (String, String, String);
+
+/// A look as its record holds it: race and gender; materials; tints; then the
+/// face, hair style and color, beard and its color.
+type LookRecord = ([u32; 2], [u32; 9], [Option<[u8; 3]>; 9], [u8; 5]);
+
+/// How a character looked: what it takes to draw it without its server, in
+/// the numbers of its spawn record. A temporary form, such as an illusion, is
+/// not its look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SavedLook {
+    race: u32,
+    gender: u32,
+    /// Per texture slot: an armor material, or a held item's model number.
+    materials: [u32; 9],
+    tints: [Option<[u8; 3]>; 9],
+    face: u8,
+    hair_style: u8,
+    hair_color: u8,
+    beard: u8,
+    beard_color: u8,
+}
+
+impl SavedLook {
+    const fn of(player: &PlayerState) -> Self {
+        let Appearance {
+            materials,
+            tints,
+            face,
+            hair_style,
+            hair_color,
+            beard,
+            beard_color,
+            ..
+        } = player.appearance;
+        Self {
+            race: player.race,
+            gender: player.gender,
+            materials,
+            tints,
+            face,
+            hair_style,
+            hair_color,
+            beard,
+            beard_color,
+        }
+    }
+
+    const fn record(&self) -> LookRecord {
+        let features = [
+            self.face,
+            self.hair_style,
+            self.hair_color,
+            self.beard,
+            self.beard_color,
+        ];
+        (
+            [self.race, self.gender],
+            self.materials,
+            self.tints,
+            features,
+        )
+    }
+
+    const fn read(([race, gender], materials, tints, features): LookRecord) -> Self {
+        let [face, hair_style, hair_color, beard, beard_color] = features;
+        Self {
+            race,
+            gender,
+            materials,
+            tints,
+            face,
+            hair_style,
+            hair_color,
+            beard,
+            beard_color,
+        }
+    }
+
+    /// What dresses a character in it.
+    fn worn(self) -> super::Look {
+        super::Look {
+            race: self.race,
+            appearance: Appearance {
+                materials: self.materials,
+                tints: self.tints,
+                face: self.face,
+                hair_style: self.hair_style,
+                hair_color: self.hair_color,
+                beard: self.beard,
+                beard_color: self.beard_color,
+                ..Appearance::default()
+            },
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Location {
     zone: String,
     /// EQ coordinates at the feet, independent of the actor's current size.
     position: WorldPosition,
+    /// None in a record from before looks were saved.
+    look: Option<SavedLook>,
 }
 
 struct Known {
@@ -44,11 +148,34 @@ impl Known {
     }
 }
 
+/// The character last played, where it was last seen and how it looked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LastPlayed {
+    /// Its world and name.
+    pub profile: profile_files::CharacterProfile,
+    /// The zone's short name.
+    pub zone: String,
+    /// Its feet, in the server's coordinates.
+    pub position: WorldPosition,
+    pub gender: u32,
+    pub look: super::Look,
+}
+
 /// Exact profile records remain separate, including pending atomic writes.
 #[derive(Resource, Default)]
 pub(crate) struct History {
     known: BTreeMap<Key, Known>,
     active: Option<Key>,
+    /// Holds [`LAST_PLAYED`].
+    last_played: profile_files::Store,
+}
+
+/// The file naming the character last played. [`History::stores`] has the
+/// characters' own.
+impl AsMut<profile_files::Store> for History {
+    fn as_mut(&mut self) -> &mut profile_files::Store {
+        &mut self.last_played
+    }
 }
 
 impl History {
@@ -70,7 +197,7 @@ impl History {
             };
             let file = profile_files::exact_name("last-location", &profile);
             let directory = root.map(|root| {
-                let mut directory = root.join("select-locations-v1");
+                let mut directory = root.join(FOLDER);
                 // Exact bytes, split into ordinary path components. No sanitizer
                 // collisions, process-dependent hashes, or account-wide fallback.
                 let mut hex = String::new();
@@ -133,6 +260,9 @@ impl History {
                 previous.flush(now);
             }
             self.active = key.cloned();
+            if let Some(key) = key {
+                self.played(root, key, now);
+            }
         }
         if let Some((key, location)) = next {
             let known = self.known(root, &key);
@@ -147,9 +277,57 @@ impl History {
                 known.flush(now);
             }
         }
-        for known in self.known.values_mut() {
-            known.store.retry(now);
+        for store in self.stores() {
+            store.retry(now);
         }
+        self.last_played.retry(now);
+    }
+
+    /// Notes whose record is the last one played.
+    fn played(&mut self, root: Option<&std::path::PathBuf>, key: &Key, now: Instant) {
+        let text = serde_json::to_string(&(1, key)).expect("names are JSON");
+        self.last_played_store(root)
+            .save(LAST_PLAYED.to_owned(), text, now);
+    }
+
+    fn last_played_store(
+        &mut self,
+        root: Option<&std::path::PathBuf>,
+    ) -> &mut profile_files::Store {
+        let store = &mut self.last_played;
+        if !store.loaded {
+            store.open(root.map(|root| root.join(FOLDER)).as_ref());
+            store.protect_existing_size(FILE_BYTES);
+        }
+        store
+    }
+
+    /// The character last played on any login profile. None before one has
+    /// played, or where its record or its look is missing or unreadable.
+    pub(crate) fn last_played(&mut self, root: Option<&std::path::PathBuf>) -> Option<LastPlayed> {
+        let text = self
+            .last_played_store(root)
+            .load_bounded(LAST_PLAYED, FILE_BYTES)
+            .ok()??;
+        let (1, key) = serde_json::from_str::<(u8, Key)>(&text).ok()? else {
+            return None;
+        };
+        let Location {
+            zone,
+            position,
+            look: Some(look),
+        } = self.known(root, &key).location.clone()?
+        else {
+            return None;
+        };
+        let (_, world, character) = key;
+        Some(LastPlayed {
+            profile: profile_files::CharacterProfile { world, character },
+            zone,
+            position,
+            gender: look.gender,
+            look: look.worn(),
+        })
     }
 }
 
@@ -166,20 +344,34 @@ fn valid(location: &Location) -> bool {
         && (0.0..512.0).contains(&location.position.heading)
 }
 
+/// Version 1 has no look, version 2 ends with one.
 fn encode(location: &Location) -> String {
     let p = location.position;
-    serde_json::to_string(&(1, &location.zone, [p.x, p.y, p.z, p.heading]))
-        .expect("a valid location is JSON")
+    let place = [p.x, p.y, p.z, p.heading];
+    match &location.look {
+        None => serde_json::to_string(&(1, &location.zone, place)),
+        Some(look) => serde_json::to_string(&(2, &location.zone, place, look.record())),
+    }
+    .expect("a valid location is JSON")
 }
 
 fn decode(text: &str) -> Option<Location> {
-    let (version, zone, [x, y, z, heading]): (u8, String, [f32; 4]) =
-        serde_json::from_str(text).ok()?;
+    type Place = [f32; 4];
+    let (zone, place, look) = match serde_json::from_str::<(u8, String, Place)>(text) {
+        Ok((1, zone, place)) => (zone, place, None),
+        Ok(_) => return None,
+        Err(_) => match serde_json::from_str::<(u8, String, Place, LookRecord)>(text) {
+            Ok((2, zone, place, look)) => (zone, place, Some(SavedLook::read(look))),
+            _ => return None,
+        },
+    };
+    let [x, y, z, heading] = place;
     let location = Location {
         zone,
         position: WorldPosition { x, y, z, heading },
+        look,
     };
-    (version == 1 && valid(&location)).then_some(location)
+    valid(&location).then_some(location)
 }
 
 /// Read the current admission's actual session position, never the scene's
@@ -216,6 +408,7 @@ fn current(
     let location = Location {
         zone: world.zone().to_owned(),
         position,
+        look: Some(SavedLook::of(player)),
     };
     valid(&location).then_some((key, location))
 }
@@ -259,6 +452,29 @@ mod tests {
                 z: 6.0,
                 heading: 128.0,
             },
+            look: None,
+        }
+    }
+
+    fn dressed() -> SavedLook {
+        SavedLook {
+            race: 4,
+            gender: 1,
+            materials: [1, 2, 0, 3, 0, 2, 1, 10, 200],
+            tints: [
+                None,
+                Some([10, 20, 30]),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            face: 3,
+            beard_color: 5,
+            ..SavedLook::default()
         }
     }
 
@@ -393,11 +609,101 @@ mod tests {
     }
 
     #[test]
+    fn a_look_survives_restart_and_changes_with_the_gear_worn() {
+        let root = folder();
+        let now = Instant::now();
+        let identity = key("scope", "World", "One");
+        let worn = |look| Location {
+            look: Some(look),
+            ..point("qeynos", 1.0)
+        };
+        let bare = SavedLook {
+            materials: [0; 9],
+            ..dressed()
+        };
+        for look in [bare, dressed()] {
+            let mut history = History::default();
+            history.observe(Some(&root), Some((identity.clone(), worn(look))), now);
+            // Standing still in other gear is a change to save too.
+            let mut restarted = History::default();
+            let known = restarted.known(Some(&root), &identity);
+            assert_eq!(known.location, Some(worn(look)));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_record_from_before_looks_keeps_its_place() {
+        let location = decode("[1,\"qeynos\",[1,12,6,128]]").unwrap();
+        assert_eq!(location, point("qeynos", 1.0));
+        assert_eq!(encode(&location), "[1,\"qeynos\",[1.0,12.0,6.0,128.0]]");
+    }
+
+    #[test]
+    fn the_character_last_played_is_noted_once_for_each_that_enters() {
+        let root = folder();
+        let now = Instant::now();
+        let mut history = History::default();
+        for (character, x) in [("One", 1.0), ("Two", 2.0), ("Two", 3.0)] {
+            history.observe(
+                Some(&root),
+                Some((key("scope", "World", character), point("qeynos", x))),
+                now,
+            );
+        }
+        // Leaving the world forgets nobody.
+        history.observe(Some(&root), None, now);
+        let noted = std::fs::read_to_string(root.join(FOLDER).join(LAST_PLAYED)).unwrap();
+        assert_eq!(noted, "[1,[\"scope\",\"World\",\"Two\"]]");
+        assert_eq!(history.stores().count(), 2);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_character_last_played_is_read_back_after_restart() {
+        let root = folder();
+        let played = |history: &mut History| history.last_played(Some(&root));
+        assert_eq!(played(&mut History::default()), None);
+        let worn = Location {
+            look: Some(dressed()),
+            ..point("qeynos", 1.0)
+        };
+        for (character, location) in [("One", point("ecommons", 2.0)), ("Two", worn)] {
+            let entry = (key("scope", "World", character), location);
+            History::default().observe(Some(&root), Some(entry), Instant::now());
+        }
+        let read = played(&mut History::default()).unwrap();
+        assert_eq!((read.zone.as_str(), read.gender), ("qeynos", 1));
+        assert_eq!(read.position, point("qeynos", 1.0).position);
+        assert_eq!(read.look.race, 4);
+        assert_eq!(read.look.appearance.materials, dressed().materials);
+        assert_eq!(read.look.appearance.tints, dressed().tints);
+        assert_eq!(read.look.appearance.face, 3);
+
+        let file = root.join(FOLDER).join(LAST_PLAYED);
+        for text in [
+            "",
+            "not json",
+            "[1,[\"scope\",\"World\"]]",
+            "[2,[\"scope\",\"World\",\"Two\"]]",
+            // Nobody's record, then one from before looks were saved.
+            "[1,[\"scope\",\"World\",\"Nobody\"]]",
+            "[1,[\"scope\",\"World\",\"One\"]]",
+        ] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(played(&mut History::default()), None, "{text}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn corrupt_future_unknown_or_nonfinite_history_is_not_a_preview_position() {
         for text in [
             "",
             "not json",
             "[2,\"qeynos\",[1,2,3,4]]",
+            "[2,\"qeynos\",[1,2,3,4],[1]]",
+            "[3,\"qeynos\",[1,2,3,4]]",
             "[1,\"unknown-zone\",[1,2,3,4]]",
             "[1,\"qeynos\",[1e38,2,3,4]]",
             "[1,\"qeynos\",[1,2,3,NaN]]",
@@ -406,6 +712,12 @@ mod tests {
             assert!(decode(text).is_none(), "{text}");
         }
         assert!(decode("[1,\"qeynos\",[0,0,0,0]]").is_some());
+        let look = serde_json::to_string(&dressed().record()).unwrap();
+        assert!(decode(&format!("[2,\"qeynos\",[0,0,0,0],{look}]")).is_some());
+        for version in [1, 3] {
+            let text = format!("[{version},\"qeynos\",[0,0,0,0],{look}]");
+            assert!(decode(&text).is_none(), "{text}");
+        }
         let mut location = point("qeynos", f32::NAN);
         assert!(!valid(&location));
         location.position.x = 1.0;
@@ -429,11 +741,13 @@ mod tests {
         );
         let mut player = testing::player(7);
         player.position = point("qeytoqrg", 50.0).position;
+        player.appearance.materials = dressed().materials;
         testing::admit(&mut online, 1, player.clone());
-        assert_eq!(
-            current(&online, &front, Some(&scene)).unwrap().1.position.x,
-            50.0
-        );
+        let (_, location) = current(&online, &front, Some(&scene)).unwrap();
+        assert_eq!(location.position.x, 50.0);
+        let look = location.look.unwrap();
+        assert_eq!((look.race, look.gender), (player.race, player.gender));
+        assert_eq!(look.materials, dressed().materials);
         assert!(current(&online, &front, None).is_none());
         assert!(current(&online, &FrontEnd::default(), Some(&scene)).is_none());
         let other_scene = crate::SceneInfo {

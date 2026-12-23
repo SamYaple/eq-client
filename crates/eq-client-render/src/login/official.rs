@@ -11,9 +11,16 @@
 //! windows, which show instead where the installation has no login set. The
 //! skin's words are read from the installation; the login server picker
 //! and the status lines are this client's, in its own words.
+//!
+//! While the live scene stands behind the screens
+//! ([`crate::login_scene::LoginScene`]), the login form stands at the window's
+//! right with no frame round it ([`beside`]), under the logo cut out of the
+//! skin's picture ([`panel`]), and the list of worlds keeps its place, with the scene round it instead of
+//! black. Adam's choice (12-22).
 use super::{Availability, Field, FrontEnd, Screen as Showing, form, worlds};
 use crate::controls_base::Button;
 use crate::{
+    login_scene::LoginScene,
     navmesh_prebuild::{self, NavmeshPrebuild},
     online::OnlineState,
     skinned::{self, at},
@@ -36,6 +43,10 @@ const LOGIN: (&str, &str) = ("EQLSUI_ConnectWnd.xml", "connect");
 
 /// The skin's list of worlds: its file, and the screen's name there.
 const WORLDS: (&str, &str) = ("EQLSUI_ServerSelectWnd.xml", "serverselect");
+
+/// The official client's own skins, whose login pictures may show the logo
+/// where the player's skin has none.
+const LOGO_SKINS: [&str; 3] = ["default", "velious", "default_old"];
 
 /// The official client's size for its login screens, where the skin gives
 /// a screen none.
@@ -77,6 +88,10 @@ const PREBUILD: Area = Area {
     height: 24.0,
 };
 
+/// What the navmesh batch's button says on hover. Ours.
+const PREBUILD_TIP: &str = "Builds the navigation meshes of the installed zones not built yet, on all of your processor \
+     but one core. Connecting to a world stops it; the next press carries on.";
+
 /// The room the navmesh batch's line takes under its button. Ours.
 const PREBUILD_LINE: f32 = 18.0;
 
@@ -92,12 +107,26 @@ const WORLDS_STATUS: Area = Area {
 /// The highlighted world's row. Ours: the skin gives a list no highlight.
 const HIGHLIGHT: Color = Color::srgba(1.0, 0.86, 0.38, 0.28);
 
+mod beside;
+mod panel;
+use beside::Beside;
+pub(crate) use beside::free_share;
+
 /// The skin's login screens.
 pub(crate) struct Screens {
     /// The login screen.
     login: Screen,
     /// The list of worlds.
     worlds: Screen,
+    /// The boxes round the login screen's controls, and round its whole form;
+    /// None for a screen with no controls to stand beside the scene.
+    form: Option<(Area, Area)>,
+    /// The logo cut out of the login screen's picture, and its place there;
+    /// None where none was found.
+    logo: Option<(Handle<Image>, Area)>,
+    /// The list of worlds' picture, clear outside its frame; None where it
+    /// has no closed frame.
+    list: Option<Handle<Image>>,
 }
 
 /// The login screens of the skin the windows follow, if it has them. Each
@@ -121,12 +150,17 @@ impl LoginLook {
     /// list of worlds once the login server has sent one. The screens' own
     /// drawing and the interface's scale for them both ask this.
     pub(crate) fn drawn(&self, front: &FrontEnd, online: &OnlineState) -> bool {
-        self.official()
-            && match front.screen(online) {
-                Showing::Login => front.has_login(),
-                Showing::Servers => online.world().servers().is_some(),
-                Showing::Characters | Showing::World => false,
-            }
+        self.official() && up(front, online)
+    }
+}
+
+/// Whether a login screen is up, the skin's or the client's own: the login
+/// form, or the list of worlds once the login server has sent one.
+pub(crate) fn up(front: &FrontEnd, online: &OnlineState) -> bool {
+    match front.screen(online) {
+        Showing::Login => front.has_login(),
+        Showing::Servers => online.world().servers().is_some(),
+        Showing::Characters | Showing::World => false,
     }
 }
 
@@ -136,7 +170,7 @@ pub(crate) fn read(
     front: Res<FrontEnd>,
     settings: Res<crate::ViewerSettings>,
     skin: Res<crate::skin::UiSkin>,
-    mut look: ResMut<LoginLook>,
+    (mut look, mut images): (ResMut<LoginLook>, ResMut<Assets<Image>>),
 ) {
     let directory = settings.0.eq_directory.as_deref();
     let wanted = directory
@@ -145,7 +179,9 @@ pub(crate) fn read(
             if let Some(known) = look.read.get(&skin.0) {
                 return known.clone();
             }
-            let loaded = load(directory, &skin.0);
+            let begun = std::time::Instant::now();
+            let loaded = load(directory, &skin.0, &mut images);
+            info!(skin = skin.0, took = ?begun.elapsed(), "Login screens read");
             look.read.insert(skin.0.clone(), loaded.clone());
             loaded
         });
@@ -159,7 +195,7 @@ pub(crate) fn read(
 }
 
 /// The skin's login screens, if its login set defines both.
-fn load(directory: &Path, skin: &str) -> Option<Arc<Screens>> {
+fn load(directory: &Path, skin: &str, images: &mut Assets<Image>) -> Option<Arc<Screens>> {
     let set = InterfaceSet::read(directory, skin, LOGIN_SET)
         .inspect_err(|error| info!("Skin {skin} has no login screens: {error}"))
         .ok()?;
@@ -168,9 +204,45 @@ fn load(directory: &Path, skin: &str) -> Option<Arc<Screens>> {
             .inspect_err(|error| warn!("Skin {skin} draws no {name}: {error}"))
             .ok()
     };
+    let (login, worlds) = (screen(LOGIN)?, screen(WORLDS)?);
+    let picture = |skin: &str, screen: &Screen| {
+        panel::Picture::of(&screen.pieces, size(screen), |file| {
+            eq_client_assets::ui::texture(directory, skin, file).ok()
+        })
+    };
+    let mut add = |pixels| images.add(crate::sheets::image(pixels));
+    let controls = beside::controls(&login);
+    // An installation may have blanked one skin's pictures and not another's.
+    let logo = controls.as_ref().and_then(|controls| {
+        picture(skin, &login)
+            .and_then(|own| own.logo(controls))
+            .or_else(|| {
+                LOGO_SKINS
+                    .into_iter()
+                    .filter(|other| !other.eq_ignore_ascii_case(skin))
+                    .find_map(|other| {
+                        let set = InterfaceSet::read(directory, other, LOGIN_SET).ok()?;
+                        picture(other, &set.screen(LOGIN.0, LOGIN.1).ok()?)?.logo(controls)
+                    })
+            })
+    });
+    if logo.is_none() {
+        info!("Skin {skin}'s login picture has no logo to stand over the live scene");
+    }
     Some(Arc::new(Screens {
-        login: screen(LOGIN)?,
-        worlds: screen(WORLDS)?,
+        form: controls.map(|controls| {
+            let letters = logo.as_ref().map(panel::Logo::letters);
+            (
+                controls,
+                beside::form_box(&login, &controls, letters.as_ref()),
+            )
+        }),
+        logo: logo.map(|logo| (add(logo.image), logo.area)),
+        list: picture(skin, &worlds)
+            .and_then(panel::Picture::framed)
+            .map(add),
+        login,
+        worlds,
     }))
 }
 
@@ -188,13 +260,30 @@ pub(crate) struct WorldsRoot;
 struct Context<'a> {
     front: &'a FrontEnd,
     list: Option<&'a ServerList>,
+    /// It stands over the live scene, not on black.
+    over: bool,
+}
+
+/// Where the login screen stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Standing {
+    /// In the middle of the window, on black, with the login server picker
+    /// here ([`picker_place`]).
+    Middle(Area),
+    /// At the window's right, over the live scene.
+    Beside(Beside),
 }
 
 /// Draws the skin's login screen while it shows, and again when what it
-/// shows changes, or where the login server picker sits.
+/// shows changes, or where it or the login server picker stands.
 pub(crate) fn login_screen(
     mut commands: Commands,
-    (front, online, look): (Res<FrontEnd>, Res<OnlineState>, Res<LoginLook>),
+    (front, online, look, scene): (
+        Res<FrontEnd>,
+        Res<OnlineState>,
+        Res<LoginLook>,
+        Res<LoginScene>,
+    ),
     (windows, scale): (
         Query<&Window, With<bevy::window::PrimaryWindow>>,
         Option<Res<UiScale>>,
@@ -207,17 +296,30 @@ pub(crate) fn login_screen(
         .current
         .as_ref()
         .filter(|_| front.screen(&online) == Showing::Login && look.drawn(&front, &online));
-    // The window's height as the UI lays out, which places the picker.
+    // The window's size as the UI lays out, which places the form and the
+    // picker.
     let factor = scale.as_ref().map_or(1.0, |scale| scale.0);
-    let height = windows.single().ok().map(|window| window.height() / factor);
-    let shown = screens.map(|screens| (screens, picker_place(height, size(&screens.login).1)));
+    let window = windows
+        .single()
+        .ok()
+        .map(|window| (window.width() / factor, window.height() / factor));
+    let height = window.map(|(_, height)| height);
     let prebuild = prebuild.as_deref();
-    let signature = shown.map(|(screens, place)| {
+    let shown = screens.map(|screens| {
+        let beside = window
+            .filter(|_| scene.shown())
+            .and_then(|window| Beside::in_window(window, &screens.form?.1));
+        let standing = beside.map_or_else(
+            || Standing::Middle(picker_place(height, size(&screens.login).1)),
+            Standing::Beside,
+        );
+        (screens, standing)
+    });
+    let signature = shown.map(|(screens, standing)| {
         format!(
-            "{:p}:{}:{}:{}",
+            "{:p}:{}:{standing:?}:{}",
             Arc::as_ptr(screens),
             form::appearance(&front),
-            place.y,
             prebuild
                 .map(NavmeshPrebuild::appearance)
                 .unwrap_or_default()
@@ -230,23 +332,44 @@ pub(crate) fn login_screen(
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let Some((screens, place)) = shown else {
+    let Some((screens, standing)) = shown else {
         return;
     };
     let context = Context {
         front: &front,
         list: None,
+        over: false,
     };
-    let frame = stage(&mut commands, LoginRoot, &screens.login, |stage, inside| {
+    let place = match (standing, &screens.form) {
+        (Standing::Beside(beside), Some((controls, _))) => {
+            let drawn = (&screens.login, screens.logo.as_ref(), controls);
+            let context = Context {
+                over: true,
+                ..context
+            };
+            beside::draw(&mut commands, &mut art, drawn, &beside, (context, prebuild));
+            return;
+        }
+        (Standing::Beside(_), None) => PICKER,
+        (Standing::Middle(place), _) => place,
+    };
+    let root = (LoginRoot, Color::BLACK);
+    let frame = stage(&mut commands, root, &screens.login, |stage, inside| {
         pieces(stage, &mut art, &screens.login.pieces, &inside, context);
-        status(stage, LOGIN_STATUS, form::guidance(&front), Justify::Center);
+        status(stage, LOGIN_STATUS, hint(&front), Justify::Center);
     });
     let screen_height = size(&screens.login).1;
     commands.entity(frame).with_children(|frame| {
         picker(frame, &mut art, (&screens.login, place), &front);
         if let Some(prebuild) = prebuild {
             let place = prebuild_place(height, screen_height);
-            prebuild_control(frame, &mut art, (&screens.login, place), prebuild);
+            let line = Area {
+                y: place.y + place.height + 2.0,
+                width: 320.0,
+                height: 16.0,
+                ..place
+            };
+            prebuild_control(frame, &mut art, &screens.login, (place, line), prebuild);
         }
     });
 }
@@ -269,11 +392,12 @@ fn prebuild_place(window_height: Option<f32>, screen_height: f32) -> Area {
 }
 
 /// The navmesh batch's button, styled as the screen's Connect button, and
-/// its line under it.
+/// its line.
 fn prebuild_control(
     parent: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
-    (screen, area): (&Screen, Area),
+    screen: &Screen,
+    (area, line): (Area, Area),
     prebuild: &NavmeshPrebuild,
 ) {
     let connect = screen.pieces.iter().find_map(|(_, element)| match element {
@@ -285,11 +409,7 @@ fn prebuild_control(
         Button,
         navmesh_prebuild::Toggle,
         at(area.x, area.y, area.width, area.height),
-        crate::tooltip::Tooltip(
-            "Builds the navigation meshes of the installed zones not built yet, on all of your \
-             processor but one core. Connecting to a world stops it; the next press carries on."
-                .to_owned(),
-        ),
+        crate::tooltip::Tooltip(PREBUILD_TIP.to_owned()),
     ));
     if let Some(look) = connect.map(|button| &button.look) {
         drawn.insert(skinned::SkinButton(look.clone()));
@@ -318,12 +438,7 @@ fn prebuild_control(
     });
     words_at(
         parent,
-        Area {
-            y: area.y + area.height + 2.0,
-            width: 320.0,
-            height: 16.0,
-            ..area
-        },
+        line,
         (prebuild.line(), Some(2), theme::INK_BRIGHT),
         (Justify::Left, false),
     );
@@ -350,7 +465,12 @@ fn picker_place(window_height: Option<f32>, screen_height: f32) -> Area {
 /// shows changes; the same list, drawn again, keeps its place.
 pub(crate) fn worlds_screen(
     mut commands: Commands,
-    (front, online, look): (Res<FrontEnd>, Res<OnlineState>, Res<LoginLook>),
+    (front, online, look, scene): (
+        Res<FrontEnd>,
+        Res<OnlineState>,
+        Res<LoginLook>,
+        Res<LoginScene>,
+    ),
     strings: Option<Res<worlds::LoginStrings>>,
     mut art: crate::sheets::Art,
     roots: Query<Entity, With<WorldsRoot>>,
@@ -365,8 +485,9 @@ pub(crate) fn worlds_screen(
         .zip(list);
     let signature = shown.map(|(screens, list)| {
         format!(
-            "{:p}:{}",
+            "{:p}:{}:{}",
             Arc::as_ptr(screens),
+            scene.shown(),
             worlds::appearance(Some(list), &front)
         )
     });
@@ -390,14 +511,27 @@ pub(crate) fn worlds_screen(
     let context = Context {
         front: &front,
         list: Some(list),
+        over: false,
     };
     let strings = strings.as_deref().map(|strings| &strings.0);
+    // Over the live scene, the list's picture is clear outside its frame.
+    let framed = screens.list.as_ref().filter(|_| scene.shown());
+    let behind = if scene.shown() {
+        Color::NONE
+    } else {
+        Color::BLACK
+    };
     stage(
         &mut commands,
-        WorldsRoot,
+        (WorldsRoot, behind),
         &screens.worlds,
         |stage, inside| {
-            pieces(stage, &mut art, &screens.worlds.pieces, &inside, context);
+            if let Some(framed) = framed {
+                whole_picture(stage, framed.clone(), inside);
+            }
+            let drawn = (screens.worlds.pieces.iter())
+                .filter(|(_, element)| framed.is_none() || !still(element));
+            pieces(stage, &mut art, drawn, &inside, context);
             status(
                 stage,
                 WORLDS_STATUS,
@@ -430,19 +564,36 @@ fn size(screen: &Screen) -> (f32, f32) {
     }
 }
 
-/// A screen-filling black cover with the skin's screen in its middle, at
-/// the skin's size; nothing of the screen draws outside it. Gives the
+/// Whether an element is one of the still pictures a screen is drawn on.
+const fn still(element: &Element) -> bool {
+    matches!(element, Element::Image { .. })
+}
+
+/// A picture made of the skin's, over its whole place.
+fn whole_picture(parent: &mut ChildSpawnerCommands, image: Handle<Image>, area: Area) {
+    parent.spawn((
+        ImageNode {
+            image,
+            image_mode: NodeImageMode::Stretch,
+            ..default()
+        },
+        at(area.x, area.y, area.width, area.height),
+    ));
+}
+
+/// A cover of this colour, filling the window, with the skin's screen in its
+/// middle, at the skin's size; nothing of the screen draws outside it. Gives the
 /// screen's frame, where this client's own pieces can reach past its edges.
 fn stage(
     commands: &mut Commands,
-    root: impl Bundle,
+    (root, behind): (impl Bundle, Color),
     screen: &Screen,
     draw: impl FnOnce(&mut ChildSpawnerCommands, Area),
 ) -> Entity {
     let (width, height) = size(screen);
     let mut frame = Entity::PLACEHOLDER;
     super::cover(commands, root)
-        .insert(BackgroundColor(Color::BLACK))
+        .insert(BackgroundColor(behind))
         .with_children(|cover| {
             frame = cover
                 .spawn(Node {
@@ -488,10 +639,10 @@ fn place(area: Area, anchors: Option<Anchors>, inside: &Area) -> Area {
 }
 
 /// A screen's pieces, inside this area, in drawing order.
-fn pieces(
+fn pieces<'a>(
     parent: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
-    pieces: &[(String, Element)],
+    pieces: impl IntoIterator<Item = &'a (String, Element)>,
     inside: &Area,
     context: Context,
 ) {
@@ -563,23 +714,27 @@ fn words_at(
     (words, font, ink): (String, Option<u8>, Color),
     (justify, wraps): (Justify, bool),
 ) {
-    let line_break = if wraps {
-        LineBreak::WordBoundary
+    // A line that never wraps is only as wide as its words, so its box sets it.
+    let (line_break, width) = if wraps {
+        (LineBreak::WordBoundary, percent(100))
     } else {
-        LineBreak::NoWrap
+        (LineBreak::NoWrap, Val::Auto)
+    };
+    let justify_content = match justify {
+        Justify::Center => JustifyContent::Center,
+        Justify::Right | Justify::End => JustifyContent::FlexEnd,
+        _ => JustifyContent::FlexStart,
     };
     parent
         .spawn(Node {
             overflow: Overflow::clip(),
+            justify_content,
             ..at(area.x, area.y, area.width, area.height)
         })
         .with_child((
             theme::text(words, skinned::font(font), ink),
             TextLayout::new(justify, line_break),
-            Node {
-                width: percent(100),
-                ..default()
-            },
+            Node { width, ..default() },
         ));
 }
 
@@ -648,7 +803,15 @@ fn button(
     let mut drawn = parent.spawn((
         Button,
         skinned::SkinButton(button.look.clone()),
-        at(area.x, area.y, area.width, area.height),
+        Node {
+            // Some of the skins' round buttons are painted on black.
+            border_radius: BorderRadius::all(px(if context.over {
+                area.height / 2.0
+            } else {
+                0.0
+            })),
+            ..at(area.x, area.y, area.width, area.height)
+        },
     ));
     let look = if usable {
         button.look.normal.as_ref()
@@ -744,6 +907,31 @@ fn chrome(
     }
 }
 
+/// A box as the skins' round ones look, whose own corners are painted on
+/// black; what lies inside its border.
+fn rounded(
+    parent: &mut ChildSpawnerCommands,
+    border: &eq_client_assets::sidl::Border,
+    (width, height): (f32, f32),
+) -> Area {
+    let lit = Color::srgb(1.0, 0.96, 0.76);
+    parent.spawn((
+        Node {
+            border: UiRect::all(px(2)),
+            border_radius: BorderRadius::all(px(12)),
+            ..at(0.0, 0.0, width, height)
+        },
+        BackgroundColor(Color::BLACK),
+        BorderColor {
+            top: lit,
+            right: lit,
+            bottom: Color::srgb(0.88, 0.78, 0.62),
+            left: Color::srgb(0.6, 0.53, 0.42),
+        },
+    ));
+    skinned::inside(border, (width, height))
+}
+
 /// A box of text: the account box, and the password box, which shows a
 /// star for each letter. A click on one types there.
 fn text_box(
@@ -772,12 +960,11 @@ fn text_box(
         drawn.insert((Button, *action, crate::clicks::OnPress));
     }
     drawn.with_children(|frame| {
-        let inner = chrome(
-            frame,
-            art,
-            (text.template.as_ref(), true),
-            (area.width, area.height),
-        );
+        let sides = (area.width, area.height);
+        let inner = match &text.template {
+            Some(template) if context.over => rounded(frame, &template.border, sides),
+            template => chrome(frame, art, (template.as_ref(), true), sides),
+        };
         let Some((_, words, field)) = filled else {
             return;
         };
@@ -1007,6 +1194,22 @@ fn picker(
             .map_or(theme::INK_BRIGHT, skinned::rgb),
     };
     drawn.with_children(|inner| centred(inner, area, (server.name.clone(), typeface, ink)));
+}
+
+/// What the login screen says under its buttons. Why a login server can't be
+/// used, and what to do about it, is too long to fit there; its button says it
+/// on hover.
+fn hint(front: &FrontEnd) -> String {
+    let unavailable = matches!(
+        front.chosen().map(|server| &server.availability),
+        Some(Availability::Unavailable(_))
+    );
+    if unavailable && front.status.is_empty() && !front.running() && front.checking_files.is_none()
+    {
+        "This login server isn't set up yet. Point at its button to see why.".to_owned()
+    } else {
+        form::guidance(front)
+    }
 }
 
 /// A line of this client's own, saying what is happening.

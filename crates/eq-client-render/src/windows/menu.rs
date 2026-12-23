@@ -28,7 +28,8 @@ struct Entry(WindowId);
 #[derive(Component)]
 struct Mark(WindowId);
 
-/// Keep the launcher alive across HUD rebuilds, login and character selection.
+/// Keep the launcher alive across HUD rebuilds. It shows only in a world (Adam,
+/// 12-23): its windows are of no use before.
 pub(crate) fn install(app: &mut App) {
     app.add_systems(Startup, spawn)
         .add_systems(
@@ -107,7 +108,7 @@ pub(super) fn spawn(mut commands: Commands, control: Option<Res<Bridge>>) {
                 },
             ),
             BackgroundColor(theme::BUTTON),
-            GlobalZIndex(launcher_layer(true)),
+            GlobalZIndex(LAUNCHER_LAYER),
         ))
         .with_child((Fallback, theme::text("EQ", Size::Label, theme::INK_BRIGHT)));
 }
@@ -173,7 +174,12 @@ fn input(
     escape: Res<crate::escape::Escape>,
     mut menu: ResMut<Menu>,
 ) {
-    if launcher.any() || keys.pressed(crate::keys::Act::Toggle(WindowId::Selector)) {
+    if !online.shows_world() {
+        // Left open, it would be there again in the next world.
+        if menu.open {
+            menu.open = false;
+        }
+    } else if launcher.any() || keys.pressed(crate::keys::Act::Toggle(WindowId::Selector)) {
         menu.open = !menu.open;
     } else if outside.any()
         || entries
@@ -191,20 +197,13 @@ pub(crate) fn lists(id: WindowId, in_world: bool, shown: &Shown) -> bool {
     id.describe().toggle != Toggle::Never && available(id, in_world, shown)
 }
 
-/// Context windows are listed only in-world; Scripts also works before login.
+/// Windows are listed only in-world.
 fn available(id: WindowId, in_world: bool, shown: &Shown) -> bool {
-    (in_world || id == WindowId::Scripts)
-        && (id.describe().toggle != Toggle::Hides || shown.is_open(id))
+    in_world && (id.describe().toggle != Toggle::Hides || shown.is_open(id))
 }
 
-/// Below movable HUD windows in-world; above only the pre-login backdrop otherwise.
-const fn launcher_layer(in_world: bool) -> i32 {
-    if in_world {
-        super::Layer::Hud.base() - 1
-    } else {
-        super::Layer::Screen.base()
-    }
-}
+/// Below movable HUD windows.
+const LAUNCHER_LAYER: i32 = super::Layer::Hud.base() - 1;
 
 const fn opacity(interaction: Interaction) -> f32 {
     if matches!(interaction, Interaction::None) {
@@ -214,24 +213,32 @@ const fn opacity(interaction: Interaction) -> f32 {
     }
 }
 
-type PopupNodes<'w, 's> =
-    Query<'w, 's, &'static mut Node, (Or<(With<Panel>, With<Dismiss>)>, Without<Entry>)>;
+type PopupNodes<'w, 's> = Query<
+    'w,
+    's,
+    &'static mut Node,
+    (
+        Or<(With<Panel>, With<Dismiss>)>,
+        Without<Entry>,
+        Without<Launcher>,
+    ),
+>;
 
 fn present(
     menu: Res<Menu>,
     shown: Res<Shown>,
     online: Res<crate::online::OnlineState>,
     mut panels: PopupNodes,
-    mut entries: Query<(&Entry, &mut Node)>,
+    mut entries: Query<(&Entry, &mut Node), Without<Launcher>>,
     mut marks: Query<(&Mark, &mut BackgroundColor)>,
-    mut launchers: Query<&mut GlobalZIndex, With<Launcher>>,
+    mut launchers: Query<&mut Node, With<Launcher>>,
 ) {
     for mut node in &mut panels {
         node.show(menu.open);
     }
     let in_world = online.shows_world();
-    for mut layer in &mut launchers {
-        layer.set_if_neq(GlobalZIndex(launcher_layer(in_world)));
+    for mut node in &mut launchers {
+        node.show(in_world);
     }
     for (Entry(id), mut node) in &mut entries {
         node.show(available(*id, in_world, &shown));

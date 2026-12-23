@@ -22,6 +22,7 @@ pub(crate) fn schedule_screenshot(
     request: Option<ResMut<CaptureRequest>>,
     (online, front): (Res<online::OnlineState>, Res<login::FrontEnd>),
     loading: Option<Res<loading::Loading>>,
+    login: crate::login_scene::Asked,
     offline: Option<Res<preview::Switches>>,
     selection: Res<select_preview::Preview>,
     audit: Option<Res<select_preview::AuditCaptures>>,
@@ -40,6 +41,11 @@ pub(crate) fn schedule_screenshot(
             .as_ref()
             .is_some_and(|switches| switches.0.character_select);
     if (selecting && !selection.showing()) || !screenshot_ready(&front, &online, covered) {
+        return;
+    }
+    // A picture of the live login scene waits for it, or for the still picture
+    // to be all there will be.
+    if login.unsettled() {
         return;
     }
     let Some(mut request) = request else {

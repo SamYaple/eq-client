@@ -215,8 +215,9 @@ mod profile_exit {
             | ("map::watch", "WatchState") => format!("map::{name}"),
             ("windows::show", "ShownFiles") => "windows::ShownFiles".into(),
             ("windows::store", "Store") => "windows::LayoutFiles".into(),
-            // History owns one Known per profile, including inactive characters.
-            ("select_preview::history", "Known") => "select_preview::History".into(),
+            // History owns one Known per profile, including inactive characters,
+            // and the file naming the character last played.
+            ("select_preview::history", "Known" | "History") => "select_preview::History".into(),
             _ => format!("{module}::{name}"),
         }
     }

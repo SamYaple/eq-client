@@ -31,10 +31,16 @@ pub(crate) fn install(app: &mut App) {
     }
 }
 
-/// Sleeps out the rest of the frame's interval; with no cap, the next frame
+/// Sleeps out the rest of the frame's interval, by the player's cap or the
+/// lower one of the login screens' live scene; with no cap, the next frame
 /// may start at once.
-fn wait_for_next_frame(mut limit: ResMut<FrameLimit>, options: Res<crate::options::OptionsState>) {
-    let Some(rate) = options.options.frame_cap() else {
+fn wait_for_next_frame(
+    mut limit: ResMut<FrameLimit>,
+    options: Res<crate::options::OptionsState>,
+    login: Option<Res<crate::login_scene::LoginScene>>,
+) {
+    let scene = login.and_then(|login| login.frame_cap());
+    let Some(rate) = lower(options.options.frame_cap(), scene) else {
         limit.next = Instant::now();
         return;
     };
@@ -43,6 +49,11 @@ fn wait_for_next_frame(mut limit: ResMut<FrameLimit>, options: Res<crate::option
         std::thread::sleep(wait);
     }
     limit.next = next;
+}
+
+/// The lower of two caps, either of which may be none.
+fn lower(one: Option<u32>, other: Option<u32>) -> Option<u32> {
+    one.into_iter().chain(other).min()
 }
 
 /// How long to wait before the next frame, and when the one after it may

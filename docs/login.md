@@ -33,6 +33,15 @@ password, and press Connect or Enter. Tab moves between fields. Choose a world
 from the login server's list, then a character and Enter World. Up/Down and Enter
 also navigate the lists. No preconfigured character name is required.
 
+While the live scene plays behind the login screen, the skin's login controls stand
+at the window's right, where the scene darkens gently, with no frame round them. The
+client cuts the logo over them out of the installed skin's login picture as it runs;
+if that picture has no logo, it takes the logo of another installed skin, or leaves it
+out. The login server button sits over the logo, the navmesh batch under the controls,
+and the skin's trademark lines at the window's bottom left. The world list stays in
+the middle, over the scene. In a window smaller than 800 by 600 the login screen shows
+whole on black, as it does without the scene.
+
 Escape backs out of an in-progress login or a list once other applicable UI
 actions have been handled. Leaving character selection returns to login, not
 the world list: the original login session has ended and the password is not
@@ -115,6 +124,14 @@ installation = C:\EverQuest
 The type is `p99`, `quarm`, `eqemu` or `takp`. `--preset "Home server"` selects
 one by name. For a preset needing a different installation, name it in the file
 or start once with `--eq-dir <folder> --preset "<name>"`.
+
+A new player's login screen starts on Project 1999, and after that on the preset last
+played. Nothing connects until you press Connect.
+
+A script plays on Project 1999 only if the launch names its login server, with
+`--preset`, `EQ_PRESET`, `EQ_PROTOCOL` or `EQ_LOGIN_HOST`. Without one of these, its
+`login()` step stops there, and `--online` with `--script` or `--script-control`
+refuses to start.
 
 The client remembers the last preset, account name, world and installation, but
 never stores a password in this file. It may seed account/world choices from the

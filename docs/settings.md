@@ -45,6 +45,7 @@ when no preference is saved. This client still honors a saved
 turn tips back on for your character.
 
 `select-locations-v1/` holds private last-known selection-preview locations,
+with how the character looked there (race, gender, face, hair and worn gear),
 separated by the exact login protocol, endpoint and account, then world and
 character. Names are encoded without punctuation or case collisions. These
 records include account identifiers and positions; keep this directory private.
@@ -52,6 +53,8 @@ There is no shared-history fallback or import from another settings directory.
 Only a connected, living character in a ready matching zone scene updates its
 record. Movement writes are coalesced to once a second, with the latest observed
 position saved on camp or zoning; an abrupt stop can lose the most recent second.
+`last-played.txt` there names the record of the character last played, whose
+look and place the live scene behind the login screen uses.
 Malformed, unsupported-version or out-of-bounds records use the curated preview.
 Delete this directory to clear the preview history. Old settings without it need
 no migration.
@@ -422,6 +425,7 @@ windows keep their positions and receive only a temporary reachable fit.
 | Rich Lighting | `rich_lighting` | On | Experimental: lights every zone per pixel, with flickering lamps and torches, highlights and a soft glow; outdoors the lamps show at night. Departs from the original look |
 | Torch Shadows | `torch_shadows` | Off | With Rich Lighting, your own light casts shadows all around you. Six shadow views a frame: the largest part of Rich Lighting's cost at night |
 | Better Water | `better_water` | On | Draws water and lava with flowing motion, sky reflections, sun glints, depth tint, shoreline foam and an underwater haze; the original client's flat water when off |
+| Live Login Scene | `live_login_scene` | On | Shows the character you last played chasing down a creature behind the login and server screens; with none played yet, a stranger does. Off, the original client's still picture stays there. The picture opens first either way, and stays when a file is missing or the computer can't draw the scene at 30 frames a second. The last played character's setting decides, as nobody is logged in there |
 | Revamped Zones | `revamped_zones` | Off | When the game folder has two versions of a zone, such as Lavastorm, the client loads the one that matches the server's list of zone exits. This option picks the newer version where that list does not settle it. To keep the classic version everywhere, move the zone's `.eqg` file out of the game folder. It takes effect the next time you enter a zone. The original client always prefers the newer version |
 | Loot Corpses Automatically | `auto_loot` | Off | Opens newly slain NPC corpses naming the player as killer within 20 units, then uses reply-driven Loot All; leaves NO DROP items for manual looting. While your cursor holds an item it waits and says so in chat |
 | Floating Combat Text | `floating_combat_text` | On | Draws received positive damage above known targets, in addition to chat |

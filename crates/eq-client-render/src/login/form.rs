@@ -61,16 +61,13 @@ pub(crate) fn form(
     keys: crate::keys::Keys,
     mut typed: MessageReader<KeyboardInput>,
     buttons: crate::clicks::Clicks<Action>,
-    (roots, look): (
-        Query<Entity, With<Root>>,
-        Option<Res<super::official::LoginLook>>,
-    ),
+    (roots, backdrop): (Query<Entity, With<Root>>, super::Backdrop),
     prebuild: Option<Res<NavmeshPrebuild>>,
     mut previous: Local<String>,
     (escape, mut exit): (Res<crate::escape::Escape>, MessageWriter<AppExit>),
 ) {
     let visible = front.has_login() && front.screen(&online) == Screen::Login;
-    let official = look.is_some_and(|look| look.official());
+    let official = backdrop.official();
     let typing: Vec<_> = typed.read().filter(|key| key.state.is_pressed()).collect();
     let skip_input = front.skip_form_input;
     if skip_input {
@@ -102,7 +99,8 @@ pub(crate) fn form(
     }
     let prebuild = prebuild.as_deref();
     let signature = format!(
-        "{visible}:{official}:{}:{}",
+        "{visible}:{official}:{}:{}:{}",
+        backdrop.scene(),
         appearance(&front),
         prebuild
             .map(NavmeshPrebuild::appearance)
@@ -116,7 +114,7 @@ pub(crate) fn form(
         commands.entity(root).despawn();
     }
     if visible && !official {
-        spawn(&mut commands, &front, prebuild);
+        spawn(&mut commands, &front, prebuild, backdrop.scene());
     }
 }
 
@@ -219,10 +217,15 @@ fn take(
 
 /// Draws the window: the login servers, the boxes, the buttons and the
 /// line under them, with the navmesh batch's button and line where it is
-/// offered.
-fn spawn(commands: &mut Commands, front: &FrontEnd, prebuild: Option<&NavmeshPrebuild>) {
+/// offered; at the window's right over the live scene.
+fn spawn(
+    commands: &mut Commands,
+    front: &FrontEnd,
+    prebuild: Option<&NavmeshPrebuild>,
+    scene: bool,
+) {
     let logging_in = front.running();
-    super::cover(commands, Root).with_children(|root| {
+    super::cover_or_scene(commands, Root, scene).with_children(|root| {
         root.spawn(super::panel()).with_children(|panel| {
             theme::label(panel, "LOGIN", Size::Display);
             theme::label(panel, "Login server", Size::Label);

@@ -117,12 +117,39 @@ fn client_names(between: &str) -> String {
 pub struct Launch {
     /// The preset the run began on, by its place.
     pub preset: usize,
+    /// Whether the launch named its login server, by a preset, a server type
+    /// or an address, rather than beginning on what a player would find
+    /// chosen.
+    pub named: bool,
     /// `EQ_LOGIN_HOST` and `EQ_LOGIN_PORT`, where set.
     pub endpoint: Endpoint,
     /// `--server` or `EQ_SERVER`: the world, skipping the login server's list.
     pub server: String,
     /// `--character` or `EQ_CHARACTER`: the character, skipping the world's list.
     pub character: String,
+}
+
+impl Launch {
+    /// Whether a script may log in on a preset with nobody at the login
+    /// screen. Project 1999, where the login screen starts, takes one only
+    /// from a launch that named its login server: a script that was told
+    /// nothing never plays there by default.
+    ///
+    /// # Errors
+    /// Says how to name the login server.
+    pub fn takes_script(&self, presets: &Presets, index: usize) -> Result<(), String> {
+        let named = self.named && index == self.preset;
+        match presets.list.get(index) {
+            Some(preset) if crate::presets::scripts_must_name(preset.protocol) && !named => {
+                Err(format!(
+                    "a script logs in on {} only where the launch names it, with --preset \"{}\" \
+                     or EQ_PROTOCOL=p99",
+                    preset.name, preset.name
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The presets, and how this run logs in on them.
@@ -422,10 +449,14 @@ impl Logins for Launcher {
         self.presets.save(self.directory.as_deref());
     }
 
-    fn scripted(&self) -> Option<(String, Zeroizing<String>)> {
-        let account = std::env::var("EQ_ACCOUNT").ok()?;
-        let password = Zeroizing::new(std::env::var("EQ_PASSWORD").ok()?);
-        Some((account, password))
+    fn scripted(&self, server: usize) -> Result<(String, Zeroizing<String>), String> {
+        self.launch.takes_script(&self.presets, server)?;
+        let variable = |name| {
+            std::env::var(name)
+                .map_err(|_| "login needs EQ_ACCOUNT and EQ_PASSWORD in the environment".to_owned())
+        };
+        let account = variable("EQ_ACCOUNT")?;
+        Ok((account, Zeroizing::new(variable("EQ_PASSWORD")?)))
     }
 }
 

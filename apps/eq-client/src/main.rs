@@ -192,6 +192,23 @@ struct Arguments {
         conflicts_with = "online"
     )]
     demo_weather: Option<DemoWeather>,
+    /// Show the login screen with its live scene in a run that takes a
+    /// screenshot or plays a script, which otherwise keeps the still picture.
+    /// Nothing connects until someone logs in. A number shows that one of the
+    /// scene's spots; without one the scene picks its own.
+    #[arg(
+        long,
+        value_name = "SPOT",
+        num_args = 0..=1,
+        default_missing_value = "0",
+        value_parser = login_spot,
+        conflicts_with_all = [
+            "online", "offline", "inspect_only", "bench", "demo_player", "demo_entities",
+            "demo_inventory", "demo_spellbook", "demo_character_select",
+            "demo_character_creation", "demo_trade", "demo_weather"
+        ]
+    )]
+    demo_login_scene: Option<u8>,
 
     /// Classic character model code for the offline preview (for example HUM or HUF).
     #[arg(long, default_value = "HUM")]
@@ -509,7 +526,7 @@ enum Mode {
 }
 
 /// How a run starts: offline when asked, for a demo, or for a script or
-/// screenshot that does not log in, as before the login screen; logged in
+/// screenshot that does not log in or show the login scene; logged in
 /// at once with `--online`; at the login screen otherwise, a script's
 /// `login` step included.
 fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'static str> {
@@ -541,7 +558,10 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
             Ok(Mode::Online)
         };
     }
-    if !logs_in && (script.is_some() || arguments.screenshot.is_some()) {
+    if !logs_in
+        && arguments.demo_login_scene.is_none()
+        && (script.is_some() || arguments.screenshot.is_some())
+    {
         return Ok(Mode::Offline);
     }
     Ok(Mode::Login)
@@ -549,7 +569,8 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
 
 /// The preset a run begins on: the one named, else the first of the type
 /// the environment names (P99 for `--online`, as before presets), else the
-/// one last played, else the first.
+/// one last played, else the first of P99's, where a new player starts, else
+/// the first.
 fn launch_preset(
     presets: &mut presets::Presets,
     name: Option<&str>,
@@ -582,6 +603,12 @@ fn launch_preset(
         .last
         .as_deref()
         .and_then(|last| presets.find(last))
+        .or_else(|| {
+            presets
+                .list
+                .iter()
+                .position(|preset| presets::is_default(preset.protocol))
+        })
         .unwrap_or(0))
 }
 
@@ -704,10 +731,13 @@ fn texture_warning(error: &std::io::Error) {
 }
 
 /// The zone the window opens on and the layout it was read in, which the
-/// session and the viewer then share. A zone that can't be read ends the run.
+/// session and the viewer then share. A run that logs in opens on none, since
+/// the login screens cover it. A zone that can't be read ends the run, and so
+/// does a folder without it, which holds no installation to log in with.
 fn first_zone(
     eq_directory: &Path,
     arguments: &Arguments,
+    mode: Mode,
 ) -> (ZoneAsset, eq_client_assets::LayoutInForce) {
     let layout = eq_client_assets::LayoutInForce::default();
     if arguments
@@ -715,6 +745,12 @@ fn first_zone(
         .contains(&eq_client_core::qol::Fix::RevampedZones)
     {
         layout.set(eq_client_assets::ZoneLayout::Revamped);
+    }
+    if mode != Mode::Offline {
+        return match zone_installed(eq_directory, &arguments.zone, layout.get()) {
+            Ok(()) => (ZoneAsset::default(), layout),
+            Err(error) => start_failure::end(1, error),
+        };
     }
     let read = eq_client_assets::graphics_packs::read_textures(
         &arguments.graphics_pack,
@@ -731,6 +767,21 @@ fn first_zone(
     match read {
         Ok(zone) => (zone, layout),
         Err(error) => start_failure::end(1, error),
+    }
+}
+
+/// Whether the installation holds a zone, by its archive alone.
+fn zone_installed(
+    eq_directory: &Path,
+    zone: &str,
+    layout: eq_client_assets::ZoneLayout,
+) -> Result<(), eq_client_assets::LoadError> {
+    let path = eq_client_assets::zone_source(eq_directory, zone, layout)?
+        .path()
+        .to_owned();
+    match std::fs::File::open(&path) {
+        Ok(_) => Ok(()),
+        Err(source) => Err(eq_client_assets::LoadError::OpenArchive { path, source }),
     }
 }
 
@@ -822,13 +873,17 @@ fn main() {
     .unwrap_or_else(|error| {
         start_failure::end(2, format_args!("cannot select graphics packs: {error}"))
     });
-    let (zone, zone_layout) = first_zone(&eq_directory, &arguments);
-    print_summary(&zone);
+    let (zone, zone_layout) = first_zone(&eq_directory, &arguments, mode);
+    if mode == Mode::Offline {
+        print_summary(&zone);
+    }
     if arguments.inspect_only {
         return;
     }
 
-    let character = preview_character(&eq_directory, &arguments, &graphics);
+    let character = (mode == Mode::Offline)
+        .then(|| preview_character(&eq_directory, &arguments, &graphics))
+        .flatten();
     // The window's display, kept by the viewer for the session's weekly
     // machine report, which is made off the window's thread.
     let display = DisplaySnapshot::default();
@@ -892,6 +947,16 @@ fn crash_reports(settings_directory: Option<&Path>, test: Option<CrashTest>) {
             report.display()
         );
     }
+}
+
+/// The number of one of the live login scene's spots, or 0 for any.
+fn login_spot(value: &str) -> Result<u8, String> {
+    let spots = eq_client_core::login_chase::SPOTS.len();
+    value
+        .parse()
+        .ok()
+        .filter(|spot| usize::from(*spot) <= spots)
+        .ok_or_else(|| format!("expected a number from 0 to {spots}"))
 }
 
 /// Reject a face the editor would otherwise silently reset to its default.
@@ -1043,10 +1108,16 @@ fn start_point(
     let given = |value: &Option<String>| value.as_deref().unwrap_or_default().trim().to_owned();
     let launch = logins::Launch {
         preset,
+        named: arguments.preset.is_some()
+            || environment.protocol.is_some()
+            || environment.host.is_some(),
         endpoint: environment,
         server: given(&arguments.server),
         character: given(&arguments.character),
     };
+    if mode == Mode::Online && (arguments.script.is_some() || arguments.script_control.is_some()) {
+        launch.takes_script(&presets, preset)?;
+    }
     Ok((presets, launch))
 }
 
@@ -1094,6 +1165,7 @@ fn viewer_config(
             CameraStyle::Orthographic => ProjectionStyle::Orthographic,
         },
         screenshot: arguments.screenshot,
+        login_scene: arguments.demo_login_scene,
         screenshot_after: arguments.screenshot_after,
         start_position: arguments
             .start_x

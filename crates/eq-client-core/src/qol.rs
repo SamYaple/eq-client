@@ -101,6 +101,12 @@ pub enum Fix {
     /// shoreline foam, and a haze when the camera is under the surface.
     /// Only the drawn scene changes. Adam's experiment (11-24).
     BetterWater,
+    /// Shows the character last played running down a creature behind the
+    /// login screens, rather than the installation's still picture (Adam,
+    /// 12-22). The picture stays where the scene can't be shown or slows the
+    /// computer. Nobody is logged in there, so the last played character's
+    /// choice decides.
+    LiveLoginScene,
     /// Loads the revamped version of a zone the installation carries both
     /// ways, such as Lavastorm, where the server's zone lines don't settle
     /// which one it runs (Adam's choice, 12-22). The original program always
@@ -234,7 +240,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 50] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -247,6 +253,7 @@ impl Fix {
         Self::RichLighting,
         Self::TorchShadows,
         Self::BetterWater,
+        Self::LiveLoginScene,
         Self::RevampedZones,
         Self::WalkWhileWinded,
         Self::MoveWhileFeigned,
@@ -307,6 +314,7 @@ impl Fix {
             Self::RichLighting => "rich_lighting",
             Self::TorchShadows => "torch_shadows",
             Self::BetterWater => "better_water",
+            Self::LiveLoginScene => "live_login_scene",
             Self::RevampedZones => "revamped_zones",
             Self::WalkWhileWinded => "walk_while_winded",
             Self::MoveWhileFeigned => "move_while_feigned",
@@ -369,6 +377,7 @@ impl Fix {
             Self::RichLighting => "Rich Lighting",
             Self::TorchShadows => "Torch Shadows",
             Self::BetterWater => "Better Water",
+            Self::LiveLoginScene => "Live Login Scene",
             Self::RevampedZones => "Revamped Zones",
             Self::WalkWhileWinded => "Walk While Winded",
             Self::MoveWhileFeigned => "Move While Feigned",
@@ -458,6 +467,9 @@ impl Fix {
             }
             Self::BetterWater => {
                 "Draw water and lava with flowing motion, sky reflections, sun glints, depth tint and shoreline foam, and haze the view under the surface. Turn it off to keep the original client's flat water."
+            }
+            Self::LiveLoginScene => {
+                "Behind the login screen, show your last played character chasing down a creature. Turn it off for the original still picture. The picture also stays if this computer is too slow for the scene."
             }
             Self::RevampedZones => {
                 "When your game folder has two versions of a zone, such as Lavastorm, you get the one that matches the server's own list of zone exits. Turn this on to get the newer version where that list doesn't settle it. Takes effect the next time you enter a zone."
@@ -598,6 +610,7 @@ impl Fix {
             | Self::RichLighting
             | Self::TorchShadows
             | Self::BetterWater
+            | Self::LiveLoginScene
             | Self::RevampedZones
             | Self::ReadWhileStanding
             | Self::ShowInvisible
@@ -667,6 +680,7 @@ impl Fix {
             | Self::RichLighting
             | Self::TorchShadows
             | Self::BetterWater
+            | Self::LiveLoginScene
             | Self::RevampedZones
             | Self::ShowInvisible
             | Self::FloatingCombatText
@@ -704,6 +718,7 @@ impl Fix {
             | Self::FreeCamera
             | Self::RichLighting
             | Self::BetterWater
+            | Self::LiveLoginScene
             | Self::FloatingCombatText
             // Adam's choice (11-23): the card, on by default.
             | Self::DuelAnswerCard
@@ -917,6 +932,7 @@ mod tests {
                 Fix::RichLighting,
                 Fix::TorchShadows,
                 Fix::BetterWater,
+                Fix::LiveLoginScene,
                 Fix::RevampedZones,
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
@@ -1148,8 +1164,9 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 6);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 7);
             assert!(options.qol.on(Fix::TrackedCompass));
+            assert!(options.qol.on(Fix::LiveLoginScene));
             assert!(!options.qol.on(Fix::ActWhileCasting));
             assert!(!options.qol.on(Fix::RevampedZones));
             assert!(!options.qol.on(Fix::UseItemsWhileSinging));

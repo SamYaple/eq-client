@@ -92,7 +92,7 @@ pub fn refresh_sky(
     options: Res<OptionsState>,
     online: Res<OnlineState>,
     clock: Res<Time>,
-    clear: Res<ClearColor>,
+    (clear, staged): (Res<ClearColor>, Option<Res<crate::daylight::StagedSky>>),
     view: Query<
         (
             Entity,
@@ -116,7 +116,8 @@ pub fn refresh_sky(
     let size = state
         .reflection_zone
         .size(world.session_id(), settings.reflection_size());
-    let outdoor = world.in_world() && world.sky().is_some_and(|sky| sky.sky != 0);
+    let outdoor = (world.in_world() || world.sky().is_none())
+        && crate::daylight::drawn_sky(world, staged.as_deref()).is_some_and(|sky| sky.sky != 0);
     let showing = outdoor && mode != 0 && matches!(projection, Projection::Perspective(_));
     state.active = showing
         && options

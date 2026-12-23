@@ -1,0 +1,4 @@
+features:
+  - "If you haven't played yet, the login screen always starts on **Project 1999**. After that it starts on the login server you last played on, as before."
+other:
+  - "A script now logs in on Project 1999 only if you name the login server when you start the client, for example with `--preset \"Project 1999\"`."

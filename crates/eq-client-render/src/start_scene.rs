@@ -32,6 +32,8 @@ pub(crate) fn setup_scene(
         .zone
         .take()
         .expect("startup only consumes the zone once");
+    // A run that logs in starts with no zone.
+    let none = zone.short_name.is_empty();
     let (bounds_min, bounds_max) = zone.bounds().unwrap_or(([-100.0; 3], [100.0; 3]));
     let min = Vec3::from_array(bounds_min);
     let max = Vec3::from_array(bounds_max);
@@ -101,6 +103,9 @@ pub(crate) fn setup_scene(
         ),
         &mut online.regions,
     );
+    if none {
+        scene.spawn_surface_shapes(&mut commands);
+    }
     spawn_lighting(&mut commands, &mut ambient_light);
     spawn_camera(&mut commands, placed, radius, settings.0.projection);
 }

@@ -223,9 +223,8 @@ fn launcher_stays_translucent_below_movable_windows() {
         super::super::Layer::Floating,
         super::super::Layer::Tool,
     ] {
-        assert!(launcher_layer(true) < layer.base());
+        assert!(LAUNCHER_LAYER < layer.base());
     }
-    assert!(launcher_layer(false) < super::super::Layer::Tool.base());
     for state in [
         Interaction::None,
         Interaction::Hovered,
@@ -236,10 +235,42 @@ fn launcher_stays_translucent_below_movable_windows() {
 }
 
 #[test]
-fn scripts_start_closed_and_remain_available_before_login() {
+fn the_button_and_its_menu_show_only_in_a_world() {
+    let (mut app, _receiver, _) = aa_window_fixture(None, None, false);
+    let displays = |app: &mut App| {
+        let world = app.world_mut();
+        let mut nodes = world.query_filtered::<&Node, Or<(With<Launcher>, With<Panel>)>>();
+        let shown = nodes.iter(world).map(|node| node.display != Display::None);
+        shown.collect::<Vec<_>>()
+    };
+    app.world_mut().resource_mut::<Menu>().open = true;
+    app.update();
+    assert_eq!(displays(&mut app), [true, true]);
+    // Back to the login screen, where its key opens nothing either.
+    *app.world_mut().resource_mut::<crate::online::OnlineState>() =
+        crate::online::OnlineState::new(true);
+    app.update();
+    assert_eq!(displays(&mut app), [false, false]);
+    crate::keys::testing::bind(
+        &mut app,
+        crate::keys::Act::Toggle(WindowId::Selector),
+        crate::keys::Chord::key(KeyCode::F6),
+    );
+    aa_key(&mut app, KeyCode::F6);
+    assert_eq!(displays(&mut app), [false, false]);
+    aa_enter(&mut app, 8, None, None, false);
+    app.update();
+    let mut back = displays(&mut app);
+    back.sort_unstable();
+    assert_eq!(back, [false, true], "the button is back, its menu closed");
+}
+
+#[test]
+fn windows_are_listed_only_in_a_world() {
     let shown = Shown::default();
     assert!(!shown.displayed(WindowId::Scripts));
-    assert!(available(WindowId::Scripts, false, &shown));
+    assert!(!available(WindowId::Scripts, false, &shown));
+    assert!(available(WindowId::Scripts, true, &shown));
     assert!(!available(WindowId::Map, false, &shown));
     assert!(available(WindowId::Map, true, &shown));
     // The pet window is listed with no pet; one something else opens

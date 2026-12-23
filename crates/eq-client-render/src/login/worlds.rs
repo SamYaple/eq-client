@@ -79,10 +79,7 @@ pub(crate) fn worlds(
     keys: crate::keys::Keys,
     strings: Option<Res<LoginStrings>>,
     buttons: crate::clicks::Clicks<Action>,
-    (roots, look): (
-        Query<Entity, With<Root>>,
-        Option<Res<super::official::LoginLook>>,
-    ),
+    (roots, backdrop): (Query<Entity, With<Root>>, super::Backdrop),
     lists: Query<&ScrollPosition, With<Rows>>,
     time: Res<Time<Real>>,
     mut clicked: Local<Option<(usize, Duration)>>,
@@ -90,7 +87,7 @@ pub(crate) fn worlds(
     escape: Res<crate::escape::Escape>,
 ) {
     let visible = front.screen(&online) == Screen::Servers;
-    let official = look.is_some_and(|look| look.official());
+    let official = backdrop.official();
     if visible && !keys.editing_script() {
         let asked = online
             .world()
@@ -128,7 +125,11 @@ pub(crate) fn worlds(
         }
     }
     let list = online.world().servers();
-    let signature = format!("{visible}:{official}:{}", appearance(list, &front));
+    let signature = format!(
+        "{visible}:{official}:{}:{}",
+        backdrop.scene(),
+        appearance(list, &front)
+    );
     if *previous == signature {
         return;
     }
@@ -149,7 +150,12 @@ pub(crate) fn worlds(
         && let Some(list) = list
     {
         let strings = strings.as_deref().map(|strings| &strings.0);
-        spawn(&mut commands, list, (&front, offset), strings);
+        spawn(
+            &mut commands,
+            list,
+            (&front, offset, backdrop.scene()),
+            strings,
+        );
         *built = Some(list.selection_id);
     }
 }
@@ -364,15 +370,15 @@ pub(super) fn guidance(
 }
 
 /// Draws the window: a row for each world, the buttons and the line under
-/// them.
+/// them; at the window's right over the live scene.
 fn spawn(
     commands: &mut Commands,
     list: &eq_client_core::world::ServerList,
-    (front, offset): (&FrontEnd, f32),
+    (front, offset, scene): (&FrontEnd, f32, bool),
     strings: Option<&eq_client_assets::strings::StringTable>,
 ) {
     let asked = list.asked.is_some();
-    super::cover(commands, Root).with_children(|root| {
+    super::cover_or_scene(commands, Root, scene).with_children(|root| {
         root.spawn(super::panel()).with_children(|panel| {
             theme::label(panel, "SERVERS", Size::Display);
             if let Some(server) = front.chosen() {

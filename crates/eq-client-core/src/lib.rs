@@ -23,6 +23,7 @@ mod generations;
 pub mod ground;
 pub mod hotbar;
 pub mod locks;
+pub mod login_chase;
 pub mod logs;
 pub mod machine;
 pub mod maps;

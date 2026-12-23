@@ -132,6 +132,16 @@ impl Corpse {
     }
 }
 
+/// An actor of a scene this client sets itself, such as the login screens'
+/// live one: no spawn record speaks for it, so what it plays is said here.
+/// It runs as it is moved, and with a [`Corpse`] it falls. On the player's
+/// own entity it takes the place of what the world and the controls say.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Acting {
+    /// The swing or blow it last played or is to play, by its count.
+    pub motion: Option<Motion>,
+}
+
 /// The death clip, whose last frame is the body lying on the ground.
 const DEATH: (&str, bool) = ("D05", true);
 
@@ -718,9 +728,8 @@ fn animation_time(asset: &CharacterAsset, (clip, held): (&str, bool), elapsed: f
 }
 
 /// The characters the animation poses, with what decides their clip: the
-/// spawn they draw, whether they are the player, and whether a corpse and
-/// when it fell; and
-/// where their name goes.
+/// spawn they draw, whether they are the player, whether a corpse and when it
+/// fell, and what an actor of our own plays; and where their name goes.
 type Animated<'w, 's> = Query<
     'w,
     's,
@@ -731,6 +740,7 @@ type Animated<'w, 's> = Query<
         Option<&'static crate::entities::RemoteEntity>,
         Has<crate::scene::Player>,
         Option<&'static Corpse>,
+        Option<&'static Acting>,
     ),
 >;
 
@@ -774,7 +784,8 @@ pub fn animate(
         .as_deref()
         .map(|options| &options.options.presentation);
     let eye = camera.single().ok().map(|camera| camera.translation);
-    for (transform, mut character, overhead, remote, own, corpse) in &mut characters {
+    for (transform, mut character, overhead, remote, player, corpse, acting) in &mut characters {
+        let own = player && acting.is_none();
         let id = remote.map(|entity| entity.id).or_else(|| {
             own.then(|| world.player().map(|player| player.spawn_id))
                 .flatten()
@@ -858,6 +869,7 @@ pub fn animate(
                 .chain(cast)
                 .max_by_key(|motion| motion.count)
         });
+        let latest = acting.map_or(latest, |acting| acting.motion);
         let new_gesture = character.swings.follow(latest, dt);
         if posture == Some(eq_client_core::PostureState::Frozen)
             && corpse.is_none()
@@ -989,13 +1001,18 @@ pub fn animate(
         } else {
             selected
         };
-        let selected = paced(
-            selected,
-            character.clip,
-            &character.asset,
-            (world, id, own, controls.as_deref()),
-            water,
-        );
+        let selected = if acting.is_some() {
+            // An actor always runs where it goes.
+            paced_clip(selected, true, |clip| character.asset.clip_moves_body(clip))
+        } else {
+            paced(
+                selected,
+                character.clip,
+                &character.asset,
+                (world, id, own, controls.as_deref()),
+                water,
+            )
+        };
         let selected = match reported {
             Some(Reported::Airborne(clip)) => in_the_air(selected, clip, |clip| {
                 character.asset.clip_seconds(clip).is_some()

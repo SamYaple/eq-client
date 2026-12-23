@@ -76,6 +76,7 @@ fn launcher(installation: Installation) -> Launcher {
     presets.list[3].installation = Some(PathBuf::from("C:/TAKP"));
     let launch = Launch {
         preset: 2,
+        named: true,
         endpoint: Endpoint {
             protocol: None,
             host: Some("192.168.1.20".into()),
@@ -272,6 +273,28 @@ fn only_the_launchs_preset_takes_its_login_server_world_and_character() {
         (other.host.as_str(), other.server.as_str()),
         ("login.eqemulator.net", "")
     );
+}
+
+#[test]
+fn a_script_logs_in_on_p99_only_where_the_launch_names_it() {
+    let presets = hosted();
+    let begun = |preset, named| Launch {
+        preset,
+        named,
+        ..Launch::default()
+    };
+    // Nothing named: the login screen starts on P99, for a player alone. A
+    // script's login step is refused before it reads any account.
+    let refused = begun(0, false).takes_script(&presets, 0).unwrap_err();
+    assert!(refused.contains("--preset \"Project 1999\" or EQ_PROTOCOL=p99"));
+    let launcher = run(presets.clone(), titanium(), begun(0, false));
+    assert_eq!(launcher.scripted(0).unwrap_err(), refused);
+    assert!(launcher.login(0, "someone", "secret").is_ok());
+    // Named, or another server type's: as before.
+    assert_eq!(begun(0, true).takes_script(&presets, 0), Ok(()));
+    assert_eq!(begun(2, false).takes_script(&presets, 2), Ok(()));
+    // Naming one login server does not name P99.
+    assert!(begun(2, true).takes_script(&presets, 0).is_err());
 }
 
 #[test]

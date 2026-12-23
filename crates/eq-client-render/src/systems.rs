@@ -113,7 +113,9 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<character_create::Editor>()
         .init_resource::<confirm::Asked>()
         .init_resource::<login::FrontEnd>()
-        .init_resource::<login::LoginLook>();
+        .init_resource::<login::LoginLook>()
+        .init_resource::<crate::login_scene::LoginScene>()
+        .init_resource::<eq_client_world::daylight::StagedSky>();
     // A feature that registers itself keeps its own state beside its systems.
     for state in FEATURE_STATE {
         state(app);
@@ -285,6 +287,9 @@ pub(super) fn schedule(app: &mut App) {
                 ground::reconcile,
                 projectiles::update,
                 hud::spell_visibility,
+                // Before the character list's own scene, which may replace it.
+                crate::login_scene::watch,
+                crate::login_scene::run,
                 select_preview::show,
                 select_preview::turn,
             )
@@ -607,6 +612,7 @@ pub(super) fn schedule(app: &mut App) {
                 outbox::veil,
                 outbox::grey_out,
                 select_preview::veil.after(tooltip::show),
+                crate::login_scene::play,
                 outfit::dress,
                 eq_client_world::actor_light::update,
                 character::animate,
@@ -680,6 +686,7 @@ fn each_store(world: &mut World, visit: &mut dyn FnMut(&mut profile_files::Store
     owner::<map::WatchState>(world, visit);
     owner::<options::OptionsState>(world, visit);
     owner::<crate::player_notes::Notes>(world, visit);
+    owner::<select_preview::History>(world, visit);
     owner::<skin::Loaded>(world, visit);
     owner::<crate::socials::State>(world, visit);
     owner::<spellbook::sets::Sets>(world, visit);
@@ -1068,6 +1075,11 @@ mod tests {
     #[test]
     fn profile_exit_saves_window_layout() {
         pending_profile::<windows::LayoutFiles>();
+    }
+
+    #[test]
+    fn profile_exit_saves_the_character_last_played() {
+        pending_profile::<select_preview::History>();
     }
 
     #[test]

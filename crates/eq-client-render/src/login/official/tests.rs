@@ -42,7 +42,8 @@ fn button(item: &str, id: &str, y: u32) -> String {
 fn label(item: &str, words: &str, y: u32) -> String {
     format!(
         "<Label item=\"{item}\"><Location><X>325</X><Y>{y}</Y></Location>\
-             <Size><CX>200</CX><CY>16</CY></Size><Text>{words}</Text></Label>"
+             <Size><CX>200</CX><CY>16</CY></Size><Text>{words}</Text>\
+             <AlignCenter>true</AlignCenter></Label>"
     )
 }
 
@@ -263,6 +264,15 @@ fn the_skins_login_screen_shows_in_place_of_the_clients_own_and_logs_in() {
         assert!(words.iter().any(|text| text == expected), "{expected}");
     }
     assert!(words.iter().any(|text| text == "Example"));
+    // Words on one line stand in the middle of their box where the skin says so.
+    let world = app.world_mut();
+    let boxed = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, line)| (text.0 == "Skin account words").then_some(line.parent()))
+        .unwrap();
+    let boxed = world.get::<Node>(boxed).unwrap();
+    assert_eq!(boxed.justify_content, JustifyContent::Center);
     // Quick Connect needs a world remembered here; the login chat is
     // this client's to build yet.
     assert_eq!(
@@ -523,4 +533,187 @@ fn the_picker_moves_inside_the_screen_in_a_window_too_short_for_it_above() {
     resize(&mut app, 1080.0);
     assert_eq!(top(&mut app), px(-37.0));
     assert_eq!(count::<LoginRoot>(&mut app), 1);
+}
+
+/// The test set, with its login screen on a made-up picture laid out as the
+/// original's, cut in six as the original's is, and a line of words on the
+/// half the form is not on.
+fn pictured(name: &str) -> PathBuf {
+    let install = installation(name, &WHOLE);
+    let skin = install.join("uifiles").join("default");
+    let mut pieces = PIECES.replace("</XML>", "");
+    let mut names = String::new();
+    for (number, ([x, y, width, height], tile)) in panel::testing::tiles(&panel::testing::picture())
+        .into_iter()
+        .enumerate()
+    {
+        tile.save(skin.join(format!("tile{number}.tga"))).unwrap();
+        write!(
+            pieces,
+            "<Ui2DAnimation item=\"A_Tile{number}\"><Frames><Texture>tile{number}.tga</Texture>\
+             <Location><X>0</X><Y>0</Y></Location><Size><CX>{width}</CX><CY>{height}</CY></Size>\
+             </Frames></Ui2DAnimation><StaticAnimation item=\"Tile{number}\">\
+             <Location><X>{x}</X><Y>{y}</Y></Location><Size><CX>{width}</CX><CY>{height}</CY>\
+             </Size><Animation>A_Tile{number}</Animation></StaticAnimation>"
+        )
+        .unwrap();
+        write!(names, "<Pieces>Tile{number}</Pieces>").unwrap();
+    }
+    pieces.push_str(
+        "<Label item=\"Mark\"><Location><X>25</X><Y>400</Y></Location>\
+         <Size><CX>200</CX><CY>32</CY></Size><Text>Skin trademark words</Text></Label></XML>",
+    );
+    let backdrop = "<Pieces>Backdrop</Pieces>";
+    let login = connect()
+        .replace("<X>40</X>", "<X>325</X>")
+        .replace(backdrop, &format!("{names}<Pieces>Mark</Pieces>"));
+    let list = server_select().replace(backdrop, &names);
+    for (file, text) in [
+        ("EQLSUI_Pieces.xml", pieces),
+        (LOGIN.0, login),
+        (WORLDS.0, list),
+    ] {
+        std::fs::write(skin.join(file), text).unwrap();
+    }
+    install
+}
+
+fn show_scene(app: &mut App, shown: bool) {
+    app.insert_resource(LoginScene::for_tests(shown));
+    app.update();
+}
+
+/// The colour behind the screen with this root.
+fn behind<T: Component>(app: &mut App) -> Color {
+    app.world_mut()
+        .query_filtered::<&BackgroundColor, With<T>>()
+        .single(app.world())
+        .unwrap()
+        .0
+}
+
+/// How many pictures are drawn at this size.
+fn pictures(app: &mut App, width: f32, height: f32) -> usize {
+    app.world_mut()
+        .query_filtered::<&Node, With<ImageNode>>()
+        .iter(app.world())
+        .filter(|node| (node.width, node.height) == (px(width), px(height)))
+        .count()
+}
+
+#[test]
+fn over_the_scene_the_soft_form_keeps_what_is_typed_and_every_control() {
+    let install = pictured("scene");
+    let (mut app, heard) = launch(&install, vec![server("Example", "remembered")]);
+    std::fs::remove_dir_all(&install).unwrap();
+    assert_eq!(behind::<LoginRoot>(&mut app), Color::BLACK);
+    assert_eq!(pictures(&mut app, 256.0, 256.0), 2);
+    type_text(&mut app, "sec");
+    show_scene(&mut app, true);
+    // The logo with its shadow stands for the skin's six pictures.
+    assert_eq!(count::<LoginRoot>(&mut app), 1);
+    assert_eq!(behind::<LoginRoot>(&mut app), Color::NONE);
+    assert_eq!(pictures(&mut app, 256.0, 256.0), 0);
+    let screens = app.world().resource::<LoginLook>().current.clone();
+    let (_, logo) = screens.as_ref().unwrap().logo.as_ref().unwrap();
+    let (wide, high) = (logo.width, logo.height);
+    assert_eq!(pictures(&mut app, wide, high), 1);
+    type_text(&mut app, "ret");
+    let words = shown(&mut app);
+    for expected in [
+        "Skin account words",
+        "Skin trademark words",
+        "Skin LOGIN_Connect",
+        "Login server",
+        "Example",
+        "remembered",
+        "******_",
+    ] {
+        let times = words.iter().filter(|text| *text == expected).count();
+        assert_eq!(times, 1, "{expected}");
+    }
+    // The scene goes and comes back without a word lost.
+    show_scene(&mut app, false);
+    assert_eq!(behind::<LoginRoot>(&mut app), Color::BLACK);
+    assert!(shown(&mut app).iter().any(|text| text == "******_"));
+    show_scene(&mut app, true);
+    press(&mut app, &form::Action::Connect);
+    assert_eq!(
+        heard.lock().unwrap().connects,
+        [(0, "remembered".to_owned(), "secret".to_owned())]
+    );
+    // The list of worlds draws in the middle, with the scene round it.
+    list(&mut app);
+    assert_eq!(behind::<WorldsRoot>(&mut app), Color::NONE);
+    assert_eq!(pictures(&mut app, 640.0, 480.0), 1);
+    show_scene(&mut app, false);
+    assert_eq!(behind::<WorldsRoot>(&mut app), Color::BLACK);
+    assert_eq!(pictures(&mut app, 640.0, 480.0), 0);
+}
+
+#[test]
+fn a_skin_with_no_logo_takes_another_skins_or_stands_without_one() {
+    // The skin's own pictures are blank, as some installations' are.
+    let install = pictured("blank");
+    let skins = install.join("uifiles");
+    let other = skins.join("velious");
+    std::fs::create_dir_all(&other).unwrap();
+    for number in 0..6 {
+        let file = format!("tile{number}.tga");
+        std::fs::copy(skins.join("default").join(&file), other.join(&file)).unwrap();
+        let blank = image::RgbaImage::new(256, 256);
+        blank.save(skins.join("default").join(&file)).unwrap();
+    }
+    let logo = |install: &Path| {
+        let screens = load(install, "default", &mut Assets::default()).unwrap();
+        screens.logo.as_ref().map(|(_, area)| *area)
+    };
+    let area = logo(&install).unwrap();
+    assert_eq!((area.x, area.y), (270.0, 10.0));
+    std::fs::remove_dir_all(&other).unwrap();
+    assert_eq!(logo(&install), None);
+    let (mut app, _) = launch(&install, vec![server("Example", "remembered")]);
+    std::fs::remove_dir_all(&install).unwrap();
+    show_scene(&mut app, true);
+    assert_eq!(behind::<LoginRoot>(&mut app), Color::NONE);
+    assert!(
+        shown(&mut app)
+            .iter()
+            .any(|text| text == "Skin LOGIN_Connect")
+    );
+}
+
+#[test]
+fn a_login_server_not_set_up_says_so_in_words_that_fit() {
+    let install = pictured("unset");
+    let mut unset = server("Example", "remembered");
+    let reason = "Names no login server yet: set its host in a very long folder's file";
+    unset.availability = Availability::Unavailable(reason.to_owned());
+    let (mut app, _) = launch(&install, vec![unset]);
+    std::fs::remove_dir_all(&install).unwrap();
+    for scene in [false, true] {
+        show_scene(&mut app, scene);
+        let words = shown(&mut app);
+        assert!(
+            words
+                .iter()
+                .any(|text| text.starts_with("This login server isn't set up"))
+        );
+        assert!(!words.iter().any(|text| text == reason));
+    }
+}
+
+#[test]
+fn the_clients_own_login_window_stands_at_the_right_over_the_scene() {
+    let install = installation("own", &[]);
+    let (mut app, _) = launch(&install, vec![server("Example", "remembered")]);
+    std::fs::remove_dir_all(&install).unwrap();
+    let side = |app: &mut App| {
+        let mut roots = app.world_mut().query_filtered::<&Node, With<form::Root>>();
+        roots.single(app.world()).unwrap().justify_content
+    };
+    assert_eq!(side(&mut app), JustifyContent::Center);
+    show_scene(&mut app, true);
+    assert_eq!(side(&mut app), JustifyContent::FlexEnd);
+    assert_eq!(behind::<form::Root>(&mut app), Color::NONE);
 }

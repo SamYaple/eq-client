@@ -239,6 +239,20 @@ pub fn find_path_fog_range(
     (start.is_finite() && end.is_finite() && start < end).then_some((start, end))
 }
 
+/// The sky over a scene this client stages with no world behind it, such as
+/// the login screen's, always seen at noon; None leaves such a scene as it is
+/// lit at launch. A world's own sky is shown over it.
+#[derive(Resource, Default, Debug, PartialEq)]
+pub struct StagedSky(pub Option<ZoneSky>);
+
+/// The sky drawn: the world's, or else a staged scene's.
+pub fn drawn_sky(
+    world: &eq_client_core::world::ClientWorld,
+    staged: Option<&StagedSky>,
+) -> Option<ZoneSky> {
+    world.sky().or_else(|| staged?.0)
+}
+
 /// The scene's camera, with the fog and grading the time of day sets.
 type Cameras<'w, 's> = Query<
     'w,
@@ -276,7 +290,10 @@ pub fn update(
     mut lit: Local<bool>,
     settings: Res<eq_client_state::ViewerSettings>,
     scene_lights: Option<Res<crate::lighting::SceneLights>>,
-    names: Option<Res<eq_client_state::spell_names::SpellNames>>,
+    (names, staged): (
+        Option<Res<eq_client_state::spell_names::SpellNames>>,
+        Option<Res<StagedSky>>,
+    ),
     real: eq_client_state::real_clock::RealClock,
 ) {
     let world = online.world();
@@ -285,7 +302,7 @@ pub fn update(
     // the zone's sky: the scene goes back to the light it had at launch, so
     // the character shown at select (item 6.256) stands in the same light
     // after a camp as after a fresh login, not in the last zone's.
-    let Some(sky) = world.sky() else {
+    let Some(sky) = drawn_sky(world, staged.as_deref()) else {
         if std::mem::take(&mut *lit) {
             for mut sun in &mut suns {
                 sun.illuminance = DAY_SUN;

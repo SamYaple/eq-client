@@ -11,7 +11,7 @@ use eq_client_core::{outfit::Appearance, select_spots::Spots};
 
 mod history;
 mod input;
-pub(super) use history::{History, remember};
+pub(super) use history::{History, LastPlayed, remember};
 pub(super) use input::orbit_input;
 
 /// How fast the camera circles a character shown at select by itself, in
@@ -418,14 +418,15 @@ type UiRoot = (
 pub(super) struct Veiled(Visibility);
 
 /// Hides the game's own windows, which sit under the screens' layer, while
-/// a character shows at select, as the screen's cover hid them before;
-/// they come back as they were once it doesn't.
+/// a character shows at select or the login screens' live scene does, as the
+/// screen's cover hid them before; they come back as they were once it doesn't.
 pub(super) fn veil(
     mut commands: Commands,
     preview: Res<Preview>,
+    login: Option<Res<crate::login_scene::LoginScene>>,
     mut roots: Query<UiRoot, (With<Node>, Without<ChildOf>)>,
 ) {
-    let showing = preview.showing();
+    let showing = preview.showing() || login.is_some_and(|login| login.shown());
     for (entity, mut visibility, layer, veiled) in &mut roots {
         let under = layer.is_none_or(|layer| layer.0 < super::windows::Layer::Screen.base() - 1);
         match veiled {

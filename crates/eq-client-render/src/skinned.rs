@@ -1569,13 +1569,18 @@ pub(crate) fn border(
     border: &eq_client_assets::sidl::Border,
     (width, height): (f32, f32),
 ) -> Area {
+    perimeter::draw(window, art, border, (width, height));
+    inside(border, (width, height))
+}
+
+/// What lies inside a border round a box this size.
+pub(crate) fn inside(border: &eq_client_assets::sidl::Border, (width, height): (f32, f32)) -> Area {
     let frame::Insets {
         left,
         top,
         right,
         bottom,
     } = border_insets(border);
-    perimeter::draw(window, art, border, (width, height));
     Area {
         x: left,
         y: top,

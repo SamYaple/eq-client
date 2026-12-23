@@ -1406,3 +1406,71 @@ impl eq_client_core::movement::Liquids for Pool {
         None
     }
 }
+
+#[test]
+fn an_actor_of_our_own_runs_strikes_and_falls_without_a_spawn() {
+    use std::time::{Duration, Instant};
+    let mut app = crate::testing::app();
+    testing::stores(app.world_mut());
+    app.add_systems(Update, animate);
+    let model = CharacterAsset::testing_animations(&["L01", "L02"]);
+    let prepared = testing::prepared_from(app.world_mut(), model);
+    let actors = [(); 2].map(|()| testing::drawn(app.world_mut(), &prepared));
+    // One is the player's own entity, as in the scene behind the login form.
+    app.world_mut()
+        .entity_mut(actors[0])
+        .insert(crate::scene::Player);
+    for root in actors {
+        app.world_mut().entity_mut(root).insert(Acting::default());
+    }
+    let frame = |app: &mut App, moved: f32| {
+        for root in actors {
+            app.world_mut()
+                .get_mut::<Transform>(root)
+                .unwrap()
+                .translation
+                .x += moved;
+        }
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(100));
+        app.update();
+    };
+    let clips = |app: &App| actors.map(|root| testing::clip(app.world(), root));
+    frame(&mut app, 0.0);
+    for _ in 0..3 {
+        frame(&mut app, 4.0);
+    }
+    assert_eq!(clips(&app), ["L02"; 2]);
+    for _ in 0..5 {
+        frame(&mut app, 0.0);
+    }
+    assert!(!clips(&app).contains(&"L02"));
+    let act = |app: &mut App, count| {
+        for root in actors {
+            app.world_mut().get_mut::<Acting>(root).unwrap().motion = Some(Motion {
+                action: 5,
+                speed: 1.0,
+                count,
+            });
+        }
+    };
+    // Each count is one swing, which ends on its own.
+    for count in 1..3 {
+        act(&mut app, count);
+        frame(&mut app, 0.0);
+        assert_eq!(clips(&app), ["C05"; 2], "swing {count}");
+        for _ in 0..15 {
+            frame(&mut app, 0.0);
+        }
+        assert!(!clips(&app).contains(&"C05"), "swing {count}");
+    }
+    for root in actors {
+        app.world_mut().entity_mut(root).insert(Corpse {
+            fell: Some(Instant::now()),
+            ..Corpse::default()
+        });
+    }
+    frame(&mut app, 0.0);
+    assert_eq!(clips(&app), ["D05"; 2]);
+}

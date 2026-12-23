@@ -69,7 +69,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
             if front.screen(&*online) != crate::login::Screen::Login || front.running() {
                 script.stop(&mut *keys, &mut *mouse, "login needs the login screen");
             } else if let Err(reason) = front.type_scripted() {
-                script.stop(&mut *keys, &mut *mouse, reason);
+                script.stop(&mut *keys, &mut *mouse, &reason);
             } else {
                 front.request = Some(crate::login::Request::Connect);
             }

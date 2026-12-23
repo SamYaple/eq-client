@@ -542,7 +542,7 @@ The typed parser and normal client capability checks decide which commands and c
 
 These commands support scripts that deliberately start before world entry. They are separate from the usual workflow of editing and running scripts while playing.
 
-- `login()`: use the configured environment credentials at the login screen.
+- `login()`: use the configured environment credentials at the login screen. On Project 1999 the launch must name the login server ([login presets](../login.md#login-presets)).
 - `wait_servers()`: wait for the world-server list.
 - `server("name")`: choose a listed server by its full name.
 - `wait_select()`: wait for character selection.
