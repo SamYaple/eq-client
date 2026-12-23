@@ -256,17 +256,7 @@ impl GroundMotion {
                 height,
             },
         )?;
-        // A wall the body overlaps pushes it off on top of its own step
-        // (EQGraphicsDX9.dll 0x1018f80d). No frame goes further across than
-        // its speed, which is as far as the session lets it go: the rest of
-        // the push is left to the next frames.
-        let most = (target - feet).with_y(0.0).length();
-        let across = (landed - feet).with_y(0.0);
-        let landed = if across.length() > most {
-            (feet + across.clamp_length_max(most)).with_y(landed.y)
-        } else {
-            landed
-        };
+        let landed = no_further(feet, target, landed);
         // Only a stationary, genuinely dry body can anchor its resolved height
         // to the static face. Re-query support every frame, including real
         // height changes and handovers to the ordinary carrier owner.
@@ -296,6 +286,21 @@ impl GroundMotion {
             fall,
             body_floor,
         })
+    }
+}
+
+/// Where a frame's step ends that asked to go `from` here `to` there and was
+/// put at `moved`. A wall the body overlaps pushes it off on top of its own
+/// step (EQGraphicsDX9.dll 0x1018f80d). No frame goes further across than its
+/// speed, which is as far as the session lets it go: the rest of the push is
+/// left to the next frames.
+pub(super) fn no_further(from: Vec3, to: Vec3, moved: Vec3) -> Vec3 {
+    let most = (to - from).with_y(0.0).length();
+    let across = (moved - from).with_y(0.0);
+    if across.length() > most {
+        (from + across.clamp_length_max(most)).with_y(moved.y)
+    } else {
+        moved
     }
 }
 

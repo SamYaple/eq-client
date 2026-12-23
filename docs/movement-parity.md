@@ -53,6 +53,11 @@ matter which path does. A teleport pad is a zone line too. A line in the water
 may mark no water of its own. A stroke ends at the water's edge, but goes on
 into such a line, as the program swims from any region into the next.
 
+No frame, on foot or in the water, goes further across than its own speed takes
+it. A wall the body touches turns a move aside, a fall or a swimmer's sinking
+included, and can make more way across of it than the player had. The session
+counts that as speed, so the rest is left to the next frames.
+
 The renderer's debug log says what moves the player and why, whenever that
 changes and at most once a second: `RUST_LOG=eq_client_render::motion::physics=debug`.
 

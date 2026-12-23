@@ -152,6 +152,7 @@ impl SwimScene for SwimCollision {
                 .wet_step_checked(feet, delta, self.height)
                 .map_err(|()| anyhow::anyhow!("unsupported swim collision query"))?
         };
+        let moved = super::ground::no_further(feet, feet + delta, moved);
         Ok(eq(moved + Vec3::Y * self.offset))
     }
     fn clear_lift(&self, from: [f32; 3], target: [f32; 3]) -> Result<bool> {
@@ -211,6 +212,78 @@ mod tests {
                 }
                 assert!(sign * model.origin()[1] > 8.0);
                 assert!(model.origin()[0].hypot(model.origin()[1]) <= path + 0.001);
+            }
+        }
+    }
+    /// A swimmer who lets go against a wall sinks along it. The wall turns the
+    /// sinking aside, and the session lets a frame go no further across than
+    /// its stroke.
+    #[test]
+    fn a_wall_never_moves_a_swimmer_further_than_the_stroke() {
+        use crate::movement::{BodySphere, HeadroomProbe};
+        const HELD: usize = 600;
+        for slope in [0.0_f32, 0.6, 1.7] {
+            // The bottom rises from x = 0 on, and the wall stands at x = 3.
+            let quad = |[a, b, c, d]: [[f32; 3]; 4]| [[a, b, c], [a, c, d]];
+            let bottom = |x: f32, z: f32| [x, -5.0 + slope * x.max(0.0), z];
+            let wall = |y: f32, z: f32| [3.0, y, z];
+            let floors = [(-90.0, 0.0), (0.0, 40.0)].map(|(near, far)| {
+                [(near, -90.0), (near, 90.0), (far, 90.0), (far, -90.0)].map(|(x, z)| bottom(x, z))
+            });
+            let walls = [(-35.0, -90.0), (-35.0, 90.0), (25.0, 90.0), (25.0, -90.0)]
+                .map(|(y, z)| wall(y, z));
+            let world = CollisionWorld::new(floors.into_iter().chain([walls]).flat_map(quad))
+                .unwrap()
+                .with_titanium_walking(3.75)
+                .with_swim_origin(3.75)
+                .with_body_sphere(BodySphere::new(1.78, 3.75, 1.9))
+                .with_body_room(
+                    HeadroomProbe {
+                        floor_radius: 0.375,
+                        ceiling_radius: 1.78,
+                        floor_bias: 0.001,
+                        floor_offset: 0.0,
+                        retreat: 0.001,
+                        permits_missing_floor: false,
+                        permits_missing_ceiling: true,
+                    },
+                    7.5,
+                    0.5,
+                )
+                .with_liquids(Boxes(vec![(
+                    Vec3::splat(-90.0),
+                    Vec3::splat(90.0),
+                    Liquid::Water,
+                )]));
+            let start = Vec3::new(-4.0, 0.0, 0.0);
+            let scene = SwimCollision::new(&world, start, 6.677_319_5, 3.75).unwrap();
+            for degrees in [0.0_f32, 2.0, 45.0] {
+                for seconds in [0.004, 0.008, 0.016] {
+                    let (side, ahead) = degrees.to_radians().sin_cos();
+                    let stroke = WetInput {
+                        horizontal: [side * 0.6, ahead * 0.6],
+                        ..WetInput::default()
+                    };
+                    let handle = SwimSceneHandle::new(scene.clone());
+                    let mut model = SwimSceneMotion::at_reset(handle, eq(start)).unwrap();
+                    for tick in 0..HELD + 300 {
+                        let note = format!("slope {slope}, {degrees} degrees, {seconds} {tick}");
+                        let input = if tick < HELD {
+                            stroke
+                        } else {
+                            WetInput::default()
+                        };
+                        let from = model.origin();
+                        let (next, frame) = model
+                            .frame(LIQUID_5, input, seconds)
+                            .unwrap_or_else(|error| panic!("{note}: {error}"));
+                        let went = (frame.origin[0] - from[0]).hypot(frame.origin[1] - from[1]);
+                        let asked = frame.raw[0].hypot(frame.raw[1]);
+                        assert!(went <= asked + 1e-4, "{note}: {went} of {asked}");
+                        model = next;
+                    }
+                    assert!(model.origin()[1] > 1.0, "never came to the wall");
+                }
             }
         }
     }

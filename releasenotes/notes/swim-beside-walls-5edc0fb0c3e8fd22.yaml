@@ -1,0 +1,2 @@
+fixes:
+  - "Letting go of the keys while swimming against a wall no longer makes the session refuse a stroke. From then on the client had moved you by its less exact swimming until you next zoned."
