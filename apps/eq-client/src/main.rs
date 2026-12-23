@@ -367,8 +367,8 @@ struct Arguments {
     window_title: Option<String>,
 
     /// Size of the window's drawing area as `WIDTHxHEIGHT` in physical pixels,
-    /// such as `1920x1080`. Without it, the window opens at 1280x720 in the
-    /// desktop's scaled pixels.
+    /// such as `1920x1080`. An explicit size or position leaves the saved
+    /// window placement alone.
     #[arg(long, value_parser = parse_window_size)]
     window_size: Option<(u32, u32)>,
 

@@ -558,9 +558,7 @@ fn assemble(
     app.add_systems(Last, display_report::update);
     attention::install(&mut app);
     window_icon::install(&mut app);
-    if let Some(size) = window_size {
-        window_size::install(&mut app, size);
-    }
+    window_size::launch(&mut app);
     loading::install(&mut app);
     device_pixels::install(&mut app);
     install_overlays(&mut app);

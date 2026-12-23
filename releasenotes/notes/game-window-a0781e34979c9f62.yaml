@@ -1,0 +1,2 @@
+fixes:
+  - The game window now remembers its size and position between visits. Use `--window-size` or `--window-position` for a temporary change.
