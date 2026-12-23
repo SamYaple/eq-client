@@ -4,7 +4,7 @@
 //! people carry, worked out per vertex here (`zone_light`, `docs/zone-lighting.md`).
 use crate::{
     camera::OrbitCamera,
-    daylight::{Lighting, outdoors},
+    daylight::{Lighting, StagedSky, drawn_sky, outdoors},
     entities::NearbyEntities,
     online::OnlineState,
     scene::Player,
@@ -386,26 +386,33 @@ impl SceneLights {
 
 /// Whether the zone draws by the Titanium engine's own sum: the
 /// installed client is Titanium (or `RoF2`, inferred), the player is in the
-/// zone the scene was built for, and the zone isn't [`outdoors`]. The Mac-era
+/// zone the scene was built for or no world is up behind a staged one, and
+/// the zone isn't [`outdoors`]. The Mac-era
 /// engine is unread, and See the World Clearly draws the plain textures.
 pub fn interior(
     scene: Option<&SceneLights>,
-    world: &ClientWorld,
+    (world, staged): (&ClientWorld, Option<&StagedSky>),
     settings: &ViewerSettings,
     clearly: bool,
 ) -> bool {
     !clearly
         && eq_client_state::generations::installed(settings.0.installed_client).interior_light
-        && in_scene(scene, world)
-        && by_vertex(scene, world)
+        && if world.sky().is_some() {
+            in_scene(scene, world) && by_vertex(scene, world)
+        } else {
+            scene.is_some() && drawn_sky(world, staged).is_some_and(|sky| in_vertices(scene, &sky))
+        }
 }
 
 /// Whether the zone's light belongs in its vertices: it isn't [`outdoors`],
 /// or it is an EQG whose ground has light baked into it. Such ground is drawn
 /// by its baked colour under any sky, so the plain texture is never its look.
 pub fn by_vertex(scene: Option<&SceneLights>, world: &ClientWorld) -> bool {
-    let eqg = scene.is_some_and(|scene| scene.surface_light == SurfaceLight::Eqg);
-    world.sky().is_some_and(|sky| eqg || !outdoors(&sky))
+    world.sky().is_some_and(|sky| in_vertices(scene, &sky))
+}
+
+fn in_vertices(scene: Option<&SceneLights>, sky: &ZoneSky) -> bool {
+    scene.is_some_and(|scene| scene.surface_light == SurfaceLight::Eqg) || !outdoors(sky)
 }
 
 /// Whether the player is in the world, in the zone the scene was built for.
@@ -1084,8 +1091,13 @@ pub fn update(
     collision: Option<Res<Collision>>,
     mut meshes: ResMut<Assets<Mesh>>,
     tuning: Option<Res<crate::rich_light::Tuning>>,
-    (real, time): (eq_client_state::real_clock::RealClock, Res<Time>),
+    (real, time, staged): (
+        eq_client_state::real_clock::RealClock,
+        Res<Time>,
+        Option<Res<StagedSky>>,
+    ),
 ) {
+    let staged = staged.as_deref();
     let tuning = tuning.map_or_else(crate::rich_light::Tuning::default, |tuning| *tuning);
     let world = online.world();
     let clearly = options.options.qol.on(eq_client_core::qol::Fix::ClearView);
@@ -1099,11 +1111,11 @@ pub fn update(
             .options
             .qol
             .on(eq_client_core::qol::Fix::RichLighting);
-    let lit = interior(Some(&scene), world, &settings, clearly)
-        || (rich_on && in_scene(Some(&scene), world) && by_vertex(Some(&scene), world));
-    let rich = lit && rich_on;
+    // A staged scene is always drawn the original's way.
+    let rich = rich_on && in_scene(Some(&scene), world) && by_vertex(Some(&scene), world);
+    let lit = rich || interior(Some(&scene), (world, staged), &settings, clearly);
     let dynamic = options.options.presentation.advanced_lighting;
-    let inputs = world.sky().filter(|_| lit).map(|sky| {
+    let inputs = drawn_sky(world, staged).filter(|_| lit).map(|sky| {
         let minute = crate::daylight::sky_minute(
             settings.0.installed_client.clock(),
             eq_client_core::zones::number(world.zone()),

@@ -27,6 +27,7 @@ fn views(at: Vec3) -> impl Iterator<Item = Spot> {
             at: (at + Vec3::new(x, 0.0, z)).to_array(),
             bearing: f32::from(view % 10) * 0.63,
             pitch: 0.2 + f32::from(view / 10) * 0.18,
+            ..SPOTS[0]
         })
     })
 }

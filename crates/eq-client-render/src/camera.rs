@@ -12,6 +12,7 @@ use bevy::input::mouse::{MouseButtonInput, MouseMotion};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use eq_client_core::movement::CollisionWorld;
+use eq_client_world::daylight::{StagedSky, staged_clip};
 pub(crate) use look_keys::look_keys;
 /// A detached view. Its transform is the camera's alone; the orbit keeps
 /// following the real player so returning never changes the player's position.
@@ -397,10 +398,11 @@ pub(super) fn orbit_camera(
     (look, mut looked_round): (Res<MouseLook>, Local<bool>),
     mut motion: MessageReader<MouseMotion>,
     scripted: Option<Res<crate::script::WorldInput>>,
-    (wheel, options, settings): (
+    (wheel, options, settings, staged): (
         Res<windows::pointer::Wheel>,
         Res<options::OptionsState>,
         Option<Res<crate::ViewerSettings>>,
+        Option<Res<StagedSky>>,
     ),
     online: Res<online::OnlineState>,
     mut cameras: Query<(
@@ -452,7 +454,8 @@ pub(super) fn orbit_camera(
     let program = client.camera_limits();
     let limits = program.on_leash(leash(&options.options)).with_tilt(tilt());
     let rise = if options.options.invert_y { -1.0 } else { 1.0 };
-    let clip = clip_distance(client, &options.options, online.world());
+    let clip = clip_distance(client, &options.options, online.world())
+        .or_else(|| staged_clip(online.world(), staged.as_deref()));
     // Let go, a look round a walking character comes back behind them.
     let mut behind = std::mem::replace(&mut *looked_round, look.round()) && !look.held;
     behind |= look.held

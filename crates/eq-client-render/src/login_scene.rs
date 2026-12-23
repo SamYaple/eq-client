@@ -20,10 +20,11 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*, time::Real};
 use eq_client_assets::{
+    ZoneLayout,
     characters::{CharacterArchives, CharacterAsset},
     items::{ActorItems, ItemModels},
+    zone_source,
 };
-use eq_client_core::clock::{Fog, ZoneSky};
 use eq_client_core::{
     login_chase::{
         Act, Actor, CREATURES, Chase, Clear, SPOTS, Size, Spot, Stranger, creature, spots,
@@ -36,13 +37,13 @@ use eq_client_core::{
 };
 use eq_client_state::ViewerSettings;
 use eq_client_world::{
-    daylight::StagedSky,
+    daylight::{StagedSky, StagedZone},
     scene::SceneEntity,
     staged::{Staged, Stages},
     zone::SceneSource,
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -74,21 +75,6 @@ const HELD_FPS: u32 = 30;
 const UNJUDGED: u32 = 30;
 /// Frames the rate is judged by.
 const JUDGED: u32 = 90;
-
-/// The scene's sky: an open zone's by day, with the haze its far hills fade
-/// in, before the camera's far plane.
-const SKY: ZoneSky = {
-    let haze = Fog {
-        color: [0; 3],
-        near: 350.0,
-        far: 1150.0,
-    };
-    ZoneSky {
-        sky: 1,
-        time_type: 1,
-        fog: [haze; 4],
-    }
-};
 
 /// The servers' animation numbers for what the actors do.
 const ONE_HAND_SWING: u16 = 5;
@@ -181,6 +167,7 @@ struct Stage {
     /// The creature running, in [`CREATURES`].
     creature: usize,
     zone: String,
+    looks: StagedZone,
     /// The creature has lain long enough.
     over: bool,
     /// The next creature, read while this one runs.
@@ -219,6 +206,7 @@ struct Loaded {
     chase: Chase,
     cast: Cast,
     zone: String,
+    looks: StagedZone,
 }
 
 impl LoginScene {
@@ -343,7 +331,6 @@ impl From<Stranger> for Hunter {
 struct Source {
     directory: PathBuf,
     packs: Vec<String>,
-    layout: eq_client_assets::ZoneLayout,
     client: eq_client_assets::ui::InstalledClient,
     /// This load's own, so nothing of them stays while the scene runs.
     archives: CharacterArchives,
@@ -352,12 +339,25 @@ struct Source {
     clear: Clear,
 }
 
+/// The version of a zone the spots were picked in.
+const PICTURED: ZoneLayout = ZoneLayout::Classic;
+
+/// Refuses a zone installed only as its newer version, where a spot's ground
+/// is somewhere else.
+fn pictured(directory: &Path, zone: &str) -> Result<(), String> {
+    let source = zone_source(directory, zone, PICTURED).map_err(|error| error.to_string())?;
+    if source.is_eqg() {
+        return Err("only the newer version of the zone is installed".to_owned());
+    }
+    Ok(())
+}
+
 impl Source {
     fn scene(&self) -> SceneSource<'_> {
         SceneSource {
             directory: &self.directory,
             packs: &self.packs,
-            layout: self.layout,
+            layout: PICTURED,
             archives: &self.archives,
         }
     }
@@ -412,6 +412,7 @@ impl Source {
 
     fn place(&self, hunter: &Hunter, spot: Spot, seed: u64) -> Result<Loaded, String> {
         let zone = spot.zone;
+        pictured(&self.directory, zone)?;
         let race = hunter.look.race;
         let gender = u8::try_from(hunter.gender).unwrap_or(0);
         let mut entry = zone::Entry::preview(zone, (race, gender), self.scene())?;
@@ -444,6 +445,10 @@ impl Source {
             chase,
             cast,
             zone: zone.to_owned(),
+            looks: StagedZone {
+                sky: spot.sky,
+                clip: spot.clip,
+            },
         })
     }
 
@@ -636,16 +641,10 @@ fn leave(commands: &mut Commands, front: &FrontEnd, online: &mut OnlineState, sc
     }
 }
 
-fn source(
-    live: &LoginScene,
-    settings: &ViewerSettings,
-    layout: eq_client_assets::ZoneLayout,
-    stages: Stages,
-) -> Option<Source> {
+fn source(live: &LoginScene, settings: &ViewerSettings, stages: Stages) -> Option<Source> {
     Some(Source {
         directory: settings.0.eq_directory.clone()?,
         packs: settings.0.graphics_packs.clone(),
-        layout,
         client: settings.0.installed_client,
         archives: CharacterArchives::default(),
         stages,
@@ -657,8 +656,7 @@ fn source(
 /// Starts reading the scene, unless the player turned it off.
 fn start(live: &mut LoginScene, wanting: &mut Wanting, scene: &Scene) {
     let (played, options) = wanting.hunter();
-    let layout = zone::layout(&options.qol);
-    let source = source(live, &wanting.settings, layout, scene.stages());
+    let source = source(live, &wanting.settings, scene.stages());
     let (true, Some(source)) = (options.qol.on(Fix::LiveLoginScene), source) else {
         live.phase = Phase::Picture;
         return;
@@ -686,6 +684,7 @@ fn raise(
         chase,
         cast,
         zone,
+        looks,
     } = loaded;
     let hunter_feet = entry.body.feet_offset;
     let hunter_height = entry.body.height * entry.scale;
@@ -702,6 +701,7 @@ fn raise(
         hunter_height,
         creature: cast.creature,
         zone,
+        looks,
         over: false,
         next: Background::default(),
         asked: false,
@@ -742,9 +742,8 @@ fn next_creature(
     let unasked = live
         .stage()
         .is_some_and(|stage| stage.ready.is_none() && !stage.asked);
-    // The zone is read already, so which of its layouts doesn't matter.
     let source = unasked
-        .then(|| source(live, settings, default(), scene.stages()))
+        .then(|| source(live, settings, scene.stages()))
         .flatten();
     let Some(stage) = live.stage() else {
         return true;
@@ -831,7 +830,7 @@ pub(crate) fn play(
     let clear = drawn.clear().unwrap_or(live.clear);
     live.clear = clear;
     if let Some(sky) = drawn.sky.as_mut() {
-        let over = StagedSky(live.stage().map(|_| SKY));
+        let over = StagedSky(live.stage().map(|stage| stage.looks));
         sky.set_if_neq(over);
     }
     if shown

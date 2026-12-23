@@ -1,4 +1,5 @@
 use super::*;
+use crate::daylight::StagedZone;
 use eq_client_core::{
     WorldEvent,
     clock::{Fog, ZoneSky},
@@ -381,6 +382,37 @@ fn low_light_vision_comes_from_the_known_race_and_current_buffs() {
         })],
     );
     assert_eq!(observer(online.world(), Some(&names)), Vision::Infra);
+}
+
+#[test]
+fn a_staged_forest_is_lit_by_vertex_until_a_world_is_up() {
+    let settings = ViewerSettings::default();
+    let staged = |sky| {
+        StagedSky(Some(StagedZone {
+            sky: ZoneSky {
+                sky,
+                time_type: 2,
+                fog: [Fog {
+                    color: [230, 255, 200],
+                    near: 10.0,
+                    far: 1600.0,
+                }; 4],
+            },
+            clip: 1600.0,
+        }))
+    };
+    let scene = SceneLights::new("gfaydark".to_owned(), Vec::new(), None);
+    let mut online = OnlineState::new(true);
+    let lit = |online: &OnlineState, scene, staged: &StagedSky, clearly| {
+        interior(scene, (online.world(), Some(staged)), &settings, clearly)
+    };
+    assert!(lit(&online, Some(&scene), &staged(0), false));
+    assert!(!lit(&online, Some(&scene), &staged(0), true));
+    assert!(!lit(&online, Some(&scene), &staged(1), false));
+    assert!(!lit(&online, Some(&scene), &StagedSky(None), false));
+    assert!(!lit(&online, None, &staged(0), false));
+    session::news(&mut online, [WorldEvent::Sky(staged(1).0.unwrap().sky)]);
+    assert!(!lit(&online, Some(&scene), &staged(0), false));
 }
 
 #[test]

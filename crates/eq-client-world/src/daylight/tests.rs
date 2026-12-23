@@ -412,11 +412,29 @@ fn a_header_s_black_fog_is_grey() {
 #[test]
 fn a_staged_scenes_sky_shows_until_a_world_has_its_own() {
     let mut online = crate::online::OnlineState::new(true);
-    let staged = StagedSky(Some(zone(1, [0; 3])));
+    let looks = StagedZone {
+        sky: zone(1, [0; 3]),
+        clip: 700.0,
+    };
+    let staged = StagedSky(Some(looks));
     assert_eq!(drawn_sky(online.world(), None), None);
     assert_eq!(drawn_sky(online.world(), Some(&StagedSky(None))), None);
-    assert_eq!(drawn_sky(online.world(), Some(&staged)), staged.0);
+    assert_eq!(drawn_sky(online.world(), Some(&staged)), Some(looks.sky));
+    assert_eq!(staged_clip(online.world(), None), None);
+    assert_eq!(staged_clip(online.world(), Some(&staged)), Some(700.0));
     let own = zone(0, [51, 0, 255]);
     eq_client_state::online::testing::news(&mut online, [eq_client_core::WorldEvent::Sky(own)]);
     assert_eq!(drawn_sky(online.world(), Some(&staged)), Some(own));
+    assert_eq!(staged_clip(online.world(), Some(&staged)), None);
+}
+
+#[test]
+fn no_login_spots_fog_hides_who_runs_there() {
+    // The camera stands up to about this far from the runners.
+    const FARTHEST: f32 = 100.0;
+    for spot in eq_client_core::login_chase::SPOTS {
+        let (start, end) = program_fog_range(&spot.sky, spot.clip);
+        let hidden = (FARTHEST - start) / (end - start);
+        assert!(hidden < 0.4, "{}: {start} to {end}", spot.zone);
+    }
 }
