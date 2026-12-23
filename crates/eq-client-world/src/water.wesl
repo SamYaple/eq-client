@@ -5,7 +5,10 @@ import bevy_pbr::render::{
     pbr_types::PbrInput,
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::{view, globals, view_transmission_texture, view_transmission_sampler},
-    view_transformations::{depth_ndc_to_view_z, frag_coord_to_uv, position_world_to_ndc, ndc_to_uv},
+    view_transformations::{
+        depth_ndc_to_view_z, direction_view_to_world, frag_coord_to_uv, ndc_to_uv, position_ndc_to_view,
+        position_world_to_ndc, uv_to_ndc,
+    },
 };
 @if(DEPTH_PREPASS) import bevy_pbr::prepass::utils::prepass_depth;
 
@@ -240,7 +243,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return out;
     }
 
-    let to_eye = normalize(view.world_position.xyz - world);
+    // By the pixel's place on screen, not from the eye to the point: far out
+    // in a zone, positions are too coarse to tell two pixels apart when the
+    // eye is a hair above the water, and the glint would break into blocks.
+    let screen = frag_coord_to_uv(in.position.xy);
+    // Between two depths of the pixel, which holds for a view without
+    // perspective too, where every line of sight runs the same way.
+    let pixel = uv_to_ndc(screen);
+    let sight = position_ndc_to_view(vec3(pixel, 1.0)) - position_ndc_to_view(vec3(pixel, 0.5));
+    let to_eye = normalize(direction_view_to_world(sight));
     let from_above = to_eye.y >= 0.0;
     // Far ripples are finer than a pixel: calm them rather than shimmer.
     let distance = length(view.world_position.xyz - world);
@@ -257,7 +268,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let facing = clamp(dot(normal, to_eye), 0.0, 1.0);
     let fresnel = min(0.02 + 0.98 * pow(1.0 - facing, 5.0), 0.6);
     let mirrored = reflect(-to_eye, normal);
-    let screen = frag_coord_to_uv(in.position.xy);
     let here_z = depth_ndc_to_view_z(in.position.z);
 
     // What lies behind the surface, bent by the ripples. A bend that would

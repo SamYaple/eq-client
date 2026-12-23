@@ -836,6 +836,41 @@ fn a_day_without_a_sky_dims_the_fog_by_the_hour_and_the_ground() {
 }
 
 #[test]
+fn a_liquid_s_fog_is_the_programs_own_for_its_kind_and_the_hour() {
+    let hour = |light, brightness| HourLight {
+        light,
+        vision: Vision::Ordinary,
+        brightness,
+    };
+    let bytes = |hour: HourLight, kind| {
+        let (colour, start, end) = hour.liquid_fog(kind)?;
+        let colour = colour.map(|channel| (channel * 255.0).round());
+        Some((colour, start, end))
+    };
+    // Bright blue-green at noon, each channel no more than a byte holds; next
+    // to nothing at midnight.
+    let noon = hour([0.9; 3], 1.0);
+    assert_eq!(
+        bytes(noon, RegionKind::WATER),
+        Some(([194.0, 255.0, 255.0], 0.0, 300.0))
+    );
+    let midnight = hour([0.08, 0.08, 0.3], 1.0);
+    assert_eq!(
+        bytes(midnight, RegionKind::WATER),
+        Some(([2.0, 6.0, 17.0], 0.0, 300.0))
+    );
+    assert_eq!(
+        bytes(noon, RegionKind::LAVA),
+        Some(([255.0, 0.0, 0.0], 0.0, 50.0))
+    );
+    assert_eq!(
+        bytes(noon, RegionKind::SLIME),
+        Some(([45.0, 45.0, 0.0], 0.0, 50.0))
+    );
+    assert_eq!(bytes(noon, RegionKind::DRY), None);
+}
+
+#[test]
 fn a_hall_s_fog_eases_toward_the_ground_by_the_player() {
     let given = [200, 100, 50];
     let mut online = OnlineState::new(true);
@@ -877,7 +912,7 @@ fn a_hall_s_fog_eases_toward_the_ground_by_the_player() {
     let light = interior_ambient(2, Vision::Ordinary, Some(made_up_day().at(12 * 60)));
     let shows = |app: &mut App, brightness| {
         app.update();
-        let [red, green, blue] = day_fog(given, light, Vision::Ordinary, brightness);
+        let [red, green, blue] = day_fog(given.map(u16::from), light, Vision::Ordinary, brightness);
         assert_eq!(
             app.world().get::<DistanceFog>(camera).unwrap().color,
             Color::srgb(red, green, blue),

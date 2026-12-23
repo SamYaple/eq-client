@@ -5,7 +5,10 @@
 use super::level_corners;
 use crate::scene_collision::{Collision, triangle_height_at};
 use bevy::{ecs::system::SystemParam, prelude::*};
-use eq_client_assets::{TerrainMaterial, ZonePrimitive, regions::Liquid};
+use eq_client_assets::{
+    TerrainMaterial, ZonePrimitive,
+    regions::{Liquid, RegionKind},
+};
 use std::collections::HashMap;
 
 /// How far from a sheet the same liquid's region may end, and its other side
@@ -152,6 +155,22 @@ impl DrawnLiquids<'_> {
     pub fn at(&self, at: Vec3) -> Option<eq_client_core::movement::Liquid> {
         let world = self.collision.as_ref()?.0.as_ref()?;
         let regions = |at| world.liquid_at(at);
+        match self.sheets.as_deref() {
+            Some(sheets) => sheets.liquid(at, regions),
+            None => regions(at),
+        }
+    }
+
+    /// The original's kind for the liquid a place is in, as the zone draws it.
+    #[must_use]
+    pub fn kind(&self, at: Vec3) -> Option<RegionKind> {
+        let world = self.collision.as_ref()?.0.as_ref()?;
+        let regions = |at| {
+            world
+                .region_kind_at(at)
+                .map(RegionKind)
+                .filter(|kind| kind.is_liquid())
+        };
         match self.sheets.as_deref() {
             Some(sheets) => sheets.liquid(at, regions),
             None => regions(at),

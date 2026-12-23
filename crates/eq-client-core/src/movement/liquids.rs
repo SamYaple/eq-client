@@ -315,6 +315,13 @@ impl CollisionWorld {
         self.liquids.as_ref()?.liquid_at(point)
     }
 
+    /// The original's own kind for the region at a point, where the zone's
+    /// regions can be read.
+    #[must_use]
+    pub fn region_kind_at(&self, point: Vec3) -> Option<u8> {
+        self.liquids.as_ref()?.body_region(point)
+    }
+
     /// Where a fall straight down from `feet` to `end` is held, short of
     /// the first water over the head of a body this tall or lava at the
     /// soles, found by halving. Feet whose fall was judged clear come down

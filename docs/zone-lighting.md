@@ -326,6 +326,28 @@ every zone and every installed client.
 A zone drawn by this client's outdoor look keeps its own mix of the header's colour and the
 sky it draws, with the original's distances.
 
+### Under water (eqgame.exe 0x57012d, 0x441733, 0x4940e1, 0x44104c)
+
+[R] While the camera is in a liquid, the fog is the liquid's and not the zone's. The kind is
+the one movement goes by, asked for the camera's place each frame (0x43a292). Neither the
+header, the sky nor the Far Clip Plane counts, and the sky's dome isn't drawn. The colour is
+dimmed by the hour like a header's, above, whatever the time type, and held to a byte
+afterwards, so more than 255 is a colour that stays strong in poor light.
+
+| Region | Kind | Colour | Distances |
+| --- | --- | --- | --- |
+| `WT`, water | 5 | 240, 570, 370 | 0 to 300 |
+| `SL`, slime | 6 | 57, 57, 0 | 0 to 50 |
+| `LA`, lava | 7 | 2550, 0, 0 | 0 to 50 |
+| `VW`, cold water | 8 | 0, 0, 125 | 0 to 50 |
+| `W2` | 9 | 49, 52, 62 | 90 to 100 |
+| `W3` | 10 | 179, 193, 227 | 0 to 400 |
+
+So water by day is a bright green-blue, and at midnight nearly black. No picture of the
+original under water has been compared yet. This is drawn with Better Water off, which has
+a haze of its own, and See the World Clearly takes it away with the rest of the fog. The
+colour is what the screen shows: the night's grading of the outdoor look is taken off it first.
+
 ## How this client draws it
 
 - The engine's sum is worked out per vertex on the CPU, as the engine's

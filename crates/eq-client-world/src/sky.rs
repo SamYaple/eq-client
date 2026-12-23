@@ -76,6 +76,8 @@ struct Frame {
     cloud_phase: Option<f32>,
     /// Whether the camera is under water or lava, whose haze is the horizon.
     under: bool,
+    /// Whether there is more to the sky than its horizon.
+    domed: bool,
 }
 
 /// What the scene shows for where the camera is, once it has moved: the haze
@@ -113,14 +115,14 @@ pub fn refresh_sky(
             Option<&DistanceFog>,
             Option<&Skybox>,
             Option<&Exposure>,
-            Has<crate::underwater::UnderwaterView>,
+            Option<&crate::water::Haze>,
             (Option<&ColorGrading>, Has<Hdr>),
         ),
         With<OrbitCamera>,
     >,
     (mut state, mut images): (ResMut<Sky>, ResMut<Assets<Image>>),
 ) {
-    let Ok((camera, projection, fog, current, exposure, under, (grading, graded_after))) =
+    let Ok((camera, projection, fog, current, exposure, haze, (grading, graded_after))) =
         view.single()
     else {
         state.active = false;
@@ -159,13 +161,14 @@ pub fn refresh_sky(
         // Quarter-second sky animation steps keep the background visible
         // and moving independently of the water's reflection cadence.
         cloud_phase: (mode == 2).then(|| (clock.elapsed_secs_wrapped() * 4.0).floor() / 88.0),
-        under,
+        under: haze.is_some(),
+        domed: haze.is_none_or(|haze| haze.domed),
     };
     // Whatever the haze has closed over is drawn in it and then graded, but
     // the sky's shader grades nothing. Behind the far end of the ground the
     // haze goes on in the sky, so it takes the grading here: at night it
     // would stand out as a bright band.
-    let behind = match grading.filter(|_| under && !graded_after) {
+    let behind = match grading.filter(|_| frame.under && !graded_after) {
         Some(grading) => Frame {
             horizon: graded(frame.horizon, grading),
             ..frame
@@ -203,16 +206,30 @@ pub fn refresh_sky(
     }
 }
 
+/// What each channel counts for in a colour's grey.
+const GREY: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+
 /// A colour as the scene's shaders draw it under the view's exposure and
 /// saturation, the parts of the grading the day sets for a view with no
 /// tone curve.
 pub(crate) fn graded(color: Vec3, grading: &ColorGrading) -> Vec3 {
     let linear = Color::srgb(color.x, color.y, color.z).to_linear();
     let lit = linear.to_vec3() * grading.global.exposure.exp2();
-    let grey = lit.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let grey = lit.dot(GREY);
     let shown = Vec3::splat(grey).lerp(lit, grading.global.post_saturation);
     let shown = Color::linear_rgb(shown.x, shown.y, shown.z).to_srgba();
     Vec3::new(shown.red, shown.green, shown.blue)
+}
+
+/// The colour that [`graded`] turns into this one, as near as a colour comes.
+pub(crate) fn ungraded(shown: Vec3, grading: &ColorGrading) -> Vec3 {
+    let shown = Color::srgb(shown.x, shown.y, shown.z).to_linear().to_vec3();
+    let grey = shown.dot(GREY);
+    let saturation = grading.global.post_saturation.max(0.01);
+    let lit = Vec3::splat(grey) + (shown - Vec3::splat(grey)) / saturation;
+    let linear = (lit * (-grading.global.exposure).exp2()).clamp(Vec3::ZERO, Vec3::ONE);
+    let color = Color::linear_rgb(linear.x, linear.y, linear.z).to_srgba();
+    Vec3::new(color.red, color.green, color.blue)
 }
 
 impl Cube {
@@ -289,7 +306,11 @@ fn directions(size: u32) -> Vec<Vec3> {
 }
 
 fn shade(direction: Vec3, frame: Frame) -> [u8; 4] {
-    let rising = direction.y.clamp(0.0, 1.0).sqrt();
+    let rising = if frame.domed {
+        direction.y.clamp(0.0, 1.0).sqrt()
+    } else {
+        0.0
+    };
     let zenith = frame.backdrop * Vec3::new(0.63, 0.75, 0.95);
     let mut sky = frame.horizon.lerp(zenith, rising);
     if let Some(phase) = frame.cloud_phase {
@@ -329,6 +350,7 @@ mod tests {
             horizon: Vec3::new(0.5, 0.6, 0.8),
             cloud_phase: None,
             under: false,
+            domed: true,
         };
         let first = cube.update(32, simple, &mut images);
         assert_eq!(

@@ -315,7 +315,11 @@ pub fn update(
         Option<Res<eq_client_state::spell_names::SpellNames>>,
         Option<Res<StagedSky>>,
     ),
-    (real, time): (eq_client_state::real_clock::RealClock, Res<Time>),
+    (real, time, mut fog_light): (
+        eq_client_state::real_clock::RealClock,
+        Res<Time>,
+        Option<ResMut<crate::lighting::FogLight>>,
+    ),
     mut fade: Local<Option<f32>>,
 ) {
     let world = online.world();
@@ -326,6 +330,9 @@ pub fn update(
     // after a camp as after a fresh login, not in the last zone's.
     let Some(sky) = drawn_sky(world, staged.as_deref()) else {
         *fade = None;
+        if let Some(fog_light) = fog_light.as_mut() {
+            fog_light.0 = None;
+        }
         if std::mem::take(&mut *lit) {
             for mut sun in &mut suns {
                 sun.illuminance = DAY_SUN;
@@ -394,6 +401,14 @@ pub fn update(
     let clip = crate::camera::clip_distance(settings.0.installed_client, &options.options, world)
         .or_else(|| staged_clip(world, staged.as_deref()));
     let fog_read = eq_client_state::generations::installed(settings.0.installed_client).fog_read;
+    let hour = crate::lighting::HourLight {
+        light: crate::lighting::interior_ambient(sky.time_type, vision, now),
+        vision,
+        brightness,
+    };
+    if let Some(fog_light) = fog_light.as_mut() {
+        fog_light.0 = (fog_read && !clearly).then_some(hour);
+    }
     let sky_off = options
         .options
         .presentation
@@ -415,7 +430,12 @@ pub fn update(
                 own.or_else(|| {
                     let light =
                         crate::lighting::interior_ambient(sky.time_type, vision, Some(by_day?));
-                    Some(crate::lighting::day_fog(given, light, vision, brightness))
+                    Some(crate::lighting::day_fog(
+                        given.map(u16::from),
+                        light,
+                        vision,
+                        brightness,
+                    ))
                 })
                 .unwrap_or_else(|| header_fog_colour(&sky))
             } else {

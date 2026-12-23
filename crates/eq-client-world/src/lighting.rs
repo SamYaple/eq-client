@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use eq_client_assets::{
     SurfaceLight,
     lighting::{DayLight, Daytime, PlacedLight, SkyLight},
+    regions::RegionKind,
     spells::{BaseDuration, Mechanics},
 };
 use eq_client_core::{clock::ZoneSky, render_position, world::ClientWorld};
@@ -615,15 +616,51 @@ pub fn interior_inputs(
 /// Labelled departure `fog-dark-at-night`: where nothing is left of the
 /// colour it stays black. The original's step that turns a header's black into
 /// light grey may apply there too, which no picture shows.
-pub fn day_fog(fog: [u8; 3], light: [f32; 3], vision: Vision, brightness: f32) -> [f32; 3] {
+pub fn day_fog(fog: [u16; 3], light: [f32; 3], vision: Vision, brightness: f32) -> [f32; 3] {
     let mean = light.iter().sum::<f32>() / 3.0;
     let floor = floor(vision);
     std::array::from_fn(|channel| {
         let fog = f32::from(fog[channel]);
         let lit = ((fog * light[channel]).trunc() * brightness * mean).trunc();
         let least = ((fog * floor[channel] * (1.0 - brightness)).trunc() * brightness).trunc();
-        lit.max(least) / 255.0
+        lit.max(least).min(255.0) / 255.0
     })
+}
+
+/// What the program's fog goes by at this moment, whatever the zone's own
+/// fog: None where that rule doesn't hold or no fog is to be seen.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct FogLight(pub Option<HourLight>);
+
+/// The light the program dims a fog by ([`day_fog`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HourLight {
+    /// The zone's ambient, raised to the vision floor.
+    pub light: [f32; 3],
+    /// How well the player's character sees in the dark.
+    pub vision: Vision,
+    /// How bright the ground by the player is.
+    pub brightness: f32,
+}
+
+impl HourLight {
+    /// The fog the program draws while the camera is in a liquid of `kind`:
+    /// its colour and its two distances, which neither the zone's header nor
+    /// the Far Clip Plane changes (0x441733, 0x4940e1). None for no liquid.
+    #[must_use]
+    pub fn liquid_fog(self, kind: RegionKind) -> Option<([f32; 3], f32, f32)> {
+        let (start, end, colour) = match kind {
+            RegionKind::WATER => (0.0, 300.0, [240, 570, 370]),
+            RegionKind::SLIME => (0.0, 50.0, [57, 57, 0]),
+            RegionKind::LAVA => (0.0, 50.0, [2550, 0, 0]),
+            RegionKind::VELIOUS_WATER => (0.0, 50.0, [0, 0, 125]),
+            RegionKind::WATER_2 => (90.0, 100.0, [49, 52, 62]),
+            RegionKind::WATER_3 => (0.0, 400.0, [179, 193, 227]),
+            _ => return None,
+        };
+        let colour = day_fog(colour, self.light, self.vision, self.brightness);
+        Some((colour, start, end))
+    }
 }
 
 /// Farther than any zone reaches.

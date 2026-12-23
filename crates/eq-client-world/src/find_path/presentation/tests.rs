@@ -300,6 +300,27 @@ fn fog_camera(app: &mut App) -> Entity {
 }
 
 #[test]
+fn find_path_ends_in_the_haze_under_water_whatever_fog_the_day_has_written() {
+    let mut app = App::new();
+    let camera = fog_camera(&mut app);
+    let ends = |app: &mut App| {
+        let (_, range) = view_range(app.world_mut(), None).unwrap();
+        (range.min, range.max)
+    };
+    assert_eq!(ends(&mut app), (20.0, 50.0));
+    let haze = bevy::pbr::DistanceFog {
+        falloff: bevy::pbr::FogFalloff::Linear {
+            start: 2.0,
+            end: 30.0,
+        },
+        ..default()
+    };
+    let worn = crate::water::Haze::over_nothing(haze);
+    app.world_mut().entity_mut(camera).insert(worn);
+    assert_eq!(ends(&mut app), (2.0, 30.0));
+}
+
+#[test]
 fn find_path_view_range_off_on_and_zone_loss_never_remember_old_pairs() {
     use eq_client_core::{
         WorldEvent,
