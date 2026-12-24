@@ -1065,6 +1065,58 @@ mod routes {
         }
     }
 
+    /// One shallow valley between two level banks. Even the bent way
+    /// has to cross it, though none of its waypoints lies in it.
+    fn valley() -> (CollisionWorld, MeshNavigator) {
+        let mut ground = Vec::new();
+        for (x, y, end, finish) in [
+            (-48., 0., -16., 0.),
+            (-16., 0., 0., -10.),
+            (0., -10., 16., 0.),
+            (16., 0., 48., 0.),
+        ] {
+            ground.extend(super::quad(
+                [x, y, -24.],
+                [x, y, 24.],
+                [end, finish, 24.],
+                [end, finish, -24.],
+            ));
+        }
+        zone(&ground)
+    }
+
+    #[test]
+    fn the_cost_of_a_grid_bend_includes_the_valley_before_it() {
+        let (world, _) = valley();
+        for sign in [-1., 1.] {
+            let start = Vec3::X * (-36. * sign);
+            let goal = -start;
+            let corner = Vec3::new(20. * sign, 0., 4.);
+            assert!(crate::movement::path::clear_leg(&world, start, goal, 6.));
+            assert_eq!(
+                crate::movement::path::straighten(&world, start, &[corner, goal], 6.),
+                [goal]
+            );
+        }
+    }
+
+    #[test]
+    fn the_cost_of_a_mesh_bend_includes_the_valley_before_it() {
+        let (_, planner) = valley();
+        let mesh = planner.mesh();
+        let areas = super::super::route::Areas::default();
+        for sign in [-1., 1.] {
+            let start = Vec3::X * (-36. * sign);
+            let goal = -start;
+            let corner = Vec3::new(20. * sign, 0., 4.);
+            assert!(super::super::route::straight(mesh, start, goal).is_some());
+            assert_eq!(
+                super::super::navigator::straightened(mesh, &areas, start, vec![corner, goal]),
+                [goal]
+            );
+        }
+    }
+
     #[test]
     fn a_level_crossing_can_beat_two_short_steep_slopes() {
         // The slope changes at the test mesh's tile boundaries, so a

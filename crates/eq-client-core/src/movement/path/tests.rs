@@ -173,6 +173,55 @@ fn a_clear_line_through_a_dip_can_be_longer_than_going_around() {
 }
 
 #[test]
+fn a_grid_repair_cannot_walk_through_a_wide_thin_wall() {
+    // The sweep against a large triangle can miss a second contact
+    // when the first stopped only just clear of its face.
+    let land = quad(
+        [-14., 0., -3.],
+        [-14., 0., 5.],
+        [14., 0., 5.],
+        [14., 0., -3.],
+    );
+    let open = CollisionWorld::new(land).unwrap();
+    // Two angles exercise the ordinary stride and the fallback that
+    // tries stepping off a ledge. The wall crosses the whole floor.
+    for (skew, x) in [(11., 1.5), (11., 1.497), (11., 1.503), (15., 5.)] {
+        let wall = quad(
+            [300., -250., 1. - skew],
+            [-300., -250., 1. + skew],
+            [-300., 250., 1. + skew],
+            [300., 250., 1. - skew],
+        );
+        let shut = CollisionWorld::new(land.into_iter().chain(wall)).unwrap();
+        let a = Vec3::new(x, 0., -0.1);
+        let b = a + 2. * Vec3::Z;
+        // A capsule that sees only the front may leave through the back.
+        let facing = shut.clone().with_low_clearance(1.5);
+        assert!(walk_floor(&facing, b, Vec2::new(a.x, a.z), 6.).is_some());
+        for drops in [0., crate::movement::HARMLESS_DROP] {
+            let ask = |from, to| PathSearch::new(from, to, 0.5, 6.).with_drops(drops);
+            assert!(matches!(search(ask(b, a), &facing), PathProgress::Found(_)));
+            assert_eq!(
+                search(ask(a, b), &facing),
+                PathProgress::Failed,
+                "front of the wall at {x}, skew {skew}, drop {drops}"
+            );
+        }
+        for (start, goal) in [(a, b), (b, a)] {
+            for drops in [0., crate::movement::HARMLESS_DROP] {
+                let ask = || PathSearch::new(start, goal, 0.5, 6.).with_drops(drops);
+                assert!(matches!(search(ask(), &open), PathProgress::Found(_)));
+                assert_eq!(
+                    search(ask(), &shut),
+                    PathProgress::Failed,
+                    "{start} toward {goal}, drop {drops}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn an_open_floor_route_straightens_into_one_leg() {
     let world = CollisionWorld::new(floor()).unwrap();
     // Off the grid's eight directions, so the search returns a zigzag.

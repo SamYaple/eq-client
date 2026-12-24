@@ -319,25 +319,42 @@ fn legs(
 /// when the straight way past it keeps the route's room from the mesh's
 /// outline, stays within the cost of the bends along the ground and
 /// passes no door the way through the corner didn't.
-fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3>) -> Vec<Vec3> {
+pub(super) fn straightened(
+    mesh: &NavMesh,
+    areas: &Areas,
+    from: Vec3,
+    corners: Vec<Vec3>,
+) -> Vec<Vec3> {
     // How many corners ahead a straight way is looked for, to keep a long
     // winding way's work short.
     const AHEAD: usize = 16;
     let toll = |a: Vec3, b: Vec3| areas.cost(a, b);
+    if corners.len() < 2 {
+        return corners;
+    }
+    // Measure each leg once, on the same floor as the shortcut. If a
+    // funnel edge is too tight for a straight crossing, keep its estimate.
+    let legs: Vec<_> = std::iter::once(from)
+        .chain(corners.iter().copied())
+        .zip(&corners)
+        .map(|(a, &b)| {
+            let cost = straight(mesh, a, b).map_or_else(|| step_cost(a, b), |(_, cost)| cost);
+            (cost, toll(a, b).unwrap_or(0.0))
+        })
+        .collect();
+    let mut kept = Vec::new();
     let mut at = 0;
-    while at + 1 < corners.len() {
-        let before = if at == 0 { from } else { corners[at - 1] };
+    let mut before = from;
+    while at < corners.len() {
         // The farthest corner the way can make straight for.
-        let straight = (at + 1..corners.len().min(at + 1 + AHEAD))
+        let to = (at + 1..corners.len().min(at + 1 + AHEAD))
             .rev()
             .find(|&next| {
                 let mut paid = 0.0;
                 let mut cost = 0.0;
-                let mut last = before;
-                for &corner in &corners[at..=next] {
-                    paid += toll(last, corner).unwrap_or(0.0);
-                    cost += step_cost(last, corner);
-                    last = corner;
+                for &(length, charge) in &legs[at..=next] {
+                    paid += charge;
+                    cost += length;
                 }
                 toll(before, corners[next]).is_some_and(|toll| toll <= paid)
                     && straight(mesh, before, corners[next]).is_some_and(|(crossed, direct)| {
@@ -347,13 +364,13 @@ fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3
                                     .windows(2)
                                     .any(|pair| areas.refused.contains(&(pair[0], pair[1]))))
                     })
-            });
-        if let Some(next) = straight {
-            corners.drain(at..next);
-        }
-        at += 1;
+            })
+            .unwrap_or(at);
+        before = corners[to];
+        kept.push(before);
+        at = to + 1;
     }
-    corners
+    kept
 }
 
 /// The corners of a way from `from`, with one more wherever a leg cuts

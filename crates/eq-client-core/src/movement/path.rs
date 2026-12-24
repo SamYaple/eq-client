@@ -468,6 +468,37 @@ fn walk_floor(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Opti
     walk_over(world, (from, to), height, 0.0).map(|(end, _)| end)
 }
 
+/// A capsule sweep can lose contact against a large, thin triangle.
+/// A walk through the wall would also take the centre of the capsule
+/// through its face. Check that short segment against the same walls.
+/// Keep the direction of one-sided walls. The sphere has its own
+/// contact calculation and does not use the capsule sweep.
+fn through_wall(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32) -> bool {
+    if world.body.sphere().is_some() || from == to {
+        return false;
+    }
+    let (pose, _) = super::body_from(from, world.body.base(), world.body.height_or(height));
+    let ray = super::Ray::new(
+        pose.translation,
+        super::Vector::from_array((to - from).to_array()),
+    );
+    world
+        .labelled_wall_meshes_for(super::SweepPurpose::Walking)
+        .any(|(_, mesh)| {
+            if !world.body.one_sided() {
+                return mesh.cast_ray(&ray, 1.0, false).is_some();
+            }
+            let local = ray.inverse_transform_by(&mesh.pose);
+            super::facing::Facing {
+                mesh: mesh.mesh,
+                from: local.origin,
+                along: local.dir,
+                radius: 0.0,
+            }
+            .crosses()
+        })
+}
+
 /// [`walk`] over gaps up to `gap` wide, with the cost along the ground.
 fn walk_over(
     world: &CollisionWorld,
@@ -540,6 +571,9 @@ fn walk_over(
                     break;
                 }
             }
+            if through_wall(world, feet, next, height) {
+                return None;
+            }
             length += step_cost(feet, next);
             feet = next;
         }
@@ -585,6 +619,16 @@ pub(super) fn straightened(
     path: &[Vec3],
     height: f32,
 ) -> Vec<usize> {
+    if path.len() < 2 {
+        return (0..path.len()).collect();
+    }
+    // A grid leg can itself span a hill. Measure its steps as for
+    // the shortcut. Keep the estimate for a hop that needs a door or drop.
+    let cost = |a: Vec3, b: Vec3| {
+        walk_over(world, (a, Vec2::new(b.x, b.z)), height, CELL)
+            .filter(|(end, _)| (end.y - b.y).abs() <= MAX_GROUNDED_STEP)
+            .map_or_else(|| step_cost(a, b), |(_, cost)| cost)
+    };
     let mut kept = Vec::new();
     let (mut from, mut next) = (start, 0);
     while next < path.len() {
@@ -592,10 +636,10 @@ pub(super) fn straightened(
         // ends the stretch, since one past a corner rarely clears again.
         // A straight line can go down into a ravine and back up, further
         // than following the bends. Allow the same slack as a landing.
-        let mut length = step_cost(from, path[next]);
+        let mut length = cost(from, path[next]);
         let to = (next + 1..path.len().min(next + 1 + LOOKAHEAD))
             .take_while(|&later| {
-                length += step_cost(path[later - 1], path[later]);
+                length += cost(path[later - 1], path[later]);
                 clear_within(world, from, path[later], height, length + LANDING)
             })
             .last()
@@ -693,7 +737,11 @@ pub(super) fn drop(
     let delta = Vec3::new(to.x - from.x, 0.0, to.y - from.z);
     let mut feet = from;
     for _ in 0..4 {
-        feet = step(&mut airborne, feet, delta / 4.0);
+        let next = step(&mut airborne, feet, delta / 4.0);
+        if through_wall(world, feet, next, height) {
+            return None;
+        }
+        feet = next;
     }
     if Vec2::new(feet.x - to.x, feet.z - to.y).length() >= LANDING {
         return None;
