@@ -1,0 +1,2 @@
+fixes:
+  - "Accepting a group invitation that came to nothing no longer hides later invitations until you zone."

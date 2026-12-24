@@ -259,11 +259,9 @@ impl Groups {
                 id: Some(id),
                 ..
             } => {
-                if !named(player, invited)
-                    || self.group.is_some()
-                    || self.joining
-                    || self.invitation.is_some()
-                {
+                // The session holds one back while an accepted one may
+                // still come to something.
+                if !named(player, invited) || self.group.is_some() || self.invitation.is_some() {
                     None
                 } else {
                     self.invitation = Some((inviter.clone(), *id));
