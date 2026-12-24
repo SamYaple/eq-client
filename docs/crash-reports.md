@@ -36,7 +36,8 @@ instead.
 | `network-stall` | In a zone, the network thread goes 3 minutes without handling an event. | A zone session reports at least every 30 seconds however quiet the zone is. At the login, server and character screens the thread may wait on the player, so it is not watched there. |
 | `unclean-end` | The next launch finds that a run never ended. | Covers crashes in native code (such as a graphics driver), stack overflows, and a killed process or lost power, none of which run any client code. The report carries the end of that run's log file. A run killed during a stall it already reported adds a line to that stall's report instead. |
 
-Stall reports are capped at three of each kind a run.
+Time the PC spent asleep doesn't count towards a stall. Stall reports are capped
+at three of each kind a run.
 
 Each running window leaves a small file in `crash-reports\.runs` and takes it
 away as it ends; that is how the next launch tells a run that ended without a

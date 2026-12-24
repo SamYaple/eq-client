@@ -1,0 +1,2 @@
+fixes:
+  - "On Windows, the client no longer writes a hang report because the PC was asleep."

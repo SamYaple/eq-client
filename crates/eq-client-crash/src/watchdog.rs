@@ -25,6 +25,13 @@ pub const FRAME_STALL: Duration = Duration::from_secs(15);
 /// the zone is.
 pub const NETWORK_STALL: Duration = Duration::from_secs(180);
 
+/// The watchdog's pause between two looks.
+const PAUSE: Duration = Duration::from_secs(1);
+
+/// A pause that took this long means the PC slept in it: Windows' clock counts
+/// that time, but no thread ran in it, so it says nothing about them.
+const SLEPT: Duration = Duration::from_secs(5);
+
 /// When a thread last showed it was alive, and whether it is watched.
 struct Beat {
     /// Milliseconds after [`crate::started`], plus one; 0 before the first.
@@ -41,9 +48,15 @@ impl Beat {
     }
 
     fn beat(&self) {
-        let now = u64::try_from(crate::started().elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.last.store(now.saturating_add(1), Ordering::Release);
+        self.last.store(now(), Ordering::Release);
     }
+}
+
+/// The time as [`Beat::last`] holds it.
+fn now() -> u64 {
+    u64::try_from(crate::started().elapsed().as_millis())
+        .unwrap_or(u64::MAX)
+        .saturating_add(1)
 }
 
 static FRAME: Beat = Beat::new();
@@ -75,6 +88,8 @@ struct Watch {
     beat: &'static Beat,
     limit: Duration,
     kind: Kind,
+    /// When the PC last woke, as [`Beat::last`]; 0 before it ever slept.
+    woke: u64,
     /// The beat the stall began after, and its report.
     stall: Option<(u64, Option<std::path::PathBuf>)>,
 }
@@ -92,7 +107,7 @@ impl Watch {
             }
             return;
         }
-        let quiet = Duration::from_millis(now.saturating_sub(last));
+        let quiet = Duration::from_millis(now.saturating_sub(last.max(self.woke)));
         if quiet >= self.limit {
             let folder = report::write(stall_report(self.kind, quiet));
             if let Some(folder) = &folder {
@@ -117,6 +132,17 @@ impl Watch {
         let line = ending(began_after, last, now);
         let _ = report::append(&folder, &line);
         tracing::warn!(report = %folder.display(), "{line}");
+    }
+}
+
+/// Checks every watch after a [`PAUSE`] that began at `before`.
+fn look(watches: &mut [Watch], before: u64, now: u64) {
+    let slept = Duration::from_millis(now.saturating_sub(before)) >= SLEPT;
+    for watch in watches {
+        if slept {
+            watch.woke = now;
+        }
+        watch.check(now);
     }
 }
 
@@ -179,23 +205,21 @@ pub fn start() {
                         beat: &FRAME,
                         limit: FRAME_STALL,
                         kind: Kind::WindowStall,
+                        woke: 0,
                         stall: None,
                     },
                     Watch {
                         beat: &NETWORK,
                         limit: NETWORK_STALL,
                         kind: Kind::NetworkStall,
+                        woke: 0,
                         stall: None,
                     },
                 ];
                 loop {
-                    thread::sleep(Duration::from_secs(1));
-                    let now = u64::try_from(crate::started().elapsed().as_millis())
-                        .unwrap_or(u64::MAX)
-                        .saturating_add(1);
-                    for watch in &mut watches {
-                        watch.check(now);
-                    }
+                    let before = now();
+                    thread::sleep(PAUSE);
+                    look(&mut watches, before, now());
                 }
             });
         if let Err(error) = spawned {
@@ -233,6 +257,7 @@ mod tests {
             beat: &QUIET,
             limit: Duration::from_secs(1),
             kind: Kind::NetworkStall,
+            woke: 0,
             stall: None,
         };
         watch.check(1_000_000);
@@ -264,6 +289,7 @@ mod tests {
             beat: &STUCK,
             limit: Duration::from_secs(15),
             kind: Kind::WindowStall,
+            woke: 0,
             stall: None,
         };
         watch.check(10_000);
@@ -275,5 +301,26 @@ mod tests {
         STUCK.last.store(31_000, Ordering::Release);
         watch.check(31_500);
         assert!(watch.stall.is_none());
+    }
+
+    #[test]
+    fn time_the_pc_slept_is_no_stall() {
+        static ASLEEP: Beat = Beat::new();
+        ASLEEP.last.store(1_000, Ordering::Release);
+        ASLEEP.watched.store(true, Ordering::Release);
+        let mut watches = [Watch {
+            beat: &ASLEEP,
+            limit: Duration::from_secs(15),
+            kind: Kind::WindowStall,
+            woke: 0,
+            stall: None,
+        }];
+        let woke = 3_600_000;
+        look(&mut watches, 1_500, woke);
+        assert!(watches[0].stall.is_none(), "no frame yet after an hour");
+        look(&mut watches, woke + 13_999, woke + 14_999);
+        assert!(watches[0].stall.is_none(), "not yet past the limit");
+        look(&mut watches, woke + 14_000, woke + 15_000);
+        assert!(watches[0].stall.is_some(), "stuck since it woke");
     }
 }
