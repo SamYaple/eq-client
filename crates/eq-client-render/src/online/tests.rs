@@ -1716,3 +1716,156 @@ fn outdated_game_files_are_told_in_a_notice_and_named_in_chat() {
             .any(|(_, line)| line.message.text == words)
     );
 }
+
+mod prefetch {
+    use super::*;
+
+    fn offer(zone_id: u16) -> WorldEvent {
+        WorldEvent::ZoneTransfer(eq_client_core::ZoneOffer {
+            zone_id,
+            instance_id: 0,
+            position: eq_client_core::WorldPosition::default(),
+            reason: 0,
+            to_bind: zone_id == 0,
+            solicited: true,
+        })
+    }
+
+    fn cancel(session_id: u64) -> WorldEvent {
+        WorldEvent::ZoningAnswer(Admitted {
+            session_id,
+            event: ZoningAnswer::TransferRejected {
+                reason: eq_client_core::ZoneRejection::Cancelled,
+            },
+        })
+    }
+
+    #[test]
+    fn only_a_pending_transfer_hints_a_zone_once_until_it_is_withdrawn_or_replaced() {
+        use eq_client_core::world::Link;
+        let mut state = OnlineState::new(true);
+        testing::admit(&mut state, 5, testing::player(7));
+        let original = state.world().zone().to_owned();
+        let mut hint = ZoneHint::default();
+        assert_eq!(hint.take(&state, false), None);
+        for unknown in [0, u16::MAX] {
+            testing::news(&mut state, [offer(unknown)]);
+            assert_eq!(hint.take(&state, false), None);
+        }
+        testing::news(&mut state, [offer(2), cancel(5)]);
+        assert_eq!(hint.take(&state, false), None);
+        testing::news(&mut state, [offer(2), cancel(4)]);
+        testing::link(&mut state, Link::Zoning);
+        state.enabled = false;
+        assert_eq!(hint.take(&state, false), None, "offline viewer");
+        state.enabled = true;
+        assert_eq!(hint.take(&state, false), Some("qeynos2"));
+        assert_eq!(hint.take(&state, false), None);
+        testing::news(&mut state, [offer(2)]);
+        assert_eq!(hint.take(&state, false), None);
+        testing::news(&mut state, [offer(4)]);
+        assert_eq!(hint.take(&state, false), Some("qeytoqrg"));
+        assert_eq!(state.world().zone(), original);
+        assert_eq!(state.world().session_id(), Some(5));
+        assert!(!state.world().in_world());
+        testing::news(&mut state, [cancel(5)]);
+        assert_eq!(hint.take(&state, false), None);
+        testing::news(&mut state, [offer(4)]);
+        assert_eq!(hint.take(&state, false), Some("qeytoqrg"));
+        testing::news(&mut state, [offer(2)]);
+        assert_eq!(hint.take(&state, true), None);
+        testing::link(&mut state, Link::Ended);
+        assert_eq!(hint.take(&state, false), None);
+    }
+
+    #[test]
+    fn a_sent_enter_world_hints_the_current_lists_zone_without_needing_a_preview() {
+        let listed = |selection_id| WorldEvent::CharacterSelection {
+            connection_id: 3,
+            selection_id,
+            characters: vec![eq_client_core::CharacterChoice {
+                slot: 1,
+                name: "Example".into(),
+                level: Some(1),
+                zone_id: Some(22),
+                look: None,
+            }],
+            creation: None,
+            deletion: None,
+        };
+        let mut state = OnlineState::new(true);
+        testing::news(&mut state, [listed(7)]);
+        state.selection = Some(crate::character_select::Selection::from_list(
+            state.world().characters().unwrap(),
+            None,
+            None,
+        ));
+        let mut hint = ZoneHint::default();
+        assert_eq!(hint.take(&state, false), None, "only highlighted");
+        let send = |state: &mut OnlineState, outbox: &crate::outbox::Outbox| {
+            let (selection, world) = state.choosing();
+            selection.unwrap().enter(outbox, world, |_| {
+                (None, eq_client_core::exchange::PlayerTrade::Everyone)
+            })
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let outbox = crate::outbox::Outbox::new(Some(tx.clone()));
+        tx.try_send(eq_client_core::ClientCommand::SelectCharacter {
+            selection_id: 6,
+            slot: 0,
+            player_trade: eq_client_core::exchange::PlayerTrade::Everyone,
+        })
+        .unwrap();
+        assert!(send(&mut state, &outbox).is_none());
+        assert_eq!(hint.take(&state, false), None, "queue full");
+        rx.try_recv().unwrap();
+        assert!(send(&mut state, &outbox).is_some());
+        assert_eq!(hint.take(&state, false), Some("ecommons"));
+        assert_eq!(hint.take(&state, false), None);
+        assert_eq!(state.world().session_id(), None);
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            eq_client_core::ClientCommand::SelectCharacter {
+                selection_id: 7,
+                slot: 1,
+                ..
+            }
+        ));
+        assert!(rx.try_recv().is_err());
+
+        // The presentation's old submission cannot warm on a replacement list.
+        testing::news(&mut state, [listed(8)]);
+        assert_eq!(ZoneHint::destination(&state), None);
+    }
+
+    #[test]
+    fn receive_starts_one_read_before_admission_and_none_for_a_withdrawn_offer() {
+        use eq_client_world::zone::Warmup;
+        let (mut app, sender) = held_rules_receiver();
+        // A file instead of an installation. The ticket exists regardless of
+        // whether the worker has already finished the unsuccessful read.
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        app.init_resource::<Warmup>()
+            .insert_resource(ViewerSettings(crate::ViewerConfig {
+                eq_directory: Some(directory),
+                ..default()
+            }));
+        let ticket = |app: &mut App| app.world_mut().resource_mut::<Warmup>().take();
+        sender.send(WorldUpdate::Game(offer(2))).unwrap();
+        sender.send(WorldUpdate::Game(cancel(1))).unwrap();
+        app.update();
+        assert!(ticket(&mut app).is_none());
+        assert!(world(&app).in_world());
+
+        sender.send(WorldUpdate::Game(offer(2))).unwrap();
+        app.update();
+        assert!(ticket(&mut app).is_some());
+        assert_eq!(world(&app).session_id(), Some(1));
+        assert!(!world(&app).in_world());
+        app.update();
+        assert!(ticket(&mut app).is_none(), "no repeat on the next frame");
+        sender.send(WorldUpdate::Game(offer(4))).unwrap();
+        app.update();
+        assert!(ticket(&mut app).is_some(), "replacement destination");
+    }
+}

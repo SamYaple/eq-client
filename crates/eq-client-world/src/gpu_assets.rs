@@ -1,4 +1,5 @@
 //! Converts decoded asset data into Bevy images, meshes and materials.
+mod texture_cache;
 mod zone_textures;
 use crate::staged::Store;
 use bevy::asset::RenderAssetUsages;
@@ -16,6 +17,8 @@ use eq_client_assets::{
 use image::{RgbaImage, imageops::FilterType};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+pub use texture_cache::prepared_texture_bytes;
+pub(crate) use texture_cache::{prepare_zone_images, zone_cache_key};
 pub use zone_textures::{ZoneGraphics, ZoneTextures};
 /// A zone texture's images, as drawn and as masked.
 pub struct TextureImages {

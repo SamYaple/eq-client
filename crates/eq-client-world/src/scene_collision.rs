@@ -518,8 +518,21 @@ pub fn collision_world(
     triangles: Vec<[[f32; 3]; 3]>,
     swim_origin: Option<f32>,
 ) -> Option<eq_client_core::movement::CollisionWorld> {
-    let world = eq_client_core::movement::CollisionWorld::new(triangles)
-        .map(|world| world.with_ladders(ladders(zone)));
+    attach_zone(
+        zone,
+        eq_client_core::movement::CollisionWorld::new(triangles),
+        swim_origin,
+    )
+}
+
+/// Ladder ranges and liquid providers depend on more than the triangles.
+/// Even a reused index gets this entry's own providers and body origin.
+pub(crate) fn attach_zone(
+    zone: &ZoneAsset,
+    index: Result<eq_client_core::movement::CollisionWorld, String>,
+    swim_origin: Option<f32>,
+) -> Option<eq_client_core::movement::CollisionWorld> {
+    let world = index.map(|world| world.with_ladders(ladders(zone)));
     match world {
         Ok(world) if let Some(origin) = swim_origin => {
             let regions = zone.regions.clone().with_titanium_liquids();

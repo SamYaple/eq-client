@@ -65,6 +65,7 @@ fn zone() -> ZoneAsset {
             radius: None,
         }],
         objects: Vec::new(),
+        prepared_textures: eq_client_assets::prepared::Textures::default(),
         objects_unplaced: 0,
         object_skins_skipped: 0,
         object_lights_skipped: 0,

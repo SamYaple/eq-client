@@ -2844,6 +2844,7 @@ name = "eq-client-world"
 version = "0.1.1"
 dependencies = [
  "bevy",
+ "blake3",
  "eq-client-assets",
  "eq-client-axes",
  "eq-client-core",

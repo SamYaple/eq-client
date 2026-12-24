@@ -1300,6 +1300,7 @@ pub(crate) mod tests {
             own_ambient: [0.0; 3],
             models: vec![],
             objects: vec![],
+            prepared_textures: eq_client_assets::prepared::Textures::default(),
             objects_unplaced: 0,
             object_skins_skipped: 0,
             object_lights_skipped: 0,

@@ -35,6 +35,7 @@ pub(super) struct Scene<'w, 's> {
     items: Option<ResMut<'w, super::item_models::ItemLibrary>>,
     navmesh: Option<ResMut<'w, ZoneNavMesh>>,
     settings: Option<Res<'w, ViewerSettings>>,
+    warmup: Option<ResMut<'w, eq_client_world::zone::Warmup>>,
 }
 
 fn install_native_bases(
@@ -54,6 +55,11 @@ fn install_native_bases(
 }
 
 impl Scene<'_, '_> {
+    /// Background work shared by the highlighted character and zone entry.
+    pub(super) fn warmup(&mut self) -> Option<&mut eq_client_world::zone::Warmup> {
+        self.warmup.as_deref_mut()
+    }
+
     /// Forgets the spawns drawn for an admission the world forgot: a new one,
     /// a camp, or a session that ended.
     pub(super) fn forget(&mut self, reason: Reset, commands: &mut Commands) {
@@ -65,6 +71,12 @@ impl Scene<'_, '_> {
             reason,
             Reset::Entered | Reset::Camped | Reset::Lost { ended: true, .. }
         );
+        if gone
+            && !matches!(reason, Reset::Entered)
+            && let Some(read) = self.warmup()
+        {
+            read.clear();
+        }
         if gone {
             for (entity, _) in &self.cameras {
                 commands
