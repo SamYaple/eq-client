@@ -1,0 +1,3 @@
+fixes:
+  - "When a zone turns you away, for example because it is down or you are too low in level, you can use your target again right away. Until now kick, bash, taunt, ranged attacks and pet orders failed until you next changed zones."
+  - "On servers with tasks, the **Quest Journal** no longer goes empty when a zone turns you away."

@@ -1,7 +1,7 @@
 //! How a character stands after what it did last, and the idle moves that
 //! relax it (0x44fa8f, 0x45010d).
 use super::remote_tests::{frame, scene_with_asset, update};
-use super::stance::{IdleBeat, RELAXED_CLIP, idle_move, idle_speed, stance_after};
+use super::stance::{Calm, RELAXED_CLIP, idle_move, idle_speed};
 use super::*;
 use eq_client_core::{GameDialect, SpawnKind, WorldEvent, combat::Animation};
 use eq_client_state::online::testing as session;
@@ -95,6 +95,7 @@ impl Fighter {
 #[test]
 fn a_character_stands_by_the_clip_it_showed_last() {
     let all = |_: &str| true;
+    let stance_after = |clip, has: fn(&str) -> bool| Calm::default().stance_after(clip, has);
     for clip in [
         "C01", "C11", "D01", "D05", "L01", "P01", "P03", "T04", "T06", "T09",
     ] {
@@ -116,8 +117,8 @@ fn a_character_stands_by_the_clip_it_showed_last() {
 
 #[test]
 fn an_idle_move_may_come_every_five_seconds_of_standing_still() {
-    let mut beat = IdleBeat::default();
-    let mut due = |seconds: f32, moving, held| beat.follow(seconds, moving, held);
+    let mut calm = Calm::default();
+    let mut due = |seconds: f32, moving, held| calm.follow(seconds, moving, held, false);
     assert!(!due(5.0, false, false));
     assert!(due(0.1, false, false));
     assert!(!due(5.0, false, false));
@@ -216,12 +217,39 @@ fn moving_a_blow_or_a_swing_ends_an_idle_move_at_once() {
     }
 }
 
+/// Labelled departure `ready-after-swing`: the original could relax between
+/// two swings.
+#[test]
+fn for_ten_seconds_after_a_swing_nothing_relaxes_a_fighter() {
+    let mut fighter = Fighter::new(model());
+    // Every one of these seconds holds beats the original would roll on.
+    for action in [5, 7].into_iter().cycle().take(300) {
+        fighter.plays(action);
+        assert!(!fighter.seconds(9.8).contains(&"O01"));
+        assert_eq!(fighter.clip(), STANDING_CLIP);
+    }
+    // Nor does a run, until the ten seconds are over.
+    fighter.moves(RUNNING);
+    fighter.plays(5);
+    fighter.seconds(3.0);
+    assert_eq!(fighter.clip(), "L02");
+    fighter.moves(0.0);
+    assert_eq!(fighter.clip(), STANDING_CLIP);
+    fighter.moves(RUNNING);
+    fighter.seconds(8.0);
+    fighter.moves(0.0);
+    assert_eq!(fighter.clip(), RELAXED_CLIP);
+    // From then on an idle move relaxes it, as ever.
+    fighter.plays(5);
+    fighter.relaxes();
+}
+
 /// It shows its stance's whole clip first, two seconds here (0x451205).
 #[test]
-fn a_fighter_makes_no_idle_move_between_quick_swings() {
+fn a_character_makes_no_idle_move_between_quick_blows() {
     let mut fighter = Fighter::new(model());
     for _ in 0..300 {
-        fighter.plays(5);
+        fighter.plays(13);
         assert!(!fighter.seconds(1.5).contains(&"O01"));
     }
     fighter.relaxes();

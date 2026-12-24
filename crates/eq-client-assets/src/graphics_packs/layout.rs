@@ -89,11 +89,7 @@ impl ZoneTextureLayout {
             .collect();
         Self {
             zone: zone.short_name.clone(),
-            names: zone
-                .textures
-                .iter()
-                .map(|texture| texture.name.clone())
-                .collect(),
+            names: zone.prepared_textures.names(&zone.textures),
             terrain,
             models,
         }

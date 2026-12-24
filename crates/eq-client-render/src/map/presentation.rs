@@ -274,6 +274,13 @@ pub(super) fn chrome(parent: &mut ChildSpawnerCommands) {
             row.spawn((
                 Label::Opacity,
                 theme::text("BG 100%", theme::Size::Small, theme::INK_BRIGHT),
+                TextLayout::no_wrap(),
+                // On the narrowest map this gives way, so every button fits.
+                Node {
+                    min_width: px(0),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
             ));
             for (text, action, tip) in [
                 (
@@ -317,6 +324,7 @@ pub(super) fn chrome(parent: &mut ChildSpawnerCommands) {
                 ),
             ));
             row.spawn((super::landmarks::Action::Toggle, button("Landmarks")));
+            row.spawn(super::travel::opener());
         });
 }
 

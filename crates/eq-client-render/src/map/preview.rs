@@ -68,6 +68,7 @@ fn capture() {
             show_target,
             present,
             present_landmarks,
+            travel::present,
             walk::present,
         )
             .chain(),
@@ -105,16 +106,25 @@ fn capture() {
     assert!(path.is_file(), "the screenshot must actually be saved");
 }
 
-/// The walk option, on with a walk under way in that mode.
+/// The walk option, on with a walk under way or the zone picker open in those
+/// modes.
 fn install_walk(app: &mut App) {
     app.init_resource::<crate::options::OptionsState>()
+        .init_resource::<panel::OpenPanel>()
+        .init_resource::<travel::Travel>()
         .init_resource::<walk::MapWalk>();
-    if std::env::var("EQ_MAP_PREVIEW_MODE").unwrap_or_default() == "walk" {
+    let mode = std::env::var("EQ_MAP_PREVIEW_MODE").unwrap_or_default();
+    if mode == "walk" || mode == "travel" {
         app.world_mut()
             .resource_mut::<crate::options::OptionsState>()
             .options
             .qol
             .set(eq_client_core::qol::Fix::WalkFromMap, true);
+    }
+    if mode == "travel" {
+        travel::preview(app);
+    }
+    if mode == "walk" {
         app.insert_resource(walk::MapWalk::preview(&[
             Vec2::new(0.0, 100.0),
             Vec2::new(-120.0, 60.0),

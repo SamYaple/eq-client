@@ -1,0 +1,5 @@
+fixes:
+  - >-
+    Entering the world and revisiting zones can be faster, especially with
+    high-resolution textures. The client reuses scenery from character
+    select and starts loading the next zone while you connect.

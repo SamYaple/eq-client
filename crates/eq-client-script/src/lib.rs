@@ -24,8 +24,8 @@ pub use execution::{ExpectedWorld, Phase, RunEvent, RunStatus};
 pub use length::{MAX_MINUTES, RunLength};
 pub use parse::{
     AbilityPage, BookEdit, COMMANDS, CharacterClick, ClickTarget, FREE_TEXT, MapButton, MapControl,
-    PickButton, PlaceDestination, RaidClick, ReportWindow, SliderClick, Step, TradeClick,
-    TrainingClick, WINDOW_KEYS, names_window, parse,
+    MapTravel, PickButton, PlaceDestination, RaidClick, ReportWindow, SliderClick, Step,
+    TradeClick, TrainingClick, WINDOW_KEYS, names_window, parse,
 };
 pub use program::{Instruction, MAX_SOURCE_BYTES, ParseError, Program, QueuedStep};
 pub use source::read_source;

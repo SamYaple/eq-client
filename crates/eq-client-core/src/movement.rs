@@ -45,6 +45,7 @@ mod route;
 mod sphere_contact;
 mod surface;
 mod swimming;
+mod terrain_cache;
 pub use airborne::{AirborneController, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics};
 pub use choices::{offered_options, options};
 use eq_network_game::doors::titanium::Solidity;
@@ -75,6 +76,7 @@ pub use path::{PathProgress, PathSearch};
 pub use route::{Background, Route, RouteStep, SearchTiming};
 pub use surface::{HopLook, SurfaceClock, SurfaceDecline, SurfacePlan, SurfaceStroke};
 pub use swimming::{LiquidContact, ShorelineStep, SwimDepth};
+pub use terrain_cache::TerrainCache;
 
 #[derive(Clone, Copy)]
 enum Support {
@@ -297,10 +299,17 @@ impl LeafExit {
     }
 }
 
+// Identity follows this installation of the terrain, even when another entry
+// can reuse its immutable index. Cloning a world retains the identity used by
+// swim and surface continuity checks.
+struct Terrain {
+    mesh: Arc<TriMesh>,
+}
+
 /// Zone geometry without the models separately placed in it. An object-only
 /// zone has no terrain triangles, but can still contain doors or carriers.
 #[derive(Clone)]
-pub struct ZoneTerrain(Option<Arc<CollisionMesh>>);
+pub struct ZoneTerrain(Option<Arc<Terrain>>);
 
 impl ZoneTerrain {
     /// Indexes the zone's own solid triangles for player movement.
@@ -311,9 +320,12 @@ impl ZoneTerrain {
         if triangles.is_empty() {
             return Ok(Self(None));
         }
-        Ok(Self(Some(Arc::new(CollisionMesh::new(
-            triangles.iter().copied(),
-        )?))))
+        let mesh = CollisionMesh::new(triangles.iter().copied())?.mesh;
+        Ok(Self::indexed(Arc::new(mesh)))
+    }
+
+    fn indexed(mesh: Arc<TriMesh>) -> Self {
+        Self(Some(Arc::new(Terrain { mesh })))
     }
 }
 
@@ -324,7 +336,7 @@ impl ZoneTerrain {
 pub struct CollisionWorld {
     /// Optional, per-trial observations; never part of geometry or movement rules.
     observation: Option<MotionObservation>,
-    terrain: Option<Arc<CollisionMesh>>,
+    terrain: Option<Arc<Terrain>>,
     route_exit: Option<LeafExit>,
     /// Each obstacle with the door it belongs to, if any, and whether it
     /// holds the player up and stops them walking.
@@ -358,8 +370,13 @@ impl CollisionWorld {
     /// # Errors
     /// Rejects empty geometry, excessive vertex counts, and invalid meshes.
     pub fn new(triangles: impl IntoIterator<Item = [[f32; 3]; 3]>) -> Result<Self, String> {
-        Ok(Self {
-            terrain: Some(Arc::new(CollisionMesh::new(triangles)?)),
+        let mesh = CollisionMesh::new(triangles)?.mesh;
+        Ok(Self::indexed(Arc::new(mesh)))
+    }
+
+    fn indexed(mesh: Arc<TriMesh>) -> Self {
+        Self {
+            terrain: Some(Arc::new(Terrain { mesh })),
             obstacles: Arc::new([]),
             bridges: Arc::new([]),
             ladders: Arc::new([]),
@@ -373,7 +390,7 @@ impl CollisionWorld {
             titanium_walking_origin: None,
             observation: None,
             route_exit: None,
-        })
+        }
     }
 
     /// A movement snapshot with the selected static geometry and only the
@@ -414,7 +431,10 @@ impl CollisionWorld {
     }
 
     fn terrain_surface(&self) -> Option<Surface<'_>> {
-        self.terrain.as_deref().map(Surface::identity)
+        self.terrain.as_ref().map(|terrain| Surface {
+            mesh: &terrain.mesh,
+            pose: Pose::IDENTITY,
+        })
     }
 
     /// Uses a posture's collision height without changing liquid/head probes,

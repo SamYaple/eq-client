@@ -6,6 +6,7 @@ mod archive;
 use archive::Archive;
 pub use archive::ArchiveError;
 mod archives;
+pub use archives::has_zone;
 pub mod body;
 pub mod camera;
 pub mod characters;
@@ -25,6 +26,7 @@ pub mod pack_paths;
 pub mod path_style;
 mod pe;
 pub mod precipitation;
+pub mod prepared;
 pub mod program;
 pub mod regions;
 pub mod scale;
@@ -234,6 +236,8 @@ pub struct ZoneAsset {
     pub own_ambient: [f32; 3],
     /// Deduplicated diffuse textures used by `primitives`.
     pub textures: Vec<ZoneTexture>,
+    /// Ready-to-draw replacements for the decoded images, in the same order.
+    pub prepared_textures: prepared::Textures,
     /// Reusable static models referenced by placed objects.
     pub models: Vec<ZoneModel>,
     /// Static object placements in the zone.
@@ -624,6 +628,7 @@ fn read_open_zone<O: io::Read + io::Seek>(
         sky_light: None,
         own_ambient: own_ambient(doc),
         textures,
+        prepared_textures: prepared::Textures::default(),
         models,
         objects,
         objects_unplaced: report.unplaced,

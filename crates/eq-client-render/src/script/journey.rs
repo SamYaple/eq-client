@@ -5,7 +5,7 @@
 use super::{PlaceDestination, Script, Step, walking::Scope};
 use crate::online::OnlineState;
 use crate::zone_ways::{self, ZoneWays};
-use eq_client_core::zones;
+use eq_client_core::{atlas, zones};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -74,6 +74,7 @@ impl Script {
             }),
             Next::There => {
                 self.journey = None;
+                self.map_walk &= place.is_some();
                 Leg::Last(place.map(|(at, range)| Step::WalkPlace {
                     destination: PlaceDestination::Coordinates(at),
                     range,
@@ -150,7 +151,6 @@ impl Journey {
         }
         let way = ways.atlas.way(here, self.to, &self.shut);
         let Some(way) = way else {
-            let name = |zone: u16| zones::short_name(u32::from(zone)).unwrap_or("?");
             let tried = if self.shut.is_empty() {
                 ""
             } else {
@@ -158,8 +158,8 @@ impl Journey {
             };
             return Err(format!(
                 "no way is known{tried} from {} to {}",
-                name(here),
-                name(self.to)
+                atlas::name(here),
+                atlas::name(self.to)
             ));
         };
         bevy::log::info!(?way, shut = ?self.shut, "Script journey takes the way");

@@ -356,9 +356,10 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             | ClickTarget::Spawn { .. }
             | ClickTarget::Object { .. }
             | ClickTarget::Door { .. } => false,
-            ClickTarget::Dialog { .. } | ClickTarget::MapWalk(_) | ClickTarget::Health { .. } => {
-                named.is_some_and(|named| named.0 == target)
-            }
+            ClickTarget::Dialog { .. }
+            | ClickTarget::MapWalk(_)
+            | ClickTarget::MapTravel(_)
+            | ClickTarget::Health { .. } => named.is_some_and(|named| named.0 == target),
             ClickTarget::BookRow(_)
             | ClickTarget::BookPlace(_)
             | ClickTarget::BookPage(_)

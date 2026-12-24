@@ -392,6 +392,7 @@ fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry(
                 textures: Vec::new(),
                 models: Vec::new(),
                 objects: Vec::new(),
+                prepared_textures: eq_client_assets::prepared::Textures::default(),
                 objects_unplaced: 0,
                 object_skins_skipped: 0,
                 object_lights_skipped: 0,

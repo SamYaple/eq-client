@@ -1,5 +1,10 @@
 //! Map search and watch controls share normal keyboard, click and scrolling rules.
-use super::{MapView, entities, landmarks, watch::WatchState};
+use super::{
+    MapView, entities, landmarks,
+    panel::{OpenPanel, Panel},
+    travel,
+    watch::WatchState,
+};
 use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
@@ -38,6 +43,7 @@ pub(crate) enum Label {
 pub(crate) enum SearchBox {
     Names,
     Landmark,
+    Zones,
 }
 
 #[derive(Component)]
@@ -74,7 +80,7 @@ pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut typing: ResMut<Typing>,
     mut view: ResMut<MapView>,
-    mut landmarks: ResMut<landmarks::Landmarks>,
+    (mut landmarks, mut travel): (ResMut<landmarks::Landmarks>, ResMut<travel::Travel>),
     keys: Res<ButtonInput<Key>>,
     mut clipboard: Option<ResMut<Clipboard>>,
     mut pending: Local<(Option<SearchBox>, Option<ClipboardRead>)>,
@@ -95,6 +101,7 @@ pub(crate) fn input(
     let field = match view.field {
         SearchBox::Names => &mut view.query,
         SearchBox::Landmark => &mut landmarks.draft,
+        SearchBox::Zones => &mut travel.query,
     };
     if let Some(finish) = search::edit(
         field,
@@ -114,7 +121,7 @@ pub(crate) fn actions(
     mut view: ResMut<MapView>,
     online: Res<OnlineState>,
     mut watches: ResMut<WatchState>,
-    mut landmarks: ResMut<landmarks::Landmarks>,
+    mut open: ResMut<OpenPanel>,
 ) {
     for action in clicks.iter() {
         match action {
@@ -129,14 +136,9 @@ pub(crate) fn actions(
                     }
                 }
             }
-            Control::ToggleList => {
-                watches.list_open = !watches.list_open;
-                if watches.list_open {
-                    landmarks.open = false;
-                }
-            }
+            Control::ToggleList => open.toggle(Panel::Tracked),
             Control::Pack { id, admission } => {
-                if watches.list_open
+                if open.is(Panel::Tracked)
                     && *admission == view.admission
                     && *admission == online.world().session_id()
                 {
@@ -161,7 +163,7 @@ pub(crate) struct DrawnList {
 pub(crate) fn update(
     mut commands: Commands,
     view: Res<MapView>,
-    watches: Res<WatchState>,
+    (watches, open): (Res<WatchState>, Res<OpenPanel>),
     online: Res<OnlineState>,
     typing: Res<Typing>,
     mut labels: Query<(&Label, &mut Text, &mut Node)>,
@@ -207,7 +209,7 @@ pub(crate) fn update(
     let Ok((list, mut node)) = lists.single_mut() else {
         return;
     };
-    node.show(watches.list_open);
+    node.show(open.is(Panel::Tracked));
     if drawn.as_ref().is_some_and(|old| {
         old.entity == list
             && old.names == watches.names
@@ -279,6 +281,7 @@ pub(super) fn button(label: &str) -> impl Bundle {
 pub(crate) fn chrome(parent: &mut ChildSpawnerCommands) {
     super::presentation::chrome(parent);
     landmarks::chrome(parent);
+    travel::chrome(parent);
     parent.spawn((Node { position_type: PositionType::Absolute, left: px(6), right: px(6), top: px(6),
         column_gap: px(4), padding: UiRect::all(px(4)), ..default() },
         windows::KeepsPress, BackgroundColor(theme::SCRIM), ZIndex(10))).with_children(|row| {
@@ -424,6 +427,38 @@ mod tests {
         let typing = app.world().resource::<Typing>();
         assert!(!typing.has(Holder::MapSearch) && typing.escape_taken());
         assert_eq!(app.world().resource::<MapView>().query, "guard");
+    }
+
+    #[test]
+    fn each_search_box_takes_the_words_typed_in_it() {
+        // An app: the keyboard's events, read into the box that has the focus.
+        let mut app = crate::testing::app();
+        app.add_message::<KeyboardInput>()
+            .init_resource::<ButtonInput<Key>>()
+            .add_systems(Update, input);
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::MapSearch, true);
+        for (field, words) in [
+            (SearchBox::Names, "guard"),
+            (SearchBox::Landmark, "camp"),
+            (SearchBox::Zones, "west"),
+        ] {
+            app.world_mut().resource_mut::<MapView>().field = field;
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::KeyG,
+                logical_key: Key::Character(words.into()),
+                text: Some(words.into()),
+                state: bevy::input::ButtonState::Pressed,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+        let world = app.world();
+        assert_eq!(world.resource::<MapView>().query, "guard");
+        assert_eq!(world.resource::<landmarks::Landmarks>().draft, "camp");
+        assert_eq!(world.resource::<travel::Travel>().query, "west");
     }
 
     #[test]

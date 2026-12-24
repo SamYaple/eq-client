@@ -5,6 +5,7 @@ use crate::{
     chat::ChatState,
     map::{
         MapCanvas, MapControl, MapView,
+        panel::OpenPanel,
         walk::{Action, Goal, MapWalk, actions, button, marker_for_test, pick, update},
     },
     motion::Controls,
@@ -27,21 +28,27 @@ use std::{sync::atomic::AtomicBool, time::Instant};
 
 /// A zone with a built mesh, where the player at its middle has turned the
 /// option on and no script runs.
-struct Walker {
-    app: App,
+pub(super) struct Walker {
+    pub(super) app: App,
     now: u64,
 }
 
 impl Walker {
     fn new() -> Self {
         let mut app = pending_walk();
-        app.world_mut().remove_resource::<Script>();
         let (mesh, _) =
             NavMesh::build(&floor(), &Settings::walker(6.0), 1, &AtomicBool::new(false)).unwrap();
         app.world_mut()
             .resource_mut::<ZoneNavMesh>()
             .complete_for_test(Some(mesh));
+        Self::over(app)
+    }
+
+    /// The player of this app, whose zone's mesh is built.
+    pub(super) fn over(mut app: App) -> Self {
+        app.world_mut().remove_resource::<Script>();
         app.init_resource::<MapWalk>()
+            .init_resource::<OpenPanel>()
             .init_resource::<Controls>()
             .init_resource::<crate::navigation::NavigationKeys>()
             .add_systems(
@@ -59,7 +66,7 @@ impl Walker {
         walker
     }
 
-    fn option(&mut self, on: bool) {
+    pub(super) fn option(&mut self, on: bool) {
         self.app
             .world_mut()
             .resource_mut::<OptionsState>()
@@ -68,21 +75,31 @@ impl Walker {
             .set(Fix::WalkFromMap, on);
     }
 
-    fn frame(&mut self) {
+    pub(super) fn frame(&mut self) {
         self.now += 10;
         frame_at(&mut self.app, self.now);
     }
 
-    fn map(&self) -> &MapWalk {
+    pub(super) fn map(&self) -> &MapWalk {
         self.app.world().resource()
     }
 
-    fn ask(&mut self, goal: Goal) {
+    pub(super) fn ask(&mut self, goal: Goal) {
         self.app.world_mut().resource_mut::<MapWalk>().ask(goal);
         self.frame();
     }
 
-    fn until(&mut self, done: impl Fn(&Self) -> bool) {
+    /// The player holds a key down.
+    pub(super) fn hold(&mut self, key: KeyCode) {
+        let world = self.app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        native_key(&mut self.app, window, key, true);
+    }
+
+    pub(super) fn until(&mut self, done: impl Fn(&Self) -> bool) {
         let began = Instant::now();
         while !done(self) {
             assert!(
@@ -112,7 +129,7 @@ impl Walker {
         testing::place(&mut world.resource_mut::<OnlineState>(), position);
     }
 
-    fn said(&self) -> Vec<String> {
+    pub(super) fn said(&self) -> Vec<String> {
         self.app
             .world()
             .resource::<ChatState>()
@@ -123,11 +140,11 @@ impl Walker {
             .collect()
     }
 
-    fn last_said(&self) -> String {
+    pub(super) fn last_said(&self) -> String {
         self.said().pop().unwrap_or_default()
     }
 
-    fn walking(&self) -> bool {
+    pub(super) fn walking(&self) -> bool {
         self.app.world().contains_resource::<Script>()
     }
 }
@@ -168,13 +185,7 @@ fn the_players_own_movement_key_ends_the_walk() {
     let mut walker = Walker::new();
     walker.ask(Goal::Spot(SPOT));
     walker.until(|walker| !walker.map().points().is_empty());
-    let window = walker
-        .app
-        .world_mut()
-        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
-        .single(walker.app.world())
-        .unwrap();
-    native_key(&mut walker.app, window, KeyCode::KeyW, true);
+    walker.hold(KeyCode::KeyW);
     walker.until(|walker| !walker.map().active());
     assert_eq!(walker.last_said(), "You stop walking.");
     assert!(!walker.walking());

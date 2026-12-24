@@ -1,9 +1,10 @@
 //! A zone's entry, prepared off the frame thread: its assets, the player's
 //! model and body, the scene drawn from them, and their collision, terrain
 //! and cover.
+mod warmup;
 use crate::character::PreparedCharacter;
 use crate::scene_collision::{
-    BareTerrain, Collision, TerrainSurface, collision_triangles, collision_world,
+    BareTerrain, Collision, TerrainSurface, attach_zone, collision_triangles,
 };
 use crate::staged::Staged;
 use crate::static_scene::StaticScene;
@@ -11,6 +12,7 @@ use bevy::prelude::*;
 use eq_client_assets::{ZoneAsset, characters::CharacterAsset, regions::ZoneRegions};
 use eq_client_core::render_position;
 use eq_client_movement::PlayerBody;
+pub use warmup::{ReadAhead, Warmup};
 
 /// The zone to show and the player to stand in it.
 pub struct Entry {
@@ -158,6 +160,8 @@ pub fn layout(choices: &eq_client_core::qol::Settings) -> eq_client_assets::Zone
 /// The installation and ordered texture packs used by one background read.
 #[derive(Clone, Copy)]
 pub struct SceneSource<'a> {
+    /// The current preview or destination hint, never a player or scene.
+    pub read_ahead: Option<&'a ReadAhead>,
     /// Original zone, character and collision files.
     pub directory: &'a std::path::Path,
     /// Read-only overrides in increasing priority.
@@ -170,7 +174,13 @@ pub struct SceneSource<'a> {
 }
 
 impl SceneSource<'_> {
-    fn zone(self, name: &str) -> Result<ZoneAsset, String> {
+    fn zone(self, name: &str, usage: warmup::Use) -> Result<ZoneAsset, String> {
+        if let Some(asset) = self
+            .read_ahead
+            .and_then(|read| read.read(self, name, usage))
+        {
+            return Ok(asset);
+        }
         read_textures(self.packs, |ids| {
             eq_client_assets::load_zone_with_graphics(self.directory, name, self.layout, ids)
         })
@@ -239,7 +249,7 @@ impl Entry {
         generation: eq_client_core::player_models::Generation,
         session: u64,
     ) -> Result<Self, String> {
-        let zone = source.zone(zone_name)?;
+        let zone = source.zone(zone_name, warmup::Use::Admission)?;
         let directory = source.directory;
         let model = eq_client_core::races::model(player.race, player.gender);
         let character = model.and_then(|model| match source.character(zone_name, model) {
@@ -322,7 +332,7 @@ impl Entry {
         (race, gender): (u32, u8),
         source: SceneSource<'_>,
     ) -> Result<Self, String> {
-        let zone = source.zone(zone_name)?;
+        let zone = source.zone(zone_name, warmup::Use::Preview)?;
         let character = eq_client_core::races::model(race, u32::from(gender))
             .ok_or_else(|| format!("No model for race {race}"))
             .and_then(|model| {
@@ -354,6 +364,10 @@ impl Entry {
     /// thread installs as it shows the entry.
     #[must_use]
     pub fn prepare(self, preparing: Preparing, mut staged: Staged) -> PreparedEntry {
+        // Only the background entry loader retains indices between visits.
+        // Match final faces, including placements, after layout selection.
+        static INDICES: std::sync::LazyLock<eq_client_core::movement::TerrainCache> =
+            std::sync::LazyLock::new(eq_client_core::movement::TerrainCache::default);
         let Preparing {
             navmesh,
             titanium_swimming,
@@ -361,18 +375,24 @@ impl Entry {
         } = preparing;
         let triangles = collision_triangles(&self.zone);
         let bare = if triangles.len() > self.zone.collision.len() {
-            eq_client_core::movement::ZoneTerrain::new(&self.zone.collision)
+            INDICES
+                .bare(&self.zone.collision)
                 .map(BareTerrain)
                 .inspect_err(|error| warn!("Could not index zone terrain: {error}"))
                 .ok()
         } else {
             None
         };
-        let navmesh = navmesh.then(|| triangles.clone());
+        let index = INDICES.world(&triangles);
+        let navmesh = navmesh.then_some(triangles);
         let swim_origin = titanium_swimming.then_some(self.body.feet_offset);
-        let collision = Collision(collision_world(&self.zone, triangles, swim_origin));
+        let collision = Collision(attach_zone(&self.zone, index, swim_origin));
         let terrain = TerrainSurface::from_primitives(&self.zone.primitives);
-        let cover = crate::weather::Cover::of(&self.zone);
+        let cover = crate::weather::Cover(
+            INDICES
+                .world(&crate::weather::Cover::triangles(&self.zone))
+                .ok(),
+        );
         let bounds = self.zone.bounds();
         log_left_out(&self.zone);
         let zone_name = self.zone.short_name.clone();

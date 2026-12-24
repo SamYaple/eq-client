@@ -201,6 +201,7 @@ fn a_zone_that_marks_no_liquid_still_moves_its_body_sphere() {
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),
+        prepared_textures: eq_client_assets::prepared::Textures::default(),
         objects_unplaced: 0,
         object_skins_skipped: 0,
         object_lights_skipped: 0,

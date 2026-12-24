@@ -18,7 +18,6 @@ pub(crate) struct WatchState {
     pub(crate) revision: u64,
     pub(super) names: Watches,
     pub(super) last_alert: String,
-    pub(super) list_open: bool,
     dirty: bool,
     store: Store,
     tracker: Tracker,

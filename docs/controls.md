@@ -424,8 +424,21 @@ your own height. On a spot where nobody can stand, such as a tree or a wall, the
 walk ends at the nearest place beside it, up to 20 units away. A character is walked up to where they stood as the walk
 began; it does not follow them.
 
-Any movement key ends the walk, and so do **Stop Walking** on the map and
-leaving the zone. Chat, windows, the camera and switching to another
+**Travel to...** on the map's toolbar walks to another zone. It lists the zones
+your character can walk to from here, and typing part of a name also finds the
+others you have installed. Select one to see which zones the way goes through, then click
+**Walk there**. You stop just inside the zone, at whichever entrance the way
+came through; from there, right-click the map to walk on to an exact spot. If no
+way is known, the panel says so before you set out. The client knows a way from the
+exits the server listed in zones you visited before, and from the labels of your
+installed maps, such as "to North Karana". A label counts only if the other zone's
+map does not contradict it, and one that notes a boat, a translocator or something to
+click does not count. It boards no boats and uses no other
+player's teleport. Should a zone line on the way turn out to be out of reach, your
+character looks for another way, and chat says so if there is none.
+
+Any movement key ends the walk, and so does **Stop Walking** on the map. Leaving the
+zone ends a walk within one zone, but not one to another zone. Chat, windows, the camera and switching to another
 application don't. Hold the right mouse button to look around you as you walk;
 let go and the view comes back behind you. Both mouse buttons together run your
 character along the view, so they end the walk too. Chat says when you arrive, or why you stopped. You must be

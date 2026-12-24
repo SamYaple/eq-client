@@ -73,7 +73,8 @@ pub(super) fn finished(mut frame: Frame<'_, '_, '_>, step: &Step, since: Duratio
         script.owns_input = false;
     }
     script.route = None;
-    if walking::is_step(step) {
+    // A crossing of a journey is not the end of it.
+    if walking::is_step(step) && script.journey.is_none() {
         script.map_walk = false;
     }
     script.walk_scope = None;

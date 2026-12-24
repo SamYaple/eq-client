@@ -21,6 +21,10 @@ impl Cover {
     /// Built with the zone's collision, off the render thread.
     #[must_use]
     pub fn of(zone: &ZoneAsset) -> Self {
+        Self(CollisionWorld::new(Self::triangles(zone)).ok())
+    }
+
+    pub(crate) fn triangles(zone: &ZoneAsset) -> Vec<[[f32; 3]; 3]> {
         let mut triangles = drawn_triangles(&zone.primitives, Mat4::IDENTITY);
         for object in &zone.objects {
             if let Some(model) = zone.models.get(object.model) {
@@ -28,7 +32,7 @@ impl Cover {
                 triangles.extend(drawn_triangles(&model.primitives, transform));
             }
         }
-        Self(CollisionWorld::new(triangles).ok())
+        triangles
     }
 }
 

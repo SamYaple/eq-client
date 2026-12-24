@@ -10,11 +10,13 @@ mod labels;
 mod landmarks;
 mod motion;
 mod navigation;
+pub(crate) mod panel;
 mod picker;
 mod presentation;
 #[cfg(test)]
 mod preview;
 mod target;
+pub(crate) mod travel;
 pub(crate) mod walk;
 mod watch;
 mod window;
@@ -957,6 +959,8 @@ pub(crate) fn state(app: &mut App) {
         .init_resource::<find::Guide>()
         .init_resource::<walk::MapWalk>()
         .init_resource::<Landmarks>()
+        .init_resource::<panel::OpenPanel>()
+        .init_resource::<travel::Travel>()
         .init_resource::<labels::Dialog>();
 }
 
@@ -981,6 +985,7 @@ impl Plugin for MapPlugin {
                     landmark_actions,
                     target_input,
                     walk::actions,
+                    travel::actions,
                     walk::pick,
                 )
                     .chain()
@@ -1004,6 +1009,7 @@ impl Plugin for MapPlugin {
                     show_target,
                     present,
                     present_landmarks,
+                    travel::present,
                     walk::present,
                 )
                     .chain()
@@ -1288,6 +1294,7 @@ mod tests {
         crate::clicks::testing::install(app);
         app.init_resource::<WatchState>()
             .init_resource::<Landmarks>()
+            .init_resource::<panel::OpenPanel>()
             .init_resource::<crate::keys::Typing>()
             .add_systems(Update, control_actions.before(load))
             .add_systems(Update, update_controls.after(draw));
@@ -1305,7 +1312,11 @@ mod tests {
             .unwrap()
             .0;
         crate::clicks::testing::click(app, toggle);
-        assert!(app.world().resource::<WatchState>().list_open);
+        assert!(
+            app.world()
+                .resource::<panel::OpenPanel>()
+                .is(panel::Panel::Tracked)
+        );
     }
 
     #[test]

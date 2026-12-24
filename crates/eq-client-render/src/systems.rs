@@ -99,6 +99,7 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<item_models::ItemLibrary>()
         .init_resource::<projectiles::Flights>()
         .init_resource::<outfit::Wardrobe>()
+        .init_resource::<eq_client_world::zone::Warmup>()
         .init_resource::<select_preview::Preview>()
         .init_resource::<select_preview::History>()
         .init_resource::<windows::DragState>()

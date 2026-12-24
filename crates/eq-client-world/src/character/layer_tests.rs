@@ -144,14 +144,14 @@ fn a_kick_a_hit_and_a_model_without_an_upper_body_move_the_whole_body() {
 /// How the older controller stands goes by the last clip (0x45010d), and
 /// legs that stop under a swing of the arms stand ready.
 #[test]
-fn a_stop_during_a_swing_stands_ready_and_one_after_it_relaxed() {
+fn a_stop_during_a_swing_stands_ready_and_one_long_after_it_relaxed() {
     let model = || CharacterAsset::testing_animations(&["L01", "L02", "P08"]).testing_upper_body();
     let mut fight = Fight::new(model());
     fight.frames(8, true).plays(5).frames(4, true);
     assert!(fight.character().over_legs);
     fight.frames(24, false);
     assert_eq!(fight.character().clip.0, STANDING_CLIP);
-    // The swing over, the run goes on and is the last clip.
-    fight.plays(5).frames(30, true).frames(8, false);
+    // The run goes on past the swing's ten seconds and is the last clip.
+    fight.plays(5).frames(405, true).frames(8, false);
     assert_eq!(fight.character().clip.0, stance::RELAXED_CLIP);
 }

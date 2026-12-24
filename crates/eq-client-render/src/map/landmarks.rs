@@ -1,6 +1,10 @@
 //! Personal map locations. Stored coordinates are either entered explicitly
 //! or copied from the local player's current displayed position.
-use super::{MapMotion, MapView, controls::SearchBox, watch::WatchState};
+use super::{
+    MapMotion, MapView,
+    controls::SearchBox,
+    panel::{OpenPanel, Panel},
+};
 use crate::keys::Holder;
 use crate::{
     keys::Typing,
@@ -35,7 +39,6 @@ pub(crate) struct Landmarks {
     selected: Option<String>,
     status: String,
     pub(super) draft: String,
-    pub(super) open: bool,
     revision: u64,
 }
 
@@ -130,7 +133,7 @@ pub(crate) fn follow(
     online: Res<OnlineState>,
     view: Res<MapView>,
     mut typing: ResMut<Typing>,
-    mut state: ResMut<Landmarks>,
+    (mut state, mut open): (ResMut<Landmarks>, ResMut<OpenPanel>),
     real: crate::real_clock::RealClock,
 ) {
     let state = state.bypass_change_detection();
@@ -165,7 +168,7 @@ pub(crate) fn follow(
         typing.set(Holder::MapSearch, false);
     }
     state.scope = scope;
-    state.open = false;
+    open.close(Panel::Landmarks);
     state.draft.clear();
     state.selected = None;
     state.status.clear();
@@ -215,17 +218,14 @@ pub(crate) fn actions(
     motion: Res<MapMotion>,
     mut view: ResMut<MapView>,
     mut state: ResMut<Landmarks>,
-    mut watches: ResMut<WatchState>,
+    mut open: ResMut<OpenPanel>,
     real: crate::real_clock::RealClock,
 ) {
     let state = &mut *state;
     for action in clicks.iter() {
         if matches!(action, Action::Toggle) {
-            state.open = !state.open;
-            if state.open {
-                watches.list_open = false;
-            }
-        } else if state.open && online.world().in_world() {
+            open.toggle(Panel::Landmarks);
+        } else if open.is(Panel::Landmarks) && online.world().in_world() {
             match action {
                 Action::Save if state.writable() => {
                     if let Some((name, point)) = draft(&state.draft, motion.player(online.world()))
@@ -377,9 +377,11 @@ mod tests {
             assert_eq!(state.places, places);
             assert!(state.writable());
             state.draft = "Unfinished".into();
-            state.open = true;
             state.selected = Some("Inn".into());
         }
+        app.world_mut()
+            .resource_mut::<OpenPanel>()
+            .toggle(Panel::Landmarks);
         session::news(
             &mut app.world_mut().resource_mut::<OnlineState>(),
             [server("Second")],
@@ -388,7 +390,7 @@ mod tests {
         let state = app.world().resource::<Landmarks>();
         assert!(state.places.is_empty());
         assert_eq!(state.draft, "");
-        assert!(!state.open);
+        assert!(!app.world().resource::<OpenPanel>().is(Panel::Landmarks));
         assert!(state.selected.is_none());
         session::news(
             &mut app.world_mut().resource_mut::<OnlineState>(),

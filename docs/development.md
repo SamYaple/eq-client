@@ -262,6 +262,16 @@ networking feature is not integrated merely because its upstream README changed.
 The resolved policy and runtime capabilities are the authority; see
 [Support](../SUPPORT.md).
 
+To build against a local checkout of eq-network, add this to the workspace's
+`Cargo.toml`, with your own path. Commit neither that nor the `Cargo.lock` it
+changes, and leave out `--locked` meanwhile:
+
+```toml
+[patch."https://github.com/eq-p99-tools/eq-network"]
+eq-network = { path = "../eq-network/crates/eq-network" }
+eq-network-game = { path = "../eq-network/crates/eq-network-game" }
+```
+
 ## Documentation ownership
 
 Keep the root README a short starting point. User workflows belong in the linked

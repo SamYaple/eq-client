@@ -565,7 +565,11 @@ fn exit_app(destination: PlaceDestination, mapped: bool) -> App {
 }
 
 /// The same with a zone line between those two places on the X axis.
-pub(super) fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) -> App {
+pub(in crate::script) fn exit_app_with(
+    destination: PlaceDestination,
+    mapped: bool,
+    line: [f32; 2],
+) -> App {
     let mut app = pending_walk();
     {
         let mut online = app.world_mut().resource_mut::<OnlineState>();
@@ -689,7 +693,7 @@ fn a_zone_exit_uses_local_authored_floor_then_replans_on_map_invalidation() {
 }
 
 /// Puts the player of an exit walk's app at `x` and `z` on the floor.
-pub(super) fn stand_at(app: &mut App, x: f32, z: f32) {
+pub(in crate::script) fn stand_at(app: &mut App, x: f32, z: f32) {
     let at = Vec3::new(x, 3.75, z);
     let world = app.world_mut();
     testing::place(

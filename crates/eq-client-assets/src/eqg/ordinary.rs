@@ -150,6 +150,7 @@ impl<'a> Read<'a> {
             sky_light: None,
             own_ambient: [0.0; 3],
             textures: Vec::new(),
+            prepared_textures: crate::prepared::Textures::default(),
             models: Vec::new(),
             objects: Vec::new(),
             objects_unplaced: 0,

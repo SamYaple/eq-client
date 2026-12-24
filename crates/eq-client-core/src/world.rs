@@ -1891,14 +1891,15 @@ impl ClientWorld {
         }
         // A refused transfer resumes this same admission. Retain its revision
         // while suspended so later input changes can still be reported.
-        self.moving.suspend(matches!(
+        let resumable = matches!(
             reason,
             Reset::Zoning { .. }
                 | Reset::Lost {
                     ended: false,
                     transferring: true
                 }
-        ));
+        );
+        self.moving.suspend(resumable);
         // Reset invalidates projections even when it retains part of the old world.
         self.skills_revision = self.skills_revision.wrapping_add(1);
         self.training_revision = self.training_revision.wrapping_add(1);
@@ -1909,7 +1910,10 @@ impl ClientWorld {
         self.replace_target(Target::default());
         self.reading = None;
         self.task_offer = None;
-        self.task_journal = crate::tasks::TaskJournal::default();
+        // The session lists the whole journal only at an admission.
+        if !resumable {
+            self.task_journal = crate::tasks::TaskJournal::default();
+        }
         self.consents.withdraw();
         self.popup.withdraw();
         self.player_inspection = None;

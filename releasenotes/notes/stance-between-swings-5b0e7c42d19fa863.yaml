@@ -1,5 +1,5 @@
 features:
-  - "Characters now stay ready to fight between swings, as in the original: after a swing, a hit or a spell they keep their fighting stance until an idle move relaxes them, which comes after about 17 seconds on average. Nobody relaxes while your own auto attack is on."
+  - "Characters now stay ready to fight between swings. They keep their fighting stance for at least ten seconds after a swing, and then until an idle move relaxes them, which can take a minute. After a hit or a spell it can come sooner. Nobody relaxes while your own auto attack is on."
   - "Characters standing around now make small idle moves, with the creatures' idle sounds that go with them."
 fixes:
   - "Emotes that the older player models have in a separate file of the original client now play."

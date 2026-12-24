@@ -209,6 +209,51 @@ pub(crate) fn current_listed(online: &OnlineState) -> Option<Listed> {
     ))
 }
 
+impl Preview {
+    /// Prepare only the scenery for reuse. The listed character and remembered
+    /// position are for this preview alone.
+    fn start(
+        &mut self,
+        scene: &mut super::zone::Scene,
+        settings: &crate::ViewerConfig,
+        (directory, zone, layout): (std::path::PathBuf, String, eq_client_assets::ZoneLayout),
+        look: eq_client_core::CharacterLook,
+        position: Option<eq_client_core::WorldPosition>,
+    ) {
+        let job = self.job;
+        let packs = self.packs.clone();
+        let read_ahead = scene
+            .warmup()
+            .map(|read| read.preview(&directory, &zone, layout, &packs));
+        let staged = scene.stage();
+        let preparing = super::zone::Preparing {
+            terrain_only: settings.terrain_only,
+            ..Default::default()
+        };
+        self.loading.start(job, move || {
+            let source = eq_client_world::zone::SceneSource {
+                read_ahead: read_ahead.as_ref(),
+                directory: &directory,
+                packs: &packs,
+                layout,
+                archives: &eq_client_assets::characters::CharacterArchives::default(),
+            };
+            super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
+                let appearance = Look {
+                    race: look.race,
+                    appearance: look.appearance,
+                };
+                Loaded {
+                    entry: entry.prepare(preparing, staged),
+                    look: appearance,
+                    zone,
+                    position,
+                }
+            })
+        });
+    }
+}
+
 /// Loads the highlighted character's zone and model off the frame when the
 /// highlight changes, and stands the character in it once loaded. Leaving
 /// the screen leaves the scene for the zone's admission to replace.
@@ -245,33 +290,13 @@ pub(super) fn show(
                     &zone,
                 )
             });
-        let job = preview.job;
-        let packs = preview.packs.clone();
-        let staged = scene.stage();
-        let preparing = super::zone::Preparing {
-            terrain_only: settings.0.terrain_only,
-            ..Default::default()
-        };
-        preview.loading.start(job, move || {
-            let source = eq_client_world::zone::SceneSource {
-                directory: &directory,
-                packs: &packs,
-                layout,
-                archives: &eq_client_assets::characters::CharacterArchives::default(),
-            };
-            super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
-                let appearance = Look {
-                    race: look.race,
-                    appearance: look.appearance,
-                };
-                Loaded {
-                    entry: entry.prepare(preparing, staged),
-                    look: appearance,
-                    zone,
-                    position,
-                }
-            })
-        });
+        preview.start(
+            &mut scene,
+            &settings.0,
+            (directory, zone, layout),
+            look,
+            position,
+        );
     }
     if preview.wanted.is_none() {
         preview.shown = None;
