@@ -394,8 +394,50 @@ impl PolygonSearch {
         self.expanded
     }
 
+    /// Estimate several approaches in a single outward search. With zero
+    /// heuristic weight the reference point only guides where an edge is
+    /// crossed. Charge the final stretch separately for each destination,
+    /// even when two of them share a polygon.
+    pub fn order_goals(mut self, mesh: &NavMesh, goals: &mut [Vec3], cancelled: impl Fn() -> bool) {
+        let points: Vec<_> = goals
+            .iter()
+            .copied()
+            .map(|point| (point, mesh.locate(point).map(|(id, _)| id)))
+            .collect();
+        let mut left: HashSet<_> = points.iter().filter_map(|(_, id)| *id).collect();
+        while !left.is_empty() {
+            if cancelled() {
+                return;
+            }
+            if !matches!(self.advance_toward(mesh, 500, None), Corridor::Searching) {
+                break;
+            }
+            left.retain(|id| !self.done.contains(id));
+        }
+        let estimate = |&(goal, id): &(Vec3, Option<u32>)| {
+            let id = id?;
+            let &(cost, at, _) = self.best.get(&id)?;
+            let toll = self.areas.cost(at, goal)?;
+            Some(cost + at.distance(goal) * ground_cost(mesh, id) + toll)
+        };
+        // Stable: equal estimates and the remaining unmapped places retain
+        // their previous distance order.
+        let mut priced: Vec<_> = points
+            .into_iter()
+            .map(|point| (estimate(&point).unwrap_or(f32::INFINITY), point.0))
+            .collect();
+        priced.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (goal, (_, point)) in goals.iter_mut().zip(priced) {
+            *goal = point;
+        }
+    }
+
     /// Expands up to `budget` polygons.
     pub fn advance(&mut self, mesh: &NavMesh, budget: usize) -> Corridor {
+        self.advance_toward(mesh, budget, Some(self.to))
+    }
+
+    fn advance_toward(&mut self, mesh: &NavMesh, budget: usize, target: Option<u32>) -> Corridor {
         for _ in 0..budget.max(1) {
             let Some(Open(_, at)) = self.open.pop() else {
                 return Corridor::Failed;
@@ -405,7 +447,7 @@ impl PolygonSearch {
             if cost + self.ahead(point) > self.limit {
                 continue;
             }
-            if at == self.to {
+            if Some(at) == target {
                 return Corridor::Found(self.edges(mesh));
             }
             if !self.done.insert(at) {
@@ -465,7 +507,7 @@ impl PolygonSearch {
                     };
                     toll += over;
                 }
-                let onward = if to == self.to {
+                let onward = if Some(to) == target {
                     let Some(last) = self.areas.cost(entry, self.goal) else {
                         refused = edge;
                         continue;

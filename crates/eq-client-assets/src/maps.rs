@@ -303,9 +303,9 @@ impl ZoneMap {
                 continue;
             }
             let written = std::fs::create_dir_all(&folder).and_then(|()| {
-                std::fs::write(
-                    folder.join(format!("{zone}_{layer}.txt")),
-                    latin1_bytes(&self.layer_text(u32::from(layer))),
+                replace(
+                    &folder.join(format!("{zone}_{layer}.txt")),
+                    &self.layer_text(u32::from(layer)),
                 )
             });
             if first.is_ok() {
@@ -346,6 +346,23 @@ fn latin1_bytes(text: &str) -> Vec<u8> {
     text.chars()
         .map(|letter| u8::try_from(u32::from(letter)).unwrap_or(b'?'))
         .collect()
+}
+
+/// Puts a new file in `file`'s place in one step. A crash or a full disk
+/// leaves the old one as it was, and a hard link to that keeps its text.
+fn replace(file: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let mut staged = std::fs::File::create_new(&temp)?;
+    let result = staged
+        .write_all(&latin1_bytes(text))
+        .and_then(|()| staged.sync_all());
+    drop(staged);
+    let result = result.and_then(|()| std::fs::rename(&temp, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
 }
 
 /// A colour channel or size written as a number.
@@ -424,7 +441,14 @@ mod tests {
         std::fs::create_dir_all(folder.join("maps")).unwrap();
         std::fs::write(folder.join("maps").join("inside.txt"), "base kept\n").unwrap();
         std::fs::write(folder.join("maps").join("inside_3.txt"), "replaced\n").unwrap();
+        // A second name for that file, to see whether it is written over.
+        std::fs::hard_link(folder.join("maps/inside_3.txt"), folder.join("old.txt")).unwrap();
         map.save(&folder, "inside").unwrap();
+        assert_eq!(
+            std::fs::read(folder.join("old.txt")).unwrap(),
+            b"replaced\n"
+        );
+        assert_eq!(std::fs::read_dir(folder.join("maps")).unwrap().count(), 4);
         let read = |name: &str| std::fs::read_to_string(folder.join("maps").join(name)).unwrap();
         assert_eq!(read("inside.txt"), "base kept\n");
         assert_eq!(read("inside_1.txt"), map.layer_text(1));

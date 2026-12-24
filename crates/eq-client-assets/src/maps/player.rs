@@ -1,11 +1,7 @@
 //! Only the player's own toolbar layers can be saved in pack mode.
-use super::{ZoneMap, latin1, latin1_bytes};
+use super::{ZoneMap, latin1, replace};
 use crate::pack_paths as packs;
-use std::{
-    fs,
-    io::{self, Write as _},
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 fn existing(path: &Path) -> io::Result<bool> {
     match packs::metadata(path) {
@@ -48,17 +44,7 @@ pub(super) fn save(map: &ZoneMap, maps: &Path, zone: &str) -> io::Result<()> {
         if !existing(&file)? && text.is_empty() {
             continue;
         }
-        // Replace the entry rather than writing through a possible hard link.
-        let temp = file.with_extension(format!("{}.tmp", std::process::id()));
-        let mut staged = fs::File::create_new(&temp)?;
-        let result = staged
-            .write_all(&latin1_bytes(&text))
-            .and_then(|()| staged.sync_all());
-        drop(staged);
-        if let Err(error) = result.and_then(|()| fs::rename(&temp, &file)) {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
+        replace(&file, &text)?;
     }
     Ok(())
 }

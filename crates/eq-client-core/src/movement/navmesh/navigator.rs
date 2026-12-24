@@ -75,6 +75,42 @@ impl MeshNavigator {
         Self { mesh }
     }
 
+    /// Try the cheaper ground approaches first when choosing a zone exit.
+    /// This changes only the order of the candidates. Each still needs a
+    /// full route search, including any water or local repairs on the way.
+    pub fn order_exits(
+        &self,
+        world: &CollisionWorld,
+        request: SearchRequest,
+        points: &mut [Vec3],
+        cancelled: impl Fn() -> bool,
+    ) {
+        if points.len() < 2 || cancelled() {
+            return;
+        }
+        let Some((from, _)) = self.mesh.locate(request.start) else {
+            return;
+        };
+        let Some(goal) = points
+            .iter()
+            .find_map(|&at| self.mesh.locate(at).map(|(id, _)| (at, id)))
+        else {
+            return;
+        };
+        let search = MeshSearch::new(Arc::clone(&self.mesh), request);
+        let request = &search.request;
+        PolygonSearch::new(
+            (request.start, from),
+            goal,
+            0.0,
+            search.areas(world, &request.doors),
+            request.ledges,
+        )
+        .with_ground_links(search.links(world, &request.doors))
+        .with_lifts(Arc::clone(&request.lifts))
+        .order_goals(&self.mesh, points, cancelled);
+    }
+
     #[cfg(test)]
     pub(super) fn mesh(&self) -> &NavMesh {
         &self.mesh
@@ -108,6 +144,29 @@ impl MeshNavigator {
     }
 }
 
+impl NavMesh {
+    fn onto_grid(&self, world: &CollisionWorld, request: &SearchRequest) -> Option<PathSearch> {
+        if self.locate(request.start).is_some()
+            || request.swims.is_some() && world.floats_at(request.start, request.height).is_some()
+        {
+            return None;
+        }
+        Some(
+            PathSearch::outward(request.start, request.low_height())
+                .with_max_expansions(LOCAL_EXPANSIONS)
+                .with_doors(request.doors.clone())
+                .with_drops(request.ledges.down)
+                .with_body(request.body),
+        )
+    }
+
+    fn back_on(&self, world: &CollisionWorld, at: Vec3) -> bool {
+        self.locate(at)
+            .is_some_and(|(_, floor)| (at.y - floor).abs() <= MAX_GROUNDED_STEP)
+            && world.support(at).is_some()
+    }
+}
+
 impl Navigator for MeshNavigator {
     fn search(&self, request: SearchRequest) -> Box<dyn RouteSearch> {
         match request.scope {
@@ -122,9 +181,7 @@ struct MeshSearch {
     mesh: Arc<NavMesh>,
     request: SearchRequest,
     stage: Stage,
-    /// The partial grid path and how many of its steps lead to the start
-    /// of the way onward. Keep the rest in case that way fails.
-    approach: Option<(Walked, usize)>,
+    approach: Option<Approach>,
     /// The legs that stood so far.
     walked: Walked,
     /// Where the walker's own body came to on them.
@@ -181,8 +238,18 @@ struct MeshSearch {
     expanded: usize,
 }
 
+/// A way to the first leg over the mesh. If the rest of the walk fails,
+/// a local search still has the full grid to try from its start. A full
+/// search has only its original partial way left.
+struct Approach {
+    grid: Walked,
+    steps: usize,
+    from_local: Option<Vec3>,
+}
+
 enum Stage {
     Start,
+    Joining(Box<PathSearch>),
     /// The polygon search, and the way through doors it is to beat.
     Polygons(Box<PolygonSearch>, Option<Rival>),
     Legs {
@@ -319,25 +386,42 @@ fn legs(
 /// when the straight way past it keeps the route's room from the mesh's
 /// outline, stays within the cost of the bends along the ground and
 /// passes no door the way through the corner didn't.
-fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3>) -> Vec<Vec3> {
+pub(super) fn straightened(
+    mesh: &NavMesh,
+    areas: &Areas,
+    from: Vec3,
+    corners: Vec<Vec3>,
+) -> Vec<Vec3> {
     // How many corners ahead a straight way is looked for, to keep a long
     // winding way's work short.
     const AHEAD: usize = 16;
     let toll = |a: Vec3, b: Vec3| areas.cost(a, b);
+    if corners.len() < 2 {
+        return corners;
+    }
+    // Measure each leg once, on the same floor as the shortcut. If a
+    // funnel edge is too tight for a straight crossing, keep its estimate.
+    let legs: Vec<_> = std::iter::once(from)
+        .chain(corners.iter().copied())
+        .zip(&corners)
+        .map(|(a, &b)| {
+            let cost = straight(mesh, a, b).map_or_else(|| step_cost(a, b), |(_, cost)| cost);
+            (cost, toll(a, b).unwrap_or(0.0))
+        })
+        .collect();
+    let mut kept = Vec::new();
     let mut at = 0;
-    while at + 1 < corners.len() {
-        let before = if at == 0 { from } else { corners[at - 1] };
+    let mut before = from;
+    while at < corners.len() {
         // The farthest corner the way can make straight for.
-        let straight = (at + 1..corners.len().min(at + 1 + AHEAD))
+        let to = (at + 1..corners.len().min(at + 1 + AHEAD))
             .rev()
             .find(|&next| {
                 let mut paid = 0.0;
                 let mut cost = 0.0;
-                let mut last = before;
-                for &corner in &corners[at..=next] {
-                    paid += toll(last, corner).unwrap_or(0.0);
-                    cost += step_cost(last, corner);
-                    last = corner;
+                for &(length, charge) in &legs[at..=next] {
+                    paid += charge;
+                    cost += length;
                 }
                 toll(before, corners[next]).is_some_and(|toll| toll <= paid)
                     && straight(mesh, before, corners[next]).is_some_and(|(crossed, direct)| {
@@ -347,13 +431,13 @@ fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3
                                     .windows(2)
                                     .any(|pair| areas.refused.contains(&(pair[0], pair[1]))))
                     })
-            });
-        if let Some(next) = straight {
-            corners.drain(at..next);
-        }
-        at += 1;
+            })
+            .unwrap_or(at);
+        before = corners[to];
+        kept.push(before);
+        at = to + 1;
     }
-    corners
+    kept
 }
 
 /// The corners of a way from `from`, with one more wherever a leg cuts
@@ -537,7 +621,7 @@ impl MeshSearch {
             }
             None => (),
         }
-        if let Some((grid, steps)) = &self.approach {
+        if let Some(Approach { grid, steps, .. }) = &self.approach {
             walked.path.extend_from_slice(&grid.path[..*steps]);
             walked.passages.extend_from_slice(&grid.passages[..*steps]);
         }
@@ -627,17 +711,32 @@ impl MeshSearch {
         {
             return None;
         }
+        let approach = Approach {
+            grid: Walked {
+                path,
+                passages: grid.passages(),
+            },
+            steps: index + 1,
+            from_local: None,
+        };
+        let stage = self.join(world, approach, &why)?;
+        self.expanded += grid.searched().0;
+        Some(stage)
+    }
+
+    fn join(
+        &mut self,
+        world: &CollisionWorld,
+        approach: Approach,
+        why: &Fallback,
+    ) -> Option<Stage> {
+        let at = *approach.grid.path.get(approach.steps.checked_sub(1)?)?;
         let start = std::mem::replace(&mut self.request.start, at);
-        let Some(stage) = self.again(world, &why) else {
+        let Some(stage) = self.again(world, why) else {
             self.request.start = start;
             return None;
         };
-        self.expanded += grid.searched().0;
-        let approach = Walked {
-            path,
-            passages: grid.passages(),
-        };
-        self.approach = Some((approach, index + 1));
+        self.approach = Some(approach);
         self.walked = self.unwalked();
         Some(stage)
     }
@@ -654,12 +753,22 @@ impl MeshSearch {
     ) -> Stage {
         /// The most gaps one way lies behind.
         const MOST_GAPS: usize = 4;
-        // The grid already exhausted its search. If the way onward fails
-        // its checks, keep just the original partial walk.
-        if let Some((grid, steps)) = &mut self.approach {
-            *steps = grid.path.len();
+        // An unsuccessful local approach leaves the whole grid search
+        // available. A rejoin after that search can keep only its partial walk.
+        if let Some(approach) = &mut self.approach {
+            let Some(start) = approach.from_local else {
+                approach.steps = approach.grid.path.len();
+                self.walked = self.unwalked();
+                return Stage::Done(false);
+            };
+            // Retry from the actual start. The polygons reached from
+            // the end of the approach needn't be reachable from here.
+            self.request.start = start;
+            self.approach = None;
             self.walked = self.unwalked();
-            return Stage::Done(false);
+            self.body_at = start;
+            self.shut.clear();
+            reached = None;
         }
         if self.shores.is_none() && self.request.swims.is_some() && world.liquids.is_some() {
             self.shores = Some(self.mesh.shores(world, self.request.height));
@@ -685,6 +794,35 @@ impl MeshSearch {
             return stage;
         }
         self.fall_back(why)
+    }
+
+    /// An unmapped start needn't leave the whole walk to the grid. Seek
+    /// nearby mapped ground through actual steps in order of walking cost.
+    fn joining(
+        &mut self,
+        world: &CollisionWorld,
+        mut grid: Box<PathSearch>,
+        budget: usize,
+    ) -> Stage {
+        let before = grid.expanded();
+        let progress = grid.advance_until(world, budget, |_, at| self.mesh.back_on(world, at));
+        self.expanded += grid.expanded() - before;
+        match progress {
+            PathProgress::Searching => Stage::Joining(grid),
+            PathProgress::Failed => self.no_way(world, Fallback::OffMesh, None),
+            PathProgress::Found(path) => {
+                let approach = Approach {
+                    steps: path.len(),
+                    grid: Walked {
+                        path,
+                        passages: grid.passages(),
+                    },
+                    from_local: Some(self.request.start),
+                };
+                self.join(world, approach, &Fallback::OffMesh)
+                    .unwrap_or_else(|| self.no_way(world, Fallback::OffMesh, None))
+            }
+        }
     }
 
     /// The jumps over gaps from the polygons `known`.
@@ -921,6 +1059,16 @@ impl MeshSearch {
             self.request.reach = self.request.reach.min(REPAIR_REACH);
             self.request.goal_height = None;
             self.onto = Some((onto, goal));
+        }
+        // A gap at the start needn't send a dry walk looking for shores
+        // or jumps. Try the mapped way on foot before any of those.
+        if on_mesh
+            && self.off.is_none()
+            && self.hung.is_none()
+            && self.onto.is_none()
+            && let Some(grid) = self.mesh.onto_grid(world, &self.request)
+        {
+            return Stage::Joining(Box::new(grid));
         }
         let doors = self.request.doors.clone();
         match self.polygons(world, &doors) {
@@ -1543,13 +1691,14 @@ impl RouteSearch for MeshSearch {
             let left = budget.saturating_sub(self.expanded - began);
             let working = matches!(
                 self.stage,
-                Stage::Polygons(..) | Stage::Legs { .. } | Stage::Grid(_)
+                Stage::Polygons(..) | Stage::Legs { .. } | Stage::Grid(_) | Stage::Joining(_)
             );
             if working && left == 0 {
                 return PathProgress::Searching;
             }
             self.stage = match std::mem::replace(&mut self.stage, Stage::Done(false)) {
                 Stage::Start => self.start(aboard),
+                Stage::Joining(grid) => self.joining(world, grid, left),
                 Stage::Polygons(mut search, rival) => {
                     let before = search.expanded();
                     let progress = search.advance(&self.mesh, left);

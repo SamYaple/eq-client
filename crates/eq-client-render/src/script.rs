@@ -1697,7 +1697,12 @@ pub(super) fn guard_scope(
         )
         .collect();
     cancel_pointer_presses(pointer_presses, &mut buttons, &mut commands);
-    if let Some(reason) = &reason {
+    // A movement key can already have ended the run and cleared its
+    // crossing while removal of the script is still queued. Withdraw
+    // its input as usual, but keep the failure that ended it.
+    if let Some(reason) = &reason
+        && script.progress.phase != Phase::Failed
+    {
         script.progress.scope_refused = scope_error.is_some();
         script.stop(&mut keys, &mut mouse, reason);
     } else {

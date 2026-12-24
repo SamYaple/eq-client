@@ -260,13 +260,15 @@ impl ClientWorld {
     /// Whether the server's report says the player bled out, where the
     /// session takes the client's word for it (`Capability::BleedingOut`,
     /// and a threshold named, which the session names only where it counts
-    /// what the player's items add): their HP, the report with what their
-    /// items add counted afresh, is at or below the threshold, and no death
-    /// was named for them. Only the server's own report decides, never a
-    /// predicted tick. The session counts the items by the server type's own
-    /// rule too, and refuses a report it rules out.
+    /// what the player's items add): their HP, the report with what the items
+    /// worn now add, is at or below the threshold, and no death was named for
+    /// them. An item just put on or taken off counts at once, as the `EQMac`
+    /// servers never confirm it. Only the server's own report decides, never
+    /// a predicted tick. The session counts the items by the server type's
+    /// own rule too, and refuses a report it rules out.
     fn bleed_out_news(&mut self) {
-        let current = self.counted_hit_points();
+        let player = self.player.as_ref();
+        let current = player.and_then(|player| self.vitals.worn_hp(player, &self.inventory));
         let reports = self.can(crate::Capability::BleedingOut);
         self.dying.hp_reported(current, reports);
     }

@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    On TAKP, a player who put on or took off a piece of gear with hit points
+    and bleeds out later in the same zone now dies, once the server's report
+    and the gear worn at that moment say so. The client had stopped counting
+    the gear, because the server confirms no such change, so the player lay
+    there unconscious.

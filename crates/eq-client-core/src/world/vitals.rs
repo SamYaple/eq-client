@@ -134,6 +134,14 @@ impl Vitals {
         Some(i64::from(report.current) + item_hit_points(player, inventory)?)
     }
 
+    /// The same with the items worn now, whatever the inventory still waits
+    /// to hear; None without a report, or while the inventory is missing or
+    /// out of date.
+    pub(super) fn worn_hp(&self, player: &PlayerState, inventory: &Inventory) -> Option<i64> {
+        let report = self.reported_hp?;
+        Some(i64::from(report.current) + worn_hit_points(player, inventory)?.0)
+    }
+
     /// Works out what equipped items add again once a report has come, as
     /// every report leaves it out of at least its current, and a gear change
     /// alone brings no new report. The items worn now count at once, as the
