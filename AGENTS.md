@@ -36,10 +36,9 @@ pull request that you have not seen the change on screen. With one, use
 development build is too slow to judge looks or frame times. Look at a changed
 window in the default and the Velious skin, and at more than one interface scale.
 
-Never connect a client to a public server on your own, not even to test a change. It is
-done at the user's own risk: ask first, and only with their yes and while they are there.
-Otherwise use a server you run yourself, such as a local EQEmu, or say that the change
-was not tried live.
+Testing on a public server is at the user's own risk. Never connect a client to one by
+yourself: ask your user first, and do it only with their yes. Otherwise use a server you
+run yourself, such as a local EQEmu, or say that the change was not tried live.
 
 ## Where a change goes
 
