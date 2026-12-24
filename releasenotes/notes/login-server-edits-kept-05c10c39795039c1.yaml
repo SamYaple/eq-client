@@ -1,0 +1,2 @@
+fixes:
+  - "The client keeps what you change in `login-servers.txt` while it runs, your comments there, and entries with a mistake in them. Before, logging in wrote the file back as it was when the client started."

@@ -1148,7 +1148,7 @@ fn start_point(
         && let Some(directory) = typed_installation
         && presets.name_installation(preset, directory)
     {
-        presets.save(settings_directory);
+        presets.save(settings_directory, preset);
     }
     let given = |value: &Option<String>| value.as_deref().unwrap_or_default().trim().to_owned();
     let launch = logins::Launch {

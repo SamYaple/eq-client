@@ -1,9 +1,9 @@
 //! The login servers the login screen offers: presets the player keeps in
 //! `login-servers.txt` in the client's settings folder, each a login server
 //! of one server type, with what the client remembers of playing there.
-//! The file is the player's to edit; the client writes it back only to
-//! remember the last account and world used and the installation each
-//! needs, never a password.
+//! The file is the player's to edit, also while the client runs: the client
+//! changes only the lines that remember the last account and world used and
+//! the installation each needs, never a password.
 use eq_client_core::atomic_file;
 use eq_client_state::profile_files::check_version;
 use eq_network::client::ServerProtocol;
@@ -57,6 +57,41 @@ impl Preset {
             account: None,
             world: None,
         }
+    }
+
+    /// Its section of the file; nothing for a server type this client cannot
+    /// name, which is never written under another's name. No preset of one is
+    /// read or seeded.
+    fn text(&self) -> String {
+        let Some(kind) = type_name(self.protocol) else {
+            return String::new();
+        };
+        let mut text = format!("\n[{}]\ntype = {kind}\n", self.name);
+        let _ = match &self.host {
+            Some(host) => writeln!(text, "host = {host}"),
+            // Left for the player to fill in.
+            None => writeln!(text, "host ="),
+        };
+        let _ = writeln!(text, "port = {}", self.port);
+        for (key, value) in self.remembered() {
+            let _ = writeln!(text, "{key} = {value}");
+        }
+        text
+    }
+
+    /// What the client remembers of playing here, by its key in the file.
+    fn remembered(&self) -> impl Iterator<Item = (&'static str, String)> {
+        let installation = self.installation.as_deref();
+        [
+            (
+                "installation",
+                installation.map(|path| path.display().to_string()),
+            ),
+            ("account", self.account.clone()),
+            ("world", self.world.clone()),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value?)))
     }
 }
 
@@ -117,12 +152,9 @@ impl Presets {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if let Some(name) = line
-                .strip_prefix('[')
-                .and_then(|rest| rest.strip_suffix(']'))
-            {
+            if let Some(name) = heading(line) {
                 presets.finish(current.take());
-                current = Some(Section::new(name.trim()));
+                current = Some(Section::new(name));
                 continue;
             }
             let Some((key, value)) = line.split_once('=') else {
@@ -158,35 +190,7 @@ impl Presets {
             let _ = writeln!(text, "last = {last}");
         }
         for preset in &self.list {
-            // A server type this client cannot name is never written under
-            // another's name; no preset of one is read or seeded.
-            let Some(kind) = type_name(preset.protocol) else {
-                continue;
-            };
-            let _ = writeln!(text, "\n[{}]", preset.name);
-            let _ = writeln!(text, "type = {kind}");
-            let _ = match &preset.host {
-                Some(host) => writeln!(text, "host = {host}"),
-                // Left for the player to fill in.
-                None => writeln!(text, "host ="),
-            };
-            let _ = writeln!(text, "port = {}", preset.port);
-            let remembered = [
-                (
-                    "installation",
-                    preset
-                        .installation
-                        .as_deref()
-                        .map(|path| path.display().to_string()),
-                ),
-                ("account", preset.account.clone()),
-                ("world", preset.world.clone()),
-            ];
-            for (key, value) in remembered {
-                if let Some(value) = value {
-                    let _ = writeln!(text, "{key} = {value}");
-                }
-            }
+            text += &preset.text();
         }
         text
     }
@@ -200,15 +204,13 @@ impl Presets {
         let Some(directory) = directory else {
             return Self::seeded(environment);
         };
-        let read = std::fs::read_to_string(directory.join(FILE))
-            .and_then(|text| check_version(&text, HEADER).map(|()| text));
-        let error = match read {
+        let error = match read_file(directory) {
             Ok(text) => return Self::read(&text),
             Err(error) => error,
         };
         let mut presets = Self::seeded(environment);
         if error.kind() == io::ErrorKind::NotFound {
-            presets.save(Some(directory));
+            presets.save(Some(directory), 0);
         } else {
             presets.unread = Some(format!(
                 "Cannot read the login servers' file, so nothing is saved to it: {error}"
@@ -217,17 +219,61 @@ impl Presets {
         presets
     }
 
-    /// Writes the presets to the settings folder, in one step, so a crash
-    /// never leaves half a file. A failure is logged, and the presets live
-    /// on for this run.
-    pub fn save(&self, directory: Option<&Path>) {
+    /// Saves what this run remembers of a preset, and the one last played, in
+    /// the settings folder, in one step, so a crash never leaves half a file.
+    /// The player may have changed the file since this run read it, so only
+    /// those lines of it change. A failure is logged, and the presets live on
+    /// for this run.
+    pub fn save(&self, directory: Option<&Path>, index: usize) {
         let Some(directory) = directory.filter(|_| self.unread.is_none()) else {
             return;
         };
-        let text = self.text();
-        if let Err(error) = atomic_file::replace(&directory.join(FILE), text.as_bytes()) {
+        let text = match read_file(directory) {
+            Ok(text) => Ok(self.updated(&text, index)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(self.text()),
+            Err(error) => Err(error),
+        };
+        let saved =
+            text.and_then(|text| atomic_file::replace(&directory.join(FILE), text.as_bytes()));
+        if let Err(error) = saved {
             tracing::warn!("Cannot save the login servers' file: {error}");
         }
+    }
+
+    /// The file's text with what this run remembers of a preset, and the one
+    /// last played. Every other line stays as the player wrote it.
+    fn updated(&self, text: &str, index: usize) -> String {
+        let held = Self::read(text);
+        let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut text = text.to_owned();
+        for (at, preset) in self.list.iter().enumerate() {
+            // A file that names no login server gets all that this run offers.
+            if held.list.is_empty() || (at == index && held.find(&preset.name).is_none()) {
+                text += &preset.text();
+            }
+        }
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        if let Some(preset) = self.list.get(index)
+            && let Some(at) = lines.iter().position(|line| {
+                heading(line).is_some_and(|name| name.eq_ignore_ascii_case(&preset.name))
+            })
+        {
+            // The first installation named stays, so only the player changes it.
+            let installed = held
+                .find(&preset.name)
+                .is_some_and(|at| held.list[at].installation.is_some());
+            for (key, value) in preset.remembered() {
+                if key != "installation" || !installed {
+                    put(&mut lines, at + 1, key, &value);
+                }
+            }
+        }
+        if let Some(last) = &self.last {
+            let header = lines.first().is_some_and(|line| line.starts_with('#'));
+            put(&mut lines, usize::from(header), "last", last);
+        }
+        lines.push(String::new());
+        lines.join(ending)
     }
 
     /// A preset's place, by its name in any case, so that a name differing
@@ -249,6 +295,47 @@ impl Presets {
             }
             _ => false,
         }
+    }
+}
+
+/// The text of the settings folder's file.
+///
+/// # Errors
+/// No file, or one that cannot be read, is not UTF-8 text or is a newer
+/// client's.
+fn read_file(directory: &Path) -> io::Result<String> {
+    let text = std::fs::read_to_string(directory.join(FILE))?;
+    check_version(&text, HEADER)?;
+    Ok(text)
+}
+
+/// The name that begins a preset's section, where a line of the file is one.
+fn heading(line: &str) -> Option<&str> {
+    let name = line.trim().strip_prefix('[')?.strip_suffix(']')?;
+    Some(name.trim())
+}
+
+/// Puts a setting into the section whose lines begin at `start`: over the
+/// last line of its key, the one a read takes, or below the section's others.
+fn put(lines: &mut Vec<String>, start: usize, key: &str, value: &str) {
+    let (mut held, mut below) = (None, start);
+    for (at, line) in lines.iter().enumerate().skip(start) {
+        if heading(line).is_some() {
+            break;
+        }
+        if let Some((name, _)) = line.split_once('=')
+            && !name.trim_start().starts_with('#')
+        {
+            below = at + 1;
+            if name.trim() == key {
+                held = Some(at);
+            }
+        }
+    }
+    let line = format!("{key} = {value}");
+    match held {
+        Some(at) => lines[at] = line,
+        None => lines.insert(below, line),
     }
 }
 
@@ -580,19 +667,94 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_folder_keeps_the_seeded_presets_until_edited() {
+    fn the_settings_folder_keeps_the_seeded_presets_and_what_the_player_edits() {
         let directory =
             std::env::temp_dir().join(format!("eq-client-presets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
-        let seeded = Presets::load(Some(&directory), &Endpoint::default());
-        assert!(directory.join(FILE).is_file());
-        let mut changed = seeded.clone();
-        changed.list.truncate(1);
-        changed.save(Some(&directory));
+        let mut presets = Presets::load(Some(&directory), &Endpoint::default());
+        assert_eq!(presets.list.len(), 4);
+        // The player names a login server while the client runs, then plays
+        // on another.
+        let file = directory.join(FILE);
+        let edited = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("type = takp\nhost =", "type = takp\nhost = 10.0.0.5");
+        std::fs::write(&file, edited).unwrap();
+        presets.list[0].account = Some("someone".into());
+        presets.save(Some(&directory), 0);
+        let mut expected = presets.clone();
+        expected.list[3].host = Some("10.0.0.5".into());
         let reread = Presets::load(Some(&directory), &Endpoint::default());
         std::fs::remove_dir_all(&directory).unwrap();
-        assert_eq!(seeded.list.len(), 4);
-        assert_eq!(reread, changed);
+        assert_eq!(reread, expected);
+    }
+
+    #[test]
+    fn a_save_changes_only_the_lines_that_remember_the_preset() {
+        let mut presets = Presets::read(
+            "last = Away\n[Home]\ntype = eqemu\n[Away]\ntype = takp\ninstallation = C:/TAKP\n",
+        );
+        // Since then the player has written a comment, a host, another
+        // installation and a section with a mistake in it.
+        let edited = "# eq-client login servers v1\n\
+             last = Away\n\
+             \n\
+             [home]\n\
+             type = eqemu\n\
+             host = 10.0.0.5\n\
+             account = before\n\
+             \n\
+             # A friend's\n\
+             [Friend]\n\
+             type = eqemulator\n\
+             host = 10.0.0.6\n\
+             \n\
+             [Away]\n\
+             type = takp\n\
+             installation = D:/TAKP\n";
+        presets.last = Some("Home".into());
+        let home = &mut presets.list[0];
+        home.installation = Some("C:/EverQuest".into());
+        home.account = Some("someone".into());
+        home.world = Some("Example World".into());
+        let after_home = edited.replace("last = Away", "last = Home").replace(
+            "account = before\n",
+            "account = someone\ninstallation = C:/EverQuest\nworld = Example World\n",
+        );
+        assert_eq!(presets.updated(edited, 0), after_home);
+        // Windows' line ends stay too.
+        let windows = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(presets.updated(&windows(edited), 0), windows(&after_home));
+        // Of the other, the installation the file names stays.
+        presets.last = Some("Away".into());
+        presets.list[1].account = Some("someone".into());
+        assert_eq!(
+            presets.updated(edited, 1),
+            format!("{edited}account = someone\n")
+        );
+    }
+
+    #[test]
+    fn a_save_adds_the_preset_the_file_lacks() {
+        let presets = Presets::seeded(&Endpoint::default());
+        let names = |text: &str| {
+            let presets = Presets::read(&presets.updated(text, 1));
+            presets
+                .list
+                .into_iter()
+                .map(|preset| preset.name)
+                .collect::<Vec<_>>()
+        };
+        // The others that the player took out stay out.
+        assert_eq!(
+            names("[Home]\ntype = eqemu"),
+            ["Home", "Project Quarm"],
+            "in a file without an end to its last line"
+        );
+        // A file that names none starts like a first run's.
+        let seeds = ["Project 1999", "Project Quarm", "Local EQEmu", "Local TAKP"];
+        assert_eq!(names("# Nothing here\n"), seeds);
+        assert_eq!(names(""), seeds);
     }
 
     #[test]
@@ -609,7 +771,7 @@ mod tests {
         assert_eq!(presets.list.len(), 4, "this run still offers the seeds");
         assert!(presets.unread.is_some());
         presets.name_installation(0, Path::new("C:/EverQuest"));
-        presets.save(Some(&directory));
+        presets.save(Some(&directory), 0);
         let names: Vec<_> = std::fs::read_dir(&directory)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
@@ -642,7 +804,7 @@ mod tests {
             let unread = presets.unread.clone().unwrap();
             assert!(unread.contains(reason), "{unread}");
             presets.name_installation(0, Path::new("C:/EverQuest"));
-            presets.save(Some(&directory));
+            presets.save(Some(&directory), 0);
             assert_eq!(std::fs::read(&file).unwrap(), theirs);
         }
         std::fs::remove_dir_all(&directory).unwrap();

@@ -44,7 +44,8 @@ the defaults, says so once in chat, and saves no changes to those settings. It
 looks at the file again after a second, then less often up to once a minute, and
 loads it once it can. `login-servers.txt` follows the same rule, but is read only
 at startup. Lines this client does not understand in the options, key,
-window-layout and shown-window files stay in the file when it saves.
+window-layout and shown-window files and in `login-servers.txt` stay in the file
+when it saves.
 
 A changed setting is saved half a second after the change, together with whatever
 else changed in those files by then, and written off the frame thread. A control

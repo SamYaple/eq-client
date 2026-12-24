@@ -147,10 +147,11 @@ A script plays on Project 1999 only if the launch names its login server, with
 refuses to start.
 
 The client remembers the last preset, account name, world and installation, but
-never stores a password in this file. It may seed account/world choices from the
-installed Titanium client's `eqhost.txt` and `eqlsPlayerData.ini`; these are read
-only. Presets and character settings still contain identifying information and
-should stay private.
+never stores a password in this file. It changes only the lines for these, so you
+can edit the rest while it runs. Your edits count from the next start. The client
+may seed account/world choices from the installed Titanium client's `eqhost.txt`
+and `eqlsPlayerData.ini`; these are read only. Presets and character settings still
+contain identifying information and should stay private.
 
 ## Optional automatic login
 

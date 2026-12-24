@@ -304,7 +304,7 @@ impl Launcher {
         let executable = std::env::current_exe()
             .map_err(|error| format!("Cannot find eq-client to open again: {error}"))?;
         self.presets.last = Some(preset.name.clone());
-        self.presets.save(self.directory.as_deref());
+        self.presets.save(self.directory.as_deref(), index);
         let mut command = std::process::Command::new(executable);
         command.args(arguments);
         // The new run reads its login server from the preset alone.
@@ -450,7 +450,7 @@ impl Logins for Launcher {
         // The installation a preset first plays with is the one it needs.
         self.presets
             .name_installation(server, &self.installation.directory);
-        self.presets.save(self.directory.as_deref());
+        self.presets.save(self.directory.as_deref(), server);
     }
 
     fn scripted(&self, server: usize) -> Result<(String, Zeroizing<String>), String> {
