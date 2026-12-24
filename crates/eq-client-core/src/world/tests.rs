@@ -7080,6 +7080,32 @@ fn a_changed_helm_flag_waits_for_the_spawns_next_head() {
 }
 
 #[test]
+fn a_face_told_of_later_is_the_spawns_and_leaves_its_hair() {
+    use crate::outfit::Features;
+    use eq_network_game::appearance::AppearanceChange;
+    let mut world = ClientWorld::default();
+    game(&mut world, entered(1));
+    let mut other = spawn(5);
+    other.appearance.set_features(Features {
+        face: 1,
+        hair_style: 2,
+        ..Features::default()
+    });
+    game(&mut world, WorldEvent::Spawns(vec![other]));
+    let before = world.spawn(5).unwrap().state.appearance;
+    game(
+        &mut world,
+        WorldEvent::Appearance {
+            spawn_id: 5,
+            change: AppearanceChange::Face(4),
+        },
+    );
+    let after = world.spawn(5).unwrap().state.appearance;
+    assert_eq!(after.face, 4);
+    assert_eq!(crate::outfit::Appearance { face: 1, ..after }, before);
+}
+
+#[test]
 fn what_other_players_ask_of_the_player_changes_nothing_yet() {
     use eq_network_game::popups::Popup;
     use eq_network_game::socials::{VoiceKind, VoiceMacro};

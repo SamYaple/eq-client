@@ -1,0 +1,4 @@
+fixes:
+  - "On a Titanium server, players near you on the original client see how your character holds what is in your hands: nothing, one weapon, two, or an instrument. They used to see you move as if unarmed."
+other:
+  - "The client knows the game files of Project 1999's patch V64."
