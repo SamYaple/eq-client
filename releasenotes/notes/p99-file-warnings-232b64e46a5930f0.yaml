@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Logging in to Project 1999 no longer stops when the server only warns
+    about some of your game files. The client names those files and lets you
+    play. If the server refuses a file, the error names it.

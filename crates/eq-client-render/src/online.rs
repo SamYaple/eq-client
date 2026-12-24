@@ -550,6 +550,26 @@ pub(super) fn carry_as(settings: Res<ViewerSettings>, mut state: ResMut<OnlineSt
     }
 }
 
+/// What the player is told when the server warns about their game files. The
+/// dialog has room for a few names; the log has them all.
+fn outdated_files(files: &[String]) -> String {
+    const NAMED: usize = 8;
+    let first = files
+        .iter()
+        .take(NAMED)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let names = match files.len().saturating_sub(NAMED) {
+        0 => first,
+        more => format!("{first} and {more} more"),
+    };
+    format!(
+        "You can play, but these game files are not the ones the server expects: {names}. \
+         Update them, or the server may turn you away later."
+    )
+}
+
 /// What [`receive`] reads its news by: the viewer's settings, the spell
 /// names, the messages and the options.
 type Definitions<'w> = (
@@ -582,7 +602,11 @@ pub(super) fn receive(
     definitions: Definitions<'_>,
     mut state: ResMut<OnlineState>,
     mut panels: Panels,
-    (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
+    (mut chat, mut asks, mut asked): (
+        ResMut<super::chat::ChatState>,
+        ResMut<Asks>,
+        Option<ResMut<super::confirm::Asked>>,
+    ),
     (mut scene, loading, real): (
         super::zone::Scene,
         Option<Res<super::loading::Loading>>,
@@ -627,6 +651,14 @@ pub(super) fn receive(
         .filter(|update| {
             if let WorldUpdate::CheckingFiles(progress) = update {
                 state.checking_files = *progress;
+                return false;
+            }
+            if let WorldUpdate::FilesOutdated(files) = update {
+                let words = outdated_files(files);
+                chat.history.push(super::chat::system_line(words.clone()));
+                if let Some(asked) = asked.as_deref_mut() {
+                    asked.notify(words);
+                }
                 return false;
             }
             if let WorldUpdate::SpellTable(fact) = update {

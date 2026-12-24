@@ -256,6 +256,9 @@ impl SessionWorker {
                                 (progress.completed, progress.total, progress.bytes)
                             })))
                         }
+                        ClientEvent::FilesOutdated { files } => {
+                            Some(WorldUpdate::FilesOutdated(files))
+                        }
                         // A spell table is taken above.
                         ClientEvent::World(WorldEvent::SpellTable(_)) => None,
                         ClientEvent::World(event) => {

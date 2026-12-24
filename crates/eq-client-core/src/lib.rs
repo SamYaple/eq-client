@@ -231,6 +231,9 @@ pub enum WorldUpdate {
     /// Local file-check progress: completed operands, total operands, bytes read.
     /// No gameplay authority; `None` only clears the temporary indication.
     CheckingFiles(Option<(usize, usize, u64)>),
+    /// The server let the player in but named installed game files that
+    /// aren't the ones it expects. No gameplay authority.
+    FilesOutdated(Vec<String>),
     /// A decoded line for the on-screen communication log.
     Chat(chat::ChatLine),
     /// A server string-table message; presentation resolves the ID locally.

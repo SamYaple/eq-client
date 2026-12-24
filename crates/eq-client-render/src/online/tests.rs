@@ -1693,3 +1693,26 @@ fn ping_times_come_with_the_news_and_a_new_session_starts_at_0() {
         eq_client_core::PingTimes::default()
     );
 }
+
+#[test]
+fn outdated_game_files_are_told_in_a_notice_and_in_chat() {
+    let (mut app, sender) = held_rules_receiver();
+    app.init_resource::<crate::confirm::Asked>();
+    let files: Vec<String> = (1..=10).map(|file| format!("file{file}.s3d")).collect();
+    sender.send(WorldUpdate::FilesOutdated(files)).unwrap();
+    app.update();
+    let words = "You can play, but these game files are not the ones the server expects: \
+                 file1.s3d, file2.s3d, file3.s3d, file4.s3d, file5.s3d, file6.s3d, file7.s3d, \
+                 file8.s3d and 2 more. Update them, or the server may turn you away later.";
+    assert_eq!(
+        app.world().resource::<crate::confirm::Asked>().notice(),
+        Some(words)
+    );
+    let chat = app.world().resource::<crate::chat::ChatState>();
+    assert!(
+        chat.history
+            .lines(eq_client_core::chat::ChatTab::System)
+            .iter()
+            .any(|(_, line)| line.message.text == words)
+    );
+}
