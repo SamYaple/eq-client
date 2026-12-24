@@ -481,9 +481,9 @@ impl CollisionWorld {
         let mut floor: Option<f32> = None;
         for surface in self.floor_meshes() {
             // EQGraphicsDX9.dll 0x1018f600-0x1018f6ca.
-            let result = super::headroom::sphere_floor(surface, origin, radius, 0.001);
-            self.observe_sweep(&result);
-            if let Some(bottom) = result? {
+            let bottom = super::headroom::sphere_floor(surface, origin, radius, 0.001);
+            self.observe_sweep(&Ok(bottom));
+            if let Some(bottom) = bottom {
                 floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
             }
         }

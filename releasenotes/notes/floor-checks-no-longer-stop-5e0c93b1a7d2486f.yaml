@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Walking down a slope can no longer close the game on rare spots."

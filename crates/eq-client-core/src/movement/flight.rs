@@ -1,13 +1,13 @@
 //! Voluntary flight still collides with the character's solid world.
 
-use super::{CAPSULE_RADIUS, CollisionWorld, LIFT, SKIN, body};
+use super::{CAPSULE_RADIUS, CollisionWorld, LIFT, SKIN, body, library};
 use glam::Vec3;
 use parry3d::{
     bounding_volume::Aabb,
     math::{Pose, Vector},
     query::{
         PointQuery, PointQueryWithLocation, Ray, RayCast, ShapeCastHit, ShapeCastOptions,
-        ShapeCastStatus, Unsupported, cast_shapes,
+        ShapeCastStatus, Unsupported,
     },
     shape::{Shape, Triangle, TrianglePointLocation},
 };
@@ -148,13 +148,11 @@ impl CollisionWorld {
                         stop_at_penetration: false,
                         compute_impact_geometry_on_penetration: true,
                     };
-                    let hit = match cast_shapes(
+                    let hit = match library::cast(
                         &pose,
                         velocity,
                         &capsule,
-                        &Pose::IDENTITY,
-                        Vector::ZERO,
-                        &triangle,
+                        (&Pose::IDENTITY, &triangle),
                         options,
                     ) {
                         Ok(hit) => hit?,

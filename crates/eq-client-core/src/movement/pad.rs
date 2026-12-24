@@ -1,13 +1,8 @@
 //! The floor cached by a local pad, separate from ordinary floor/climb queries,
 //! and the pads a route may take.
-use super::{AirborneController, CollisionWorld, HARMLESS_DROP, Liquid, Surface};
+use super::{AirborneController, CollisionWorld, HARMLESS_DROP, Liquid, Surface, sphere_contact};
 use glam::Vec3;
-use parry3d::{
-    bounding_volume::Aabb,
-    math::{Pose, Vector},
-    query::{ShapeCastOptions, cast_shapes},
-    shape::Ball,
-};
+use parry3d::{bounding_volume::Aabb, math::Vector};
 
 /// One observed pad arrival, consumed by its first physics step. Creating it
 /// never changes the destination origin or the body's momentum. The caller
@@ -112,14 +107,6 @@ impl Surface<'_> {
         let end = begin + down * reach;
         let margin = Vector::splat(radius);
         let bounds = Aabb::new(begin.min(end) - margin, begin.max(end) + margin);
-        let ball = Ball::new(radius);
-        let pose = Pose::translation(begin.x, begin.y, begin.z);
-        let options = ShapeCastOptions {
-            max_time_of_impact: reach,
-            target_distance: 0.0,
-            stop_at_penetration: false,
-            compute_impact_geometry_on_penetration: true,
-        };
         let hit = self
             .mesh
             .bvh()
@@ -132,21 +119,10 @@ impl Surface<'_> {
                 if face.scaled_normal().dot(-down) < 0.0 {
                     return None;
                 }
-                cast_shapes(
-                    &pose,
-                    down,
-                    &ball,
-                    &Pose::IDENTITY,
-                    Vector::ZERO,
-                    &face,
-                    options,
-                )
-                .ok()
-                .flatten()
-                .map(|hit| hit.time_of_impact)
+                sphere_contact::distance(&face, begin, (down, reach), radius)
             })
-            .min_by(f32::total_cmp)?;
-        Some(start.y - hit - radius + 0.001)
+            .min_by(f64::total_cmp)?;
+        Some(sphere_contact::below(start.y, hit + f64::from(radius)) + 0.001)
     }
 }
 
