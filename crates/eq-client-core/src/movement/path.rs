@@ -79,6 +79,24 @@ pub(super) const NEIGHBORS: [(i16, i16); 8] = [
 ];
 
 type Key = (i16, i16, i16);
+type Step = (i16, i16, Vec3, Option<u8>);
+
+/// When looking for a way off unmapped ground, count the climb and the
+/// slope across the step. A short walk along a steep hillside can leave
+/// the walker sliding sideways. The two perpendicular steps already
+/// tested give the height change across the same distance.
+fn outward_cost(from: Vec3, to: Vec3, index: usize, steps: &[Option<Step>]) -> f32 {
+    let (dx, dz) = NEIGHBORS[index];
+    let mut across = 0.0_f32;
+    for ((x, z), step) in NEIGHBORS.into_iter().zip(steps) {
+        if x * dx + z * dz == 0
+            && let Some((_, _, feet, _)) = step
+        {
+            across = across.max((feet.y - from.y).abs());
+        }
+    }
+    (to.y - from.y).max(0.0) + from.distance(to).hypot(across)
+}
 
 /// Progress of an incremental path search.
 #[derive(Debug, PartialEq)]
@@ -149,7 +167,8 @@ pub struct PathSearch {
     /// How far down a step off a ledge may go; 0 for no such step.
     drops: f32,
     /// How much the distance still to go counts against what a position cost.
-    weight: f32,
+    /// None while looking outward for mapped ground in any direction.
+    weight: Option<f32>,
     /// The walker's own body; see [`Self::with_body`].
     body: Option<BodySphere>,
 }
@@ -190,7 +209,7 @@ impl PathSearch {
             doors: Vec::new(),
             found: None,
             drops: 0.0,
-            weight: 1.0,
+            weight: Some(1.0),
             body: None,
         }
     }
@@ -247,7 +266,7 @@ impl PathSearch {
     /// expansions, for a path at most `weight` times the cost of the shortest.
     #[must_use]
     pub fn with_weight(mut self, weight: f32) -> Self {
-        self.weight = weight.max(1.0);
+        self.weight = Some(weight.max(1.0));
         self
     }
 
@@ -268,6 +287,23 @@ impl PathSearch {
 
     /// Expands up to `budget` positions.
     pub fn advance(&mut self, world: &CollisionWorld, budget: usize) -> PathProgress {
+        self.advance_until(world, budget, Self::arrived)
+    }
+
+    /// A search whose destination isn't known until a step gets there.
+    /// Without a distance estimate, the cheapest position comes first.
+    pub(super) fn outward(start: Vec3, height: f32) -> Self {
+        let mut search = Self::new(start, start, 0.0, height);
+        search.weight = None;
+        search
+    }
+
+    pub(super) fn advance_until(
+        &mut self,
+        world: &CollisionWorld,
+        budget: usize,
+        arrived: impl Fn(&Self, Vec3) -> bool,
+    ) -> PathProgress {
         for _ in 0..budget {
             let Some(Open { key, .. }) = self.open.pop() else {
                 return PathProgress::Failed;
@@ -279,7 +315,7 @@ impl PathSearch {
                 }
                 _ => continue,
             };
-            if self.arrived(feet) {
+            if arrived(self, feet) {
                 self.found = Some(key);
                 return PathProgress::Found(self.trace(key));
             }
@@ -329,7 +365,12 @@ impl PathSearch {
                     door.is_none() && !body_goes(wide, feet, along, (self.height, CELL / 2.0))
                 });
                 let tight_toll = if tight { TIGHT_TOLL } else { 0.0 };
-                let next_cost = cost + feet.distance(next_feet) + toll + door_toll + tight_toll;
+                let distance = if self.weight.is_some() {
+                    feet.distance(next_feet)
+                } else {
+                    outward_cost(feet, next_feet, index, &steps)
+                };
+                let next_cost = cost + distance + toll + door_toll + tight_toll;
                 if self
                     .nodes
                     .get(&next)
@@ -348,7 +389,9 @@ impl PathSearch {
                     },
                 );
                 self.open.push(Open {
-                    estimate: next_cost + self.weight * next_feet.distance(self.goal),
+                    estimate: self
+                        .weight
+                        .map_or(next_cost, |w| next_cost + w * next_feet.distance(self.goal)),
                     key: next,
                 });
             }

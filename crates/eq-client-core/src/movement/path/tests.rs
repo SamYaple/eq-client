@@ -545,3 +545,48 @@ fn a_walk_goes_down_a_riser_of_a_grounded_step_whatever_its_length() {
         }
     }
 }
+
+fn on_hillside(alternative: Vec3) {
+    let world = CollisionWorld::new(
+        quad(
+            [-30.0, -18.0, -30.0],
+            [-30.0, -18.0, 30.0],
+            [30.0, 18.0, 30.0],
+            [30.0, 18.0, -30.0],
+        )
+        .to_vec(),
+    )
+    .unwrap();
+    let start = Vec3::ZERO;
+    let downhill = Vec3::new(-18.0, -10.8, 0.0);
+    let close = |at: Vec3, to: Vec3| at.distance(to) < LANDING;
+    // Both ways can be walked when asked for by name.
+    for to in [alternative, downhill] {
+        let direct = PathSearch::new(start, to, LANDING, 6.0);
+        let PathProgress::Found(path) = search(direct, &world) else {
+            panic!("no path to {to:?}");
+        };
+        assert_walkable(&world, start, &path);
+        assert!(close(*path.last().unwrap(), to), "{path:?}");
+    }
+    // Searching for a way off a hillside is different. The shorter
+    // walk here climbs or crosses the same slope.
+    let mut grid = PathSearch::outward(start, 6.0);
+    let PathProgress::Found(path) = grid.advance_until(&world, 2048, |_, at| {
+        close(at, alternative) || close(at, downhill)
+    }) else {
+        panic!("no way off the hill");
+    };
+    assert_walkable(&world, start, &path);
+    assert!(close(*path.last().unwrap(), downhill), "{path:?}");
+}
+
+#[test]
+fn leaving_a_hillside_prefers_a_descent_to_another_climb() {
+    on_hillside(Vec3::new(14.0, 8.4, 0.0));
+}
+
+#[test]
+fn leaving_a_hillside_accounts_for_the_slope_across_the_walk() {
+    on_hillside(Vec3::Z * 20.0);
+}
