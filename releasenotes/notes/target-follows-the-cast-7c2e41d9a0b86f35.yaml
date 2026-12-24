@@ -1,0 +1,2 @@
+fixes:
+  - A spell for your pet now leaves the pet targeted, and a clicked potion whose spell needs a target leaves you targeted, as in the original. In a fight your swings then stop until you target the creature again. Auto attack stays on.

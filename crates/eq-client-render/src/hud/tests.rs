@@ -1720,6 +1720,7 @@ fn a_gem_cast_meets_the_programs_checks_in_its_order() {
     let standing = requests::Checked {
         spell_id: 73,
         target: Ok(12),
+        aimed: true,
         stand_first: false,
     };
     assert_eq!(words(check(&online, plain)), Ok(standing));

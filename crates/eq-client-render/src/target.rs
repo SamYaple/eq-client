@@ -553,6 +553,28 @@ pub(crate) fn select(online: &mut OnlineState, outbox: &Outbox, selected: Option
     }
 }
 
+/// Moves the target where a cast that came to its target puts it
+/// ([`eq_client_core::world::ClientWorld::target_after_cast`]), after the
+/// cast. The server is told as of any other choice: the program's next update
+/// sends a target that differs from the last one told, whoever moved it
+/// (0x4223fa, 0x42245d).
+pub(crate) fn after_cast(
+    online: &mut OnlineState,
+    outbox: &Outbox,
+    moved: Option<eq_client_core::world::TargetMove>,
+) {
+    let Some(eq_client_core::world::TargetMove(selected)) = moved else {
+        return;
+    };
+    let expected_pet = online
+        .world()
+        .pet_intent()
+        .filter(|pet| Some(pet.spawn_id) == selected);
+    if let Err(refusal) = try_select(online, outbox, selected, expected_pet) {
+        outbox.refused(refusal);
+    }
+}
+
 /// Selects a spawn and reports queue refusal to callers with their own status.
 pub(super) fn try_select(
     online: &mut OnlineState,

@@ -79,8 +79,20 @@ impl From<crate::chat::Said> for Feedback {
 pub(super) struct Checked {
     pub spell_id: u32,
     pub stand_first: bool,
-    /// Whom the cast names, or its refusal, which comes last (0x412b54).
+    /// Whom the cast names, or its refusal.
     pub target: Result<u16, TargetRefusal>,
+    /// Whether the press casts at anyone: not a forget, nor one that only
+    /// stops a song.
+    pub aimed: bool,
+}
+
+/// How far a gem press came.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Pressed {
+    /// It passed every check up to its target's, which come last (0x412b54).
+    pub aimed: bool,
+    /// It was sent.
+    pub sent: bool,
 }
 
 /// Why a cast can't start now because one is under way: casting, or a
@@ -150,6 +162,7 @@ pub(super) fn check(
         spell_id,
         stand_first: false,
         target,
+        aimed: false,
     };
     let spell_id = player
         .memorized_spells
@@ -176,7 +189,10 @@ pub(super) fn check(
     // at once (0x40f223), and its target is checked.
     if world.casting().gem_stops_song() {
         let target = target.or_else(|refusal| if stopped { Err(refusal) } else { Ok(0) });
-        return Ok(pass(spell_id, target));
+        return Ok(Checked {
+            aimed: stopped,
+            ..pass(spell_id, target)
+        });
     }
     // The gem click (0x4ecb56, read R49-34 h): while a cast is under way or
     // the gem's refresh or shared recovery runs, its line and nothing sent.
@@ -232,6 +248,7 @@ pub(super) fn check(
         spell_id,
         stand_first,
         target,
+        aimed: true,
     })
 }
 
@@ -261,6 +278,7 @@ pub(super) fn spell(
         before,
         Instant::now(),
     )
+    .sent
 }
 
 /// The normal request path with an injected clock for exact boundary checks.
@@ -274,12 +292,12 @@ pub(super) fn spell_at(
     wording: (&super::messages::Messages, &crate::keys::KeyMap),
     before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
     now: Instant,
-) -> bool {
+) -> Pressed {
     let Request {
         gem, forgetting, ..
     } = *request;
     if world.ability_reply_pending() {
-        return false;
+        return Pressed::default();
     }
     if !forgetting
         && player
@@ -300,13 +318,14 @@ pub(super) fn spell_at(
             } else {
                 chat.refuse(said);
             }
-            false
+            Pressed::default()
         }
-        Err(None) => false,
+        Err(None) => Pressed::default(),
         Ok(Checked {
             spell_id,
             stand_first,
             target,
+            aimed,
         }) => {
             if stand_first {
                 let _ = outbox.post(world, |stamp| {
@@ -317,13 +336,14 @@ pub(super) fn spell_at(
                 });
             }
             if forgetting {
-                return outbox
+                let sent = outbox
                     .post(world, |stamp| {
                         ClientCommand::Spellbook(
                             stamp.on(SpellbookCommand::Forget { gem, spell_id }),
                         )
                     })
                     .is_ok();
+                return Pressed { aimed, sent };
             }
             let target_id = match target {
                 Ok(target_id) => target_id,
@@ -331,13 +351,13 @@ pub(super) fn spell_at(
                     let (id, ours) = refusal.line();
                     let line = wording.0.said_text(id, ours);
                     chat.refuse(line.typed(TargetRefusal::COLOUR));
-                    return false;
+                    return Pressed { aimed, sent: false };
                 }
             };
             let Some(request_id) = world.reserve_cast_producer_id() else {
-                return false;
+                return Pressed { aimed, sent: false };
             };
-            outbox
+            let sent = outbox
                 .post(world, |stamp| {
                     ClientCommand::Casting(stamp.on(CastCommand::Spell {
                         request_id,
@@ -346,7 +366,8 @@ pub(super) fn spell_at(
                         target_id,
                     }))
                 })
-                .is_ok()
+                .is_ok();
+            Pressed { aimed, sent }
         }
     }
 }

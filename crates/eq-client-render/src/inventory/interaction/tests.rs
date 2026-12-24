@@ -156,7 +156,7 @@ fn an_item_use_carries_the_song_test_for_its_spell_and_the_players_class() {
         let sender = crate::outbox::Outbox::new(Some(sender));
         fields[104] = level;
         let spells = crate::spellbook::SpellNames::parse(&fields.join("^"));
-        state.use_slot(
+        let _ = state.use_slot(
             InventorySlot(13),
             (online, &spells, &eq_client_core::qol::Settings::default()),
             &sender,
@@ -184,6 +184,7 @@ fn aimed_click(
     chosen: Option<u16>,
 ) -> (Option<u16>, Option<u32>) {
     use eq_client_core::inventory::{ClickEffect, ClickKind, ItemActivation};
+    use eq_client_core::world::TargetMove;
     let mut fields = vec!["0"; 183];
     fields[0] = "73";
     fields[98] = target_type;
@@ -211,7 +212,7 @@ fn aimed_click(
     bench.tell(InventoryUpdate::Snapshot(vec![item]));
     let Bench { state, online } = &mut bench;
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    state.use_slot(
+    let moved = state.use_slot(
         InventorySlot(13),
         (online, &spells, &eq_client_core::qol::Settings::default()),
         &crate::outbox::Outbox::new(Some(sender)),
@@ -225,6 +226,12 @@ fn aimed_click(
         }) => Some(request.target_id),
         _ => None,
     });
+    // A potion that came to its target moves it to the drinker, sent or
+    // refused; nothing else here moves it.
+    let came = named.is_some() || state.refused_line.is_some();
+    let potion = (class, item_type) == (0, 21);
+    let drinker = TargetMove(online.world().player().map(|player| player.spawn_id));
+    assert_eq!(moved, (potion && came).then_some(drinker));
     (named, state.refused_line.take().map(|line| line.string_id))
 }
 
@@ -265,6 +272,31 @@ fn a_clicked_item_is_aimed_by_the_same_target_rules_as_a_gem() {
     );
     // The item's own checks speak first, as in the program.
     assert_eq!(aimed_click((0, 0), 0, ("5", plain), None), (None, None));
+}
+
+/// The program asks for a click spell of 2 or more before it turns a potion to
+/// its drinker (0x412e0b).
+#[test]
+fn a_potion_has_a_click_spell_of_two_or_more() {
+    use eq_client_core::inventory::{ClickEffect, ClickKind};
+    let bench = Bench::demo(9);
+    let mut item = bench.data().items().values().next().unwrap().clone();
+    item.rules.titanium_item_class = Some(0);
+    item.rules.item_type = 21;
+    for (spell_id, potion) in [(1, false), (2, true)] {
+        item.activation.effect = Some(ClickEffect {
+            spell_id,
+            kind: ClickKind::Click,
+            required_level: 1,
+            effect_level: 1,
+            cast_time_ms: 0,
+            recast_delay_seconds: 0,
+            recast_type: 0,
+        });
+        assert_eq!(super::is_potion(&item), potion, "spell {spell_id}");
+    }
+    item.activation.effect = None;
+    assert!(!super::is_potion(&item));
 }
 
 /// The session settles a refused item use's own hold.
@@ -310,7 +342,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     let sender = crate::outbox::Outbox::new(Some(sender));
     let spells = crate::spellbook::SpellNames::default();
     let used = |state: &mut InventoryState, online: &OnlineState, target| {
-        state.use_slot(
+        let _ = state.use_slot(
             InventorySlot(13),
             (online, &spells, &eq_client_core::qol::Settings::default()),
             &sender,
@@ -371,7 +403,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     };
     assert_eq!(next.request_id, request.command.request_id + 1);
     state.cancel_actions();
-    state.use_slot(
+    let _ = state.use_slot(
         InventorySlot(13),
         (online, &spells, &eq_client_core::qol::Settings::default()),
         &crate::outbox::Outbox::new(None),

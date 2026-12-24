@@ -48,6 +48,10 @@ impl TargetRefusal {
     }
 }
 
+/// Where a cast moves the player's target: to a spawn, or to no one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TargetMove(pub Option<u16>);
+
 impl ClientWorld {
     /// The spawn a cast of this spell names with this target chosen, 0 for
     /// none, or why it isn't sent. `potion` is whether it comes from a
@@ -79,14 +83,10 @@ impl ClientWorld {
         } else {
             TargetRefusal::SpellNeedsOne
         };
-        // The program leaves the pet of a pet's spell and the drinker of a
-        // potion targeted. This client leaves the target alone, as it could
-        // move it only by telling the server, which would end an attack:
-        // labelled departure `cast-keeps-target`.
         let target = match spell.target_type {
             // A pet's spell takes the player's own pet, whatever is chosen
             // (0x41287a).
-            14 | 38 => self.pet().map(|pet| pet.state.spawn_id),
+            _ if spell.for_own_pet() => self.pet().map(|pet| pet.state.spawn_id),
             _ => chosen,
         };
         // 0x41280c, ahead of the checks by type.
@@ -125,6 +125,21 @@ impl ClientWorld {
         }
     }
 
+    /// The target a cast leaves chosen once it came to its target, sent or
+    /// refused: the drinker for a potion whose spell needs one (0x412e11),
+    /// the own pet for a pet's spell, and no one without a pet (0x41287a).
+    /// None leaves the player's choice alone.
+    #[must_use]
+    pub fn target_after_cast(&self, spell: Option<SpellAim>, potion: bool) -> Option<TargetMove> {
+        let spell = spell.filter(|_| self.cast_target_rules_read())?;
+        if potion && spell.needs_target() {
+            return Some(TargetMove(self.player().map(|player| player.spawn_id)));
+        }
+        spell
+            .for_own_pet()
+            .then(|| TargetMove(self.pet().map(|pet| pet.state.spawn_id)))
+    }
+
     /// Whether this client's program's target rules are read.
     fn cast_target_rules_read(&self) -> bool {
         crate::generations::dialect(self.generation()).cast_target_rules_read
@@ -132,6 +147,11 @@ impl ClientWorld {
 }
 
 impl SpellAim {
+    /// Whether the spell is always cast at the player's own pet.
+    const fn for_own_pet(self) -> bool {
+        matches!(self.target_type, 14 | 38)
+    }
+
     /// Whether the spell is of the kinds that need one target (0x412db6).
     const fn needs_target(self) -> bool {
         matches!(
@@ -218,6 +238,19 @@ mod tests {
                     Err(TargetRefusal::SpellNeedsOne)
                 );
             }
+            // The pet stays chosen, and without one no one does.
+            let aim = Some(spell(kind));
+            assert_eq!(
+                caster(true).target_after_cast(aim, false),
+                Some(TargetMove(Some(PET)))
+            );
+            assert_eq!(
+                caster(false).target_after_cast(aim, false),
+                Some(TargetMove(None))
+            );
+        }
+        for aim in [None, Some(spell(5)), Some(spell(6))] {
+            assert_eq!(caster(true).target_after_cast(aim, false), None);
         }
     }
 
@@ -296,9 +329,16 @@ mod tests {
                     "type {kind}"
                 );
             }
+            // The drinker stays chosen, of a pet's spell too.
+            assert_eq!(
+                world.target_after_cast(Some(spell(kind)), true),
+                Some(TargetMove(Some(own))),
+                "type {kind}"
+            );
         }
         // Any other kind goes where it would without the potion.
         for kind in [0, 4, 6, 8, 21, 24, 41] {
+            assert_eq!(world.target_after_cast(Some(spell(kind)), true), None);
             for chosen in [None, Some(FOE)] {
                 assert_eq!(
                     world.cast_target(Some(spell(kind)), chosen, true),
@@ -337,5 +377,6 @@ mod tests {
         assert_eq!(mac.cast_target(Some(spell(5)), None, false), Ok(own(&mac)));
         assert_eq!(mac.cast_target(None, None, false), Ok(own(&mac)));
         assert_eq!(mac.cast_target(Some(spell(14)), Some(FOE), false), Ok(FOE));
+        assert_eq!(mac.target_after_cast(Some(spell(14)), false), None);
     }
 }

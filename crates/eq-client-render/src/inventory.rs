@@ -161,7 +161,9 @@ impl InventoryState {
             || self.ground_drop.selecting()
     }
 
-    /// Uses the same item controller for action-bar and inventory activation.
+    /// Uses the same item controller for action-bar and inventory activation,
+    /// and gives the same target for [`crate::target::after_cast`].
+    #[must_use]
     pub(crate) fn activate_shortcut(
         &mut self,
         slot: InventorySlot,
@@ -173,8 +175,8 @@ impl InventoryState {
         sender: &crate::outbox::Outbox,
         target: Option<u16>,
         before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
-    ) {
-        self.use_slot(slot, online, sender, target, before);
+    ) -> Option<eq_client_core::world::TargetMove> {
+        self.use_slot(slot, online, sender, target, before)
     }
     /// Ends the split, and the bank's tab with the bank, as the bank opens or
     /// closes.
@@ -514,6 +516,7 @@ pub(super) fn input(
             }
         }
         Some(right_button::Action::Tap(slot)) if focused && !alt && !ctrl && !shift => {
+            let mut moved = None;
             right_click(
                 slot.slot,
                 &online,
@@ -521,7 +524,7 @@ pub(super) fn input(
                 &mut shown,
                 &mut state,
                 |state| {
-                    use_clicked(
+                    moved = use_clicked(
                         state,
                         (slot.slot, online.world().target().selected),
                         (&online, &sender),
@@ -531,6 +534,7 @@ pub(super) fn input(
                     );
                 },
             );
+            super::target::after_cast(&mut online, &sender, moved);
         }
         _ => {}
     }
@@ -553,7 +557,9 @@ pub(super) fn input(
     }
 }
 
-/// Uses the item in a slot, on right-button release, on the target.
+/// Uses the item in a slot, on right-button release, on the target. Gives
+/// what [`InventoryState::use_slot`] does.
+#[must_use]
 fn use_clicked(
     state: &mut InventoryState,
     (slot, target): (InventorySlot, Option<u16>),
@@ -561,7 +567,7 @@ fn use_clicked(
     spells: &crate::spellbook::SpellNames,
     settings: &crate::ViewerSettings,
     qol: &eq_client_core::qol::Settings,
-) {
+) -> Option<eq_client_core::world::TargetMove> {
     state.use_slot(slot, (online, spells, qol), sender, target, || {
         super::invisibility::drop_before_cast(
             online.world(),
@@ -569,7 +575,7 @@ fn use_clicked(
             spells,
             settings.0.installed_client,
         )
-    });
+    })
 }
 
 /// Breaks a song off for an item clicked while singing, then uses the item
@@ -595,7 +601,7 @@ pub(super) fn song_break(
         online.break_song(item, now);
     }
     if let Some(item) = online.take_song_break_item(now) {
-        use_clicked(
+        let moved = use_clicked(
             &mut state,
             (item.slot, item.target),
             (&online, &sender),
@@ -603,6 +609,7 @@ pub(super) fn song_break(
             &settings,
             &options.map_or_else(Default::default, |options| options.options.qol),
         );
+        super::target::after_cast(&mut online, &sender, moved);
     }
 }
 

@@ -767,8 +767,9 @@ target rules (its cast start, 0x411f3d):
   others call temporary pets (effect 152).
 - A clicked potion whose spell needs a target goes to you, whatever you have
   targeted.
-- Both leave your target where it was. The original moves it to the pet or to
-  you (labelled departure `cast-keeps-target`).
+- Both move your target, as the original does: to the pet, or to no one without
+  a pet, and to you for a potion. The server is told, so in a fight on EQEmu
+  your swings stop until you target the creature again; auto attack stays on.
 - A few rare area spells, most of which EQEmu centres on the caster but refuses
   without a target, still name you when nothing is targeted (labelled departure
   `area-spell-names-caster`).
@@ -795,8 +796,8 @@ a gem on its timer, short of mana or without the target its song needs says why
 and the melody moves on at the next refresh. Nothing else moves it, so a melody
 whose press was refused with no later refresh stops there, as in the official
 client. `/melody` with no numbers clears the list, and
-while a song plays it only stops the song. Clicking a gem while singing also
-clears the list. Gems 1 to 8 are taken; the official client also takes 9,
+while a song plays it only stops the song. Clicking a gem also clears the
+list, whether or not a song is playing. Gems 1 to 8 are taken; the official client also takes 9,
 which this client has no gem for, so a 9 is passed over. Elsewhere, and for
 other classes, `/melody` does nothing. Scripts can run it as typed, for
 example `slash("melody 1 2")`.

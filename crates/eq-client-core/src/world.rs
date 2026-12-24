@@ -68,7 +68,7 @@ pub use attack::AutoAttack;
 pub use bazaar::{BazaarRequest, BazaarSearch, BazaarStatus};
 pub use buying::{Purchase, PurchaseEnd};
 pub use cast_begin::{BeginSpell, OtherCastBegin};
-pub use cast_target::{SpellAim, TargetRefusal};
+pub use cast_target::{SpellAim, TargetMove, TargetRefusal};
 pub use casting::{CastNews, Casting, NoSpells, SpellCatalog, SpellTiming};
 pub use changes::{Changes, Ignored, Moved, Reply, Reset};
 pub use group::{Group, GroupNotice};

@@ -13,6 +13,7 @@ use eq_client_core::{
     SpellUpdate, WorldEvent,
     qol::Fix,
     stamp::{Admitted, Stamped},
+    targets::TargetCommand,
 };
 use std::{
     sync::mpsc::Receiver,
@@ -194,7 +195,7 @@ impl Singer {
                       spells: Res<crate::spellbook::SpellNames>,
                       options: Res<crate::options::OptionsState>,
                       outbox: ResMut<crate::outbox::Outbox>| {
-                    inventory.activate_shortcut(
+                    let _ = inventory.activate_shortcut(
                         ITEM,
                         (&online, &spells, &options.options.qol),
                         &outbox,
@@ -220,7 +221,7 @@ impl Singer {
     }
 
     /// What went out: `s` a stop, `i` the item, and a gem's number, each
-    /// with its target.
+    /// with its target, and `t` a target chosen.
     fn out(&self) -> String {
         self.sent
             .try_iter()
@@ -237,6 +238,13 @@ impl Singer {
                     command: InventoryCommand::Use(request),
                     ..
                 }) => format!("i@{}", request.target_id),
+                ClientCommand::Target(Stamped {
+                    command:
+                        TargetCommand::Select {
+                            spawn_id: Some(id), ..
+                        },
+                    ..
+                }) => format!("t@{id}"),
                 other => format!("{other:?}"),
             })
             .collect::<Vec<_>>()
@@ -299,6 +307,31 @@ fn a_song_makes_way_for_an_item_and_is_sung_again_at_its_own_target() {
         .item_use_result(7, 1, None, true);
     singer.click();
     assert_eq!(singer.out(), "s");
+}
+
+#[test]
+fn a_potion_a_song_made_way_for_leaves_its_drinker_targeted() {
+    let mut singer = Singer::new(true, "");
+    let mut fields = vec!["0"; 183];
+    fields[0] = "45";
+    fields[98] = "5";
+    singer
+        .app
+        .insert_resource(crate::spellbook::SpellNames::parse(&fields.join("^")));
+    let mut potion = singer.online().world().inventory().items()[&ITEM].clone();
+    potion.rules.titanium_item_class = Some(0);
+    potion.rules.item_type = 21;
+    testing::inventory(
+        &mut singer.online(),
+        InventoryUpdate::Snapshot(vec![potion]),
+    );
+    singer.click();
+    assert_eq!(singer.out(), "s", "nothing is aimed until the song stopped");
+    assert_eq!(singer.online().world().target().selected, Some(FOE));
+    singer.stopped(None);
+    singer.later(16);
+    assert_eq!(singer.out(), "i@12 t@12");
+    assert_eq!(singer.online().world().target().selected, Some(12));
 }
 
 #[test]
