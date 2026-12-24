@@ -1,0 +1,2 @@
+fixes:
+  - "Dying just as you change zones no longer disconnects you when the server also sends you to your bind point."
