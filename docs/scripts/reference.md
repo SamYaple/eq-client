@@ -245,7 +245,8 @@ Key names are case-insensitive. Combine them with `+`, such as `alt+1`. Supporte
   units for one who carries nothing and less with a load; where the ground slopes
   and a ledge turns out deeper than that, it looks for another way. A missed
   jump may still cost up to a tenth of the player's present health. The default
-  is `False`, restored on stop or replacement.
+  is `False`, restored on stop or replacement. The choice applies to every
+  leg of `travel_to`, including walks to zone lines and after a crossing.
   Unknown landings or damage still refuse, and normal collision and session
   checks still apply. Walk checks each route leg and next movement input; chase
   stays direct on safe ground and searches for a safe route when needed.

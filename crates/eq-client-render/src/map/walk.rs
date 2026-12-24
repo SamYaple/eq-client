@@ -451,6 +451,10 @@ fn watch(
         // A script goes on once its walk is over.
         phase if phase == Phase::Completed || phase.active() => format!("You reach {}.", walk.name),
         Phase::Failed if reason != map_walk::TAKEN_OVER => {
+            let reason = match reason {
+                eq_client_movement::drops::TOO_HIGH => "the drop would hurt you",
+                other => other,
+            };
             format!("You stop walking to {}: {reason}.", walk.name)
         }
         _ => "You stop walking.".into(),

@@ -125,6 +125,34 @@ fn a_journey_crosses_every_zone_on_the_way_and_ends_at_the_place() {
 }
 
 #[test]
+fn a_trip_keeps_the_runs_drop_choice_until_the_script_changes_it() {
+    for (choice, allowed) in [("", false), ("with_drops(True)\n", true)] {
+        let mut app = journey(
+            &format!("{choice}travel_to(\"butcher\", 600000)\nwith_drops(False)\nwait(5000)\n"),
+            [8.0, 12.0],
+        );
+        for (session, zone, next) in [(2, "gfaydark", "butcher"), (3, "butcher", "gfaydark")] {
+            until(&mut app, |app| {
+                crossing(app) == Some(PlaceDestination::ExitZone(number(zone)))
+            });
+            assert_eq!(
+                app.world().resource::<Script>().allow_drops,
+                allowed,
+                "on the walk to {zone}"
+            );
+            enter(&mut app, session, zone, next);
+        }
+        until(&mut app, |app| {
+            matches!(
+                app.world().resource::<Script>().current,
+                Some((Step::Wait(_), _))
+            )
+        });
+        assert!(!app.world().resource::<Script>().allow_drops);
+    }
+}
+
+#[test]
 fn a_journey_that_ends_in_its_zone_goes_on_to_the_next_statement() {
     let mut app = journey("travel_to(\"gfaydark\", 600000)\nwait(5000)\n", [8.0, 12.0]);
     until(&mut app, |app| crossing(app).is_some());

@@ -1034,6 +1034,7 @@ impl Script {
     fn stop(&mut self, keys: &mut Keyboard, mouse: &mut ButtonInput<MouseButton>, reason: &str) {
         self.release(keys, mouse);
         self.clear_world_step();
+        self.allow_drops = false;
         self.crossing = None;
         self.journey = None;
         self.steps.clear();
@@ -1077,6 +1078,7 @@ impl Script {
     }
 
     /// Forget only work and UI targets belonging to the previous world.
+    /// The script's choice about drops belongs to the run, across crossings.
     fn clear_world_step(&mut self) {
         self.answer = None;
         self.declined_drop = None;
@@ -1093,7 +1095,6 @@ impl Script {
         self.search_frames = None;
         self.chase_seen = None;
         self.owns_input = false;
-        self.allow_drops = false;
         self.route = None;
         self.walk_scope = None;
         self.walk_generation = None;
