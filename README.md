@@ -68,6 +68,13 @@ adds to that table.
 
 The shortcuts above are defaults and can be reassigned in Options → Keyboard.
 
+## Play
+
+The [releases page](https://github.com/eq-p99-tools/eq-client/releases) has the
+Windows client. Put the file in your EverQuest folder and start it there.
+[Playing on Windows](docs/playing.md) covers the first start and how to report a
+problem.
+
 ## Build and run
 
 You need Rust 1.99 or newer and an EverQuest installation that matches your
@@ -85,7 +92,8 @@ In Windows PowerShell:
 cargo run -p eq-client --release --locked -- --eq-dir "C:\Program Files (x86)\Sony\EverQuest"
 ```
 
-`EQ_CLIENT_DIR` can stand in for `--eq-dir`. Choose a login preset, enter your
+`EQ_CLIENT_DIR` can stand in for `--eq-dir`; without either the client uses the
+folder it starts in. Choose a login preset, enter your
 account and password, pick a world, then pick a character and enter the world,
 or click an empty slot to create one. The [login guide](docs/login.md) covers
 installations, adding your own login servers, and optional automatic login.

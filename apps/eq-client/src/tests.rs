@@ -653,7 +653,7 @@ fn startup_restores_pack_orders_before_reading_overlapping_layers_and_textures()
             Arguments::try_parse_from(["eq-client"].into_iter().chain(flags.iter().copied()))
                 .unwrap();
         args.eq_dir = Some(root.clone());
-        let path = super::eq_directory(&mut args, Some(&settings), None);
+        let (path, _) = super::eq_directory(&mut args, Some(&settings), None, Mode::Offline);
         super::viewer_config(
             args,
             None,
@@ -716,6 +716,52 @@ fn startup_restores_pack_orders_before_reading_overlapping_layers_and_textures()
         31,
     );
     inspect(&[], &["Two", "One"], 72);
+}
+
+#[test]
+fn a_run_uses_the_installation_it_starts_in() {
+    let root = std::env::temp_dir().join(format!("ma-installation-{}", std::process::id()));
+    let folder = |name: &str, files: &[&str]| {
+        let folder = root.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in files {
+            std::fs::write(folder.join(file), "").unwrap();
+        }
+        folder
+    };
+    let game = folder("game", &["Global_chr.s3d", "spells_us.txt"]);
+    let old = folder("old", &["global_chr.s3d", "spells_us.txt"]);
+    let mac = folder("mac", &["global_chr.s3d", "eqmac.exe"]);
+    // P99's own files, unpacked beside the installation instead of into it.
+    let patch = folder("patch", &["global4_chr.s3d", "spells_us.txt"]);
+    let missing = root.join("missing");
+    let choose = |named: Option<&super::PathBuf>, current: &Path, saved: &Path, needed| {
+        super::choose_installation(named.cloned(), Some(current), Some(saved), needed)
+    };
+    let found = [
+        choose(None, &game, &old, None),
+        // One named for the run is used as it stands, for the reading that
+        // follows to say what it lacks.
+        choose(Some(&missing), &game, &old, None),
+        choose(None, &patch, &old, None),
+        choose(None, &patch, &missing, None),
+        // `--online` passes over the other client's folder; a run that opens
+        // the login screen does not.
+        choose(None, &mac, &old, Some(InstalledClient::Titanium)),
+        choose(None, &mac, &old, None),
+    ];
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        found,
+        [
+            Some((game, true)),
+            Some((missing, false)),
+            Some((old.clone(), false)),
+            None,
+            Some((old, false)),
+            Some((mac, true)),
+        ]
+    );
 }
 
 #[test]

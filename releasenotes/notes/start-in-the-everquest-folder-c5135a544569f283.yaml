@@ -1,0 +1,5 @@
+features:
+  - "Put the client in your EverQuest folder and start it there, wherever that folder is. It now uses the EverQuest installation in the folder it starts in, and no longer looks in `Program Files (x86)\\Sony\\EverQuest`. If there is none, a message says where to put it."
+  - "The client no longer needs Microsoft's Visual C++ runtime. Without it, Windows showed an error and the client did not start."
+other:
+  - "A new page, [Playing on Windows](https://github.com/eq-p99-tools/eq-client/blob/main/docs/playing.md), covers installing the client, the first start and how to report a problem."

@@ -25,6 +25,10 @@ pub struct Installation {
     pub directory: PathBuf,
     /// Which official client it holds.
     pub client: InstalledClient,
+    /// Whether it is the folder the run started in, rather than one named for
+    /// it. A player who starts the client in a folder plays from there, also
+    /// where a preset still names the folder of an earlier start.
+    pub started_in: bool,
 }
 
 /// The official client a server type's players install: the one whose
@@ -43,9 +47,8 @@ pub fn speaks_titanium(protocol: eq_network::client::ServerProtocol) -> bool {
 /// The official client the installation in `directory` holds, for a run at
 /// the login screen: the one its own files mark ([`InstalledClient::detect`]),
 /// else that of the presets naming it, the launch's own first. One neither
-/// marks is taken to be Titanium's, as the standard installation is and as
-/// an offline run takes any, so a preset of the other client never logs in
-/// on it until the preset names its own.
+/// marks is taken to be Titanium's, as an offline run takes any, so a preset
+/// of the other client never logs in on it until the preset names its own.
 pub fn client_at(presets: &Presets, launch: usize, directory: &Path) -> InstalledClient {
     if let Detected::Clear(client) = InstalledClient::detect(directory) {
         return client;
@@ -71,7 +74,7 @@ pub fn installation_check(
     match InstalledClient::detect(directory) {
         Detected::Clear(found) if found != needed => Err(format!(
             "{folder} holds the {} installation, but this server needs the {needs}'s: \
-             point the preset's installation (or --eq-dir) at the {needs} folder",
+             start the client from the {needs} folder",
             crate::generations::client_name(found)
         )),
         Detected::Clear(_) => Ok(None),
@@ -248,6 +251,7 @@ impl Launcher {
         let here = &self.installation;
         let same_client = client == here.client;
         match &preset.installation {
+            Some(_) if same_client && here.started_in => Availability::Here,
             Some(directory) if same_client && *directory == here.directory => Availability::Here,
             // The preset names this run's own folder, whose files mark the
             // other client: opening it again would read the same files.
@@ -265,11 +269,11 @@ impl Launcher {
                     .unwrap_or_default();
                 Availability::Unavailable(format!(
                     "Needs a {} installation; this run's, {}, is read as {}'s{named}. \
-                     Run eq-client --eq-dir <folder> --preset \"{}\" once",
+                     Start the client from the {} folder to play here",
                     crate::generations::client_name(client),
                     here.directory.display(),
                     crate::generations::client_name(here.client),
-                    preset.name
+                    crate::generations::client_name(client),
                 ))
             }
         }

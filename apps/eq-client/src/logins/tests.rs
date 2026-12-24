@@ -55,8 +55,7 @@ fn the_installation_lines_name_the_two_generations_as_before() {
         [
             Err(format!(
                 "{mac} holds the TAKP client installation, but this server needs the \
-                     Titanium's: point the preset's installation (or --eq-dir) at the \
-                     Titanium folder"
+                     Titanium's: start the client from the Titanium folder"
             )),
             Ok(Some(format!(
                 "{both} has files of both the Titanium and the TAKP client; reading it \
@@ -114,6 +113,7 @@ fn titanium() -> Installation {
     Installation {
         directory: installation_directory(),
         client: InstalledClient::Titanium,
+        started_in: false,
     }
 }
 
@@ -134,6 +134,7 @@ fn only_the_preset_at_the_official_clients_login_server_starts_from_its_account(
     let installation = || Installation {
         directory: directory.clone(),
         client: InstalledClient::Titanium,
+        started_in: false,
     };
     let mut unnamed = launcher(installation());
     unnamed.presets.list[2].host = None;
@@ -194,6 +195,32 @@ fn presets_of_this_installations_client_log_in_here_and_others_open_their_own() 
 }
 
 #[test]
+fn a_client_started_in_an_installation_plays_its_presets_there() {
+    // The P99 and EQEmu presets still name the folder the player has left.
+    let offered = |started_in| {
+        let mut launcher = launcher(Installation {
+            started_in,
+            ..titanium()
+        });
+        for index in [0, 2] {
+            launcher.presets.list[index].installation = Some("D:/Old".into());
+        }
+        [0, 2, 3].map(|index| launcher.availability(index, &launcher.presets.list[index]))
+    };
+    let elsewhere = |folder: &str| Availability::Reopens(folder.into());
+    let takp = elsewhere("C:/TAKP");
+    assert_eq!(
+        offered(true),
+        [Availability::Here, Availability::Here, takp.clone()]
+    );
+    // A run whose folder was named for it leaves each preset its own.
+    assert_eq!(
+        offered(false),
+        [elsewhere("D:/Old"), elsewhere("D:/Old"), takp]
+    );
+}
+
+#[test]
 fn a_login_screens_installation_holds_the_client_of_the_presets_naming_it() {
     let mut presets = Presets::seeded(&Endpoint::default());
     presets.list[2].installation = Some(installation_directory());
@@ -225,6 +252,7 @@ fn a_titanium_run_begun_on_takp_logs_in_there_only_by_opening_its_installation()
         let installation = Installation {
             directory: installation_directory(),
             client: client_at(presets, 3, &installation_directory()),
+            started_in: false,
         };
         let launch = Launch {
             preset: 3,
@@ -240,7 +268,7 @@ fn a_titanium_run_begun_on_takp_logs_in_there_only_by_opening_its_installation()
     };
     // The hover names this run's folder and how it is read, and which
     // preset names that folder, where one does.
-    assert!(reason.contains("this run's, C:/EverQuest, is read as Titanium's. Run"));
+    assert!(reason.contains("this run's, C:/EverQuest, is read as Titanium's. Start"));
     assert!(launcher.connect(3, "someone", "secret").is_err());
     assert_eq!(offered[2].availability, Availability::Here);
     let mut named = presets.clone();

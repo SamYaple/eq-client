@@ -4,6 +4,7 @@
 
 | Guide | What it covers |
 | --- | --- |
+| [Playing on Windows](playing.md) | Installing the client, the first start, what to expect and how to report a problem |
 | [Logging in](login.md) | Installations, presets, world/character selection, optional environment configuration |
 | [Controls, maps and chat](controls.md) | Key bindings, free camera, windows, entity maps, chat and links |
 | [Detachable chat tabs](chat-tabs.md) | Reordering, detaching and docking chat tabs, and where each character's arrangement is kept |

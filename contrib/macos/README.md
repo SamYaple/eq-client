@@ -39,8 +39,8 @@ From the directory containing the app, an explicit launch looks like this
 "./Marginal Advantage.app/Contents/MacOS/eq-client" --eq-dir "/path/to/EverQuest"
 ```
 
-The launcher can set `EQ_CLIENT_DIR` instead. The app does not discover an
-installation on macOS by default. User settings live under
+The launcher can set `EQ_CLIENT_DIR` instead. Without either, the app uses
+an installation only in the folder it starts in or saved for the login preset. User settings live under
 `~/Library/Application Support/eq-client`.
 
 ## Release verification

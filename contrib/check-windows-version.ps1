@@ -1,5 +1,6 @@
-# Inspect the linked executable without running it: its versions, and the
-# manifest setting that keeps Windows from opening a console for it. Pass the validated release
+# Inspect the linked executable without running it: its versions, the manifest
+# setting that keeps Windows from opening a console for it, and that it needs no
+# C runtime a PC may lack. Pass the validated release
 # version without its leading v, for example 0.1.0.
 [CmdletBinding()]
 param(
@@ -29,4 +30,8 @@ $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($
 if (-not $text.Contains('>detached</consoleAllocationPolicy>')) {
     throw 'The manifest does not turn off the console window'
 }
-Write-Output "Verified Windows file and product versions $Version ($numeric) and the console setting"
+# .cargo/config.toml builds the C runtime in. Without it Windows refuses to start
+# the client on a PC that lacks the Visual C++ redistributable.
+$runtime = [regex]::Matches($text, '(?i)\b(?:vcruntime|msvcp|ucrtbase|api-ms-win-crt-)[\w-]*\.dll\b').Value | Sort-Object -Unique
+if ($runtime) { throw "The client loads the C runtime from $($runtime -join ', ')" }
+Write-Output "Verified Windows file and product versions $Version ($numeric), the console setting and the built-in C runtime"

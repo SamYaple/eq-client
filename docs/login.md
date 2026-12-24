@@ -21,10 +21,19 @@ installation patched for the server you use.
 cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest"
 ```
 
-`EQ_CLIENT_DIR` can replace `--eq-dir`. Otherwise the starting preset's saved
-installation is used, with the standard Sony EverQuest directory as a Windows
-fallback. One process uses one installation. Connecting through a preset that
-needs another installation relaunches the client with that directory.
+Players don't need the option: they [start the client](playing.md) in their
+EverQuest folder. The client uses the first of these:
+
+1. the folder in `--eq-dir`, or in `EQ_CLIENT_DIR`;
+2. the folder it starts in, if that holds an installation;
+3. the installation saved for the starting preset.
+
+If there is none, it says so and ends. `--online` passes over a start folder that
+clearly holds the other client than its preset needs.
+
+One process uses one installation. A run that uses the folder it started in plays
+every preset of that folder's client there. Any other preset that has a saved
+installation of its own relaunches the client with that directory.
 
 ## Login, world and character selection
 
@@ -127,7 +136,7 @@ installation = C:\EverQuest
 
 The type is `p99`, `quarm`, `eqemu` or `takp`. `--preset "Home server"` selects
 one by name. For a preset needing a different installation, name it in the file
-or start once with `--eq-dir <folder> --preset "<name>"`.
+or start the client from that installation's folder.
 
 A new player's login screen starts on Project 1999, and after that on the preset last
 played. Nothing connects until you press Connect.

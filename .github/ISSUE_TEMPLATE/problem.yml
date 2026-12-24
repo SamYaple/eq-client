@@ -1,0 +1,41 @@
+name: Report a problem
+description: Something in the client crashed, looked wrong or did not work.
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public. Leave out account names and passwords, and never attach
+        `minidump.dmp`: it can hold your password.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see? Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: place
+    attributes:
+      label: Where were you?
+      description: Server and zone, if you were in the game.
+      placeholder: Project 1999 Green, East Commonlands
+  - type: input
+    id: version
+    attributes:
+      label: Client version
+      description: It is in the name of the file you downloaded.
+      placeholder: v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics card
+      description: For crashes and drawing problems. Task Manager's Performance tab names it.
+  - type: textarea
+    id: report
+    attributes:
+      label: Crash report
+      description: >-
+        After a crash, a freeze or a sudden end, paste the text of `report.md` from the newest
+        folder in `%APPDATA%\eq-client\crash-reports`.

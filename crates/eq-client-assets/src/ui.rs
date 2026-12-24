@@ -413,6 +413,14 @@ impl InstalledClient {
         !files.is_empty() || extension.is_some()
     }
 
+    /// Whether `folder` holds an installation of any generation, rather than
+    /// none or only a server's own files to unpack into one: it has the
+    /// characters every generation ships and P99's download leaves out.
+    #[must_use]
+    pub fn installed(folder: &Path) -> bool {
+        crate::archives::find(folder, "global_chr.s3d").is_file()
+    }
+
     /// Which official client the installation in `eq_directory` holds, from
     /// its own top-level files: clear when only one generation's markers are
     /// there, ambiguous with more than one, unclassified with none or when

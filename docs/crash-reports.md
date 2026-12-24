@@ -4,7 +4,8 @@
 
 When the client panics, stops drawing, loses its network thread or ends
 without a word, it writes a report on this PC. Nothing is uploaded anywhere.
-Each report is meant to become one bead (or issue) as it stands.
+Each report is meant to become one bead (or issue) as it stands. Players find the
+steps in [Playing on Windows](playing.md#report-a-problem).
 
 ## Where reports go
 

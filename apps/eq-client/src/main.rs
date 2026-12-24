@@ -46,7 +46,7 @@ enum CameraStyle {
 #[command(group(clap::ArgGroup::new("script_execution").args(["script", "script_control"]).multiple(true)))]
 #[allow(clippy::struct_excessive_bools)] // Independent CLI switches, with clap enforcing incompatible modes.
 struct Arguments {
-    /// Path to a locally installed `EverQuest` client.
+    /// The `EverQuest` folder to use instead of the one the client starts in.
     #[arg(long, env = "EQ_CLIENT_DIR")]
     eq_dir: Option<PathBuf>,
 
@@ -656,37 +656,69 @@ fn parse_arguments() -> (Arguments, Option<PathBuf>) {
     (arguments, typed)
 }
 
-/// Why a run with no installation to read ends.
-const NO_INSTALLATION: &str = if cfg!(windows) {
-    "found no EverQuest installation in Program Files (x86)\\Sony\\EverQuest. If yours is in \
-     another folder, start the client with --eq-dir \"FOLDER\", or set the environment variable \
-     EQ_CLIENT_DIR to that folder."
-} else {
-    "found no EverQuest installation. Start the client with --eq-dir \"FOLDER\", or set the \
-     environment variable EQ_CLIENT_DIR to that folder."
-};
+/// Why a run with no installation to read ends, for a player who has only the
+/// client's file. `current` is the folder it started in.
+fn no_installation(current: Option<&Path>) -> String {
+    let here = current.map_or_else(
+        || "the folder it was started in".to_owned(),
+        |folder| folder.display().to_string(),
+    );
+    format!(
+        "found no EverQuest installation in {here}. Put the client in your EverQuest folder, the \
+         one that holds eqgame.exe, and start it from there."
+    )
+}
 
-/// The installation a run uses: `--eq-dir` or `EQ_CLIENT_DIR`, else the
-/// launch preset's, else the standard one.
+/// The installation a run uses, and whether it is the folder the run started
+/// in: `named` by `--eq-dir` or `EQ_CLIENT_DIR` as it stands, else the
+/// `current` folder, else the one `saved` for the launch's preset. The last
+/// two only if they hold an installation, and `current` not for a run whose
+/// `needed` client it clearly isn't.
+fn choose_installation(
+    named: Option<PathBuf>,
+    current: Option<&Path>,
+    saved: Option<&Path>,
+    needed: Option<InstalledClient>,
+) -> Option<(PathBuf, bool)> {
+    if let Some(folder) = named {
+        return Some((folder, false));
+    }
+    let holds_one = |folder: &&Path| InstalledClient::installed(folder);
+    let fits =
+        |folder: &&Path| needed.is_none_or(|it| logins::installation_check(folder, it).is_ok());
+    if let Some(folder) = current.filter(holds_one).filter(fits) {
+        return Some((folder.to_owned(), true));
+    }
+    let folder = saved.filter(holds_one)?;
+    Some((folder.to_owned(), false))
+}
+
+/// The run's installation ([`choose_installation`]), with its map and graphics
+/// packs; a run without one ends here. `--online` logs in on the launch's
+/// preset at once, so its installation has to be that preset's client's.
 fn eq_directory(
     arguments: &mut Arguments,
     settings: Option<&Path>,
     start: Option<&(presets::Presets, logins::Launch)>,
-) -> PathBuf {
-    let launch_installation =
-        start.and_then(|(presets, launch)| presets.list[launch.preset].installation.clone());
-    let directory = arguments
-        .eq_dir
-        .take()
-        .or(launch_installation)
-        .or_else(default_eq_directory)
-        .unwrap_or_else(|| start_failure::end(2, NO_INSTALLATION));
+    mode: Mode,
+) -> (PathBuf, bool) {
+    let preset = start.map(|(presets, launch)| &presets.list[launch.preset]);
+    let current = std::env::current_dir().ok();
+    let (directory, started_in) = choose_installation(
+        arguments.eq_dir.take(),
+        current.as_deref(),
+        preset.and_then(|preset| preset.installation.as_deref()),
+        preset
+            .filter(|_| mode == Mode::Online)
+            .map(|preset| logins::installed_client(preset.protocol)),
+    )
+    .unwrap_or_else(|| start_failure::end(2, no_installation(current.as_deref())));
     if let Err(error) = eq_client_assets::maps::validate_map_packs(&directory, &arguments.map_pack)
     {
         start_failure::end(2, format_args!("cannot select map packs: {error}"))
     }
     restore_packs(arguments, &directory, settings);
-    directory
+    (directory, started_in)
 }
 
 /// Startup problems print to stderr before the viewer exists; once it
@@ -863,7 +895,8 @@ fn main() {
         .map(|(presets, launch)| presets.list[launch.preset].protocol);
     let local = script_session(script.as_ref(), arguments.local_test, protocol)
         .unwrap_or_else(|error| start_failure::end(2, error));
-    let eq_directory = eq_directory(&mut arguments, settings.as_deref(), start.as_ref());
+    let (eq_directory, started_in) =
+        eq_directory(&mut arguments, settings.as_deref(), start.as_ref(), mode);
     let client = start
         .as_ref()
         .map(|(presets, launch)| run_client(presets, launch.preset, mode, &eq_directory));
@@ -896,6 +929,7 @@ fn main() {
             logins::Installation {
                 directory: eq_directory.clone(),
                 client: client.unwrap_or_default(),
+                started_in,
             },
             settings.clone(),
             session_options(
@@ -1246,8 +1280,8 @@ fn viewer_config(
 /// launch's preset at once, so its run holds that preset's, as before
 /// presets; at the login screen, it is the one the presets name there (see
 /// [`logins::client_at`]). Offline, none: the installation is read as
-/// Titanium's, as the default `--eq-dir` is. Checked against the
-/// installation's own files first ([`check_installation`]).
+/// Titanium's. Checked against the installation's own files first
+/// ([`check_installation`]).
 fn run_client(
     presets: &presets::Presets,
     launch: usize,
@@ -1336,20 +1370,6 @@ fn parse_forced_fix(key: &str) -> Result<eq_client_core::qol::Fix, String> {
     eq_client_core::qol::Fix::from_key(key)
         .filter(|fix| fix.is_setting())
         .ok_or_else(|| format!("no quality-of-life setting `{key}`"))
-}
-
-fn default_eq_directory() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    {
-        std::env::var_os("PROGRAMFILES(X86)")
-            .map(PathBuf::from)
-            .map(|directory| directory.join("Sony").join("EverQuest"))
-            .filter(|directory| directory.is_dir())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        None
-    }
 }
 
 /// `eq-client` in the platform's per-user settings directory.
