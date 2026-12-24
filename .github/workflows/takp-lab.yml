@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tour, spells, skills, groups]
+        part: [rough-closing]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -35,6 +35,11 @@ jobs:
           if [ "$PART" = rough-before ]; then
             # What eq-network's main does, without the fixes this lab uses.
             sed -i "s#https://github.com/SamYaple/eq-network#https://github.com/eq-p99-tools/eq-network#; s/0e11e67ef8d1c85b90dd2d8255787b72c1f4d2c9/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g; s/19b33c8028fbf32cab2144cb2874b41a4c385c31/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g" Cargo.toml Cargo.lock
+            grep -h "eq-network" Cargo.toml
+          fi
+          if [ "$PART" = rough-closing ]; then
+            # That main with only the change to the closing packet.
+            sed -i "s/19b33c8028fbf32cab2144cb2874b41a4c385c31/3d973daf28d586fd216424050e908dc59eb2d670/g" Cargo.toml Cargo.lock
             grep -h "eq-network" Cargo.toml
           fi
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
