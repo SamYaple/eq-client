@@ -30,7 +30,8 @@ cargo +1.99.0 test -p eq-client-core --locked
 
 Always name the toolchain: another version has other lints and rebuilds
 everything. The default tests need no EverQuest installation, server or display.
-The renderer builds Bevy: several GB and many minutes the first time. Most rules live
+The renderer builds Bevy: the full list of checks takes about 12 GB of disk and, the
+first time, half an hour on four cores. Most rules live
 in `eq-client-core`, `eq-client-movement` or `eq-client-script`, which build without it.
 
 Drawing the game needs your own EverQuest installation. Without one, say in the
@@ -110,7 +111,8 @@ and let the engine code only gather the inputs and apply the answer.
 13. **Keep slow work off the frame.** Read files, decode, and build meshes and
     textures in a job, and drop a result whose zone or session is over. Do not
     pose, search or allocate for every entity in every frame when only a click
-    needs the answer.
+    needs the answer. What you keep on the player's disk has a size limit and a way to
+   turn it off.
 
 ## Code
 
@@ -161,8 +163,9 @@ the limit:
 
 ## Checks to run
 
-GitHub checks only the format, the API documentation and the release note. **You
-run the rest**, on the last commit you push:
+GitHub checks only the format, the API documentation and the release note, and on a
+first pull request not before a maintainer allows it. **You run the rest**, on the last
+commit you push:
 
 ```console
 cargo +1.99.0 fmt --all --check
