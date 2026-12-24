@@ -23,6 +23,8 @@ use std::{
 /// a follower may head straight for the one after it if that is walkable from
 /// here, so a step never overshoots a corner and turns back.
 const WAYPOINT_REACH: f32 = 3.5;
+/// How near the walker stands to where they set out for a running jump.
+const SET_OUT: f32 = 0.3;
 /// A waypoint is reached within half a movement sample, so a route ends where
 /// it was found to end without one step overshooting past it.
 const FINAL_REACH: f32 = 1.5;
@@ -36,6 +38,8 @@ const STALL: Duration = Duration::from_secs(3);
 /// five seconds before one does, twice that is no luck any more. And for who
 /// goes up a ladder: at a walk, one that hardly leans takes seconds a rung.
 const HOPS: Duration = Duration::from_secs(10);
+/// How much farther they have to get before another fresh search.
+const RENEWED: f32 = 50.0;
 /// The most steering time one call can add, so a pause or a long frame between
 /// calls is never mistaken for a stall.
 const MAX_TICK: Duration = Duration::from_millis(250);
@@ -94,11 +98,13 @@ pub enum RouteStep {
     Bridge(u8),
 }
 
-/// The one fresh search a route may make, after a stall or a refused door.
+/// The fresh search a route may make, after a stall or a refused door: one for
+/// each `RENEWED` of the way, or a long one would end at its second trouble.
 #[derive(Clone, Copy, PartialEq)]
 enum Replan {
     Ready,
-    Spent,
+    /// Made, by a walker who had this far to go.
+    Spent(f32),
     /// A door was refused with the search already spent: the route is over.
     Stalled,
 }
@@ -414,7 +420,7 @@ pub struct Route {
     /// The shortest remaining route distance so far, and the steering time when
     /// it last shrank by a whole `PROGRESS`.
     best: Option<(f32, Duration)>,
-    /// Whether the one fresh search a route may make has been spent, and
+    /// Whether the fresh search a route may make has been spent, and
     /// whether a refused door came after that.
     replan: Replan,
     /// How far off or up a ledge the route may go; see
@@ -427,6 +433,8 @@ pub struct Route {
     ducks: Option<Ducked>,
     /// The last waypoint reached, where it ended a stretch of water.
     swum: Option<Vec3>,
+    /// The last waypoint reached, where the way jumps a gap from it.
+    brink: Option<Vec3>,
     /// The last finished search's expansions, and whether positions remained.
     searched: Option<(usize, bool)>,
     /// What planned the last finished search.
@@ -471,6 +479,7 @@ impl Route {
             swims: None,
             ducks: None,
             swum: None,
+            brink: None,
             waypoints: VecDeque::new(),
             crossings: VecDeque::new(),
             doors: Vec::new(),
@@ -691,8 +700,8 @@ impl Route {
             {
                 request.doors.clone_from(&self.doors);
             } else if self.search.is_some()
-                || self.partial
                 || self.unreachable
+                || self.partial && added.iter().any(|&door| world.is_bridge(door))
                 || self.passes_new_doors(world, &added, feet, goal)
             {
                 self.replan(feet, goal);
@@ -701,7 +710,9 @@ impl Route {
     }
 
     /// A completed route only needs a new search if a newly loaded door can
-    /// obstruct one of its remaining legs, including the final approach.
+    /// obstruct one of its remaining legs, including the final approach of one
+    /// that gets to its goal. Nor does a door open a way that wasn't there
+    /// before it, unless it is a drawbridge.
     fn passes_new_doors(
         &self,
         world: &CollisionWorld,
@@ -710,7 +721,8 @@ impl Route {
         goal: Vec3,
     ) -> bool {
         let legs = self.waypoints.iter().copied().zip(self.crossings.iter());
-        for (to, passage) in legs.chain([(goal, &None)]) {
+        let last = (!self.partial).then_some((goal, &None));
+        for (to, passage) in legs.chain(last) {
             if passage.is_some_and(Passage::whole) {
                 from = to;
                 continue;
@@ -772,18 +784,23 @@ impl Route {
     /// searches again as for a [refused](Self::refused) door.
     pub fn refused_lift(&mut self, id: u8, feet: Vec3, goal: Vec3) {
         Arc::make_mut(&mut self.lifts).refuse(id);
-        if self.spend_replan() {
+        if self.spend_replan(self.left(feet, goal)) {
             self.replan(feet, goal);
         } else {
             self.replan = Replan::Stalled;
         }
     }
 
-    /// Takes the one fresh search; false when it was already spent.
-    fn spend_replan(&mut self) -> bool {
-        let ready = self.replan == Replan::Ready;
+    /// Takes the fresh search with `left` to go; false when it was already spent
+    /// and they got no farther since.
+    fn spend_replan(&mut self, left: f32) -> bool {
+        let ready = match self.replan {
+            Replan::Ready => true,
+            Replan::Spent(at) => left <= at - RENEWED,
+            Replan::Stalled => false,
+        };
         if ready {
-            self.replan = Replan::Spent;
+            self.replan = Replan::Spent(left);
         }
         ready
     }
@@ -854,7 +871,7 @@ impl Route {
         let body = self
             .walker
             .as_ref()
-            .filter(|_| self.replan == Replan::Spent);
+            .filter(|_| matches!(self.replan, Replan::Spent(_)));
         let body = body.map(|(body, _)| *body);
         let request = SearchRequest {
             start: feet,
@@ -969,8 +986,8 @@ impl Route {
     /// from `feet`. `goal` is the target's current position; the route ends as
     /// soon as it is within reach, even before the last waypoint. `now` is any
     /// monotonic clock. Following that stops shortening the remaining route
-    /// searches again once from where the character stands, then reports
-    /// [`RouteStep::Stalled`].
+    /// searches again from where the character stands, but only once until they
+    /// get well on, and otherwise reports [`RouteStep::Stalled`].
     pub fn next(
         &mut self,
         world: &CollisionWorld,
@@ -1050,7 +1067,7 @@ impl Route {
                 } else if !falling && let Some(end) = self.lift_in_way(world, feet, toward) {
                     self.in_way = Some(end);
                     RouteStep::Lift(end)
-                } else if self.spend_replan() {
+                } else if self.spend_replan(left) {
                     // An edge their stride didn't take them onto: the new way
                     // takes none as high.
                     match (self.crossings.front(), self.waypoints.front()) {
@@ -1058,6 +1075,11 @@ impl Route {
                             self.ledges.up = (edge.y - feet.y - MAX_GROUNDED_STEP / 4.0).max(0.0);
                         }
                         (Some(Some(Passage::Ladder)), _) => self.ledges.ladders = false,
+                        // A jump they didn't get to. Who missed tries once more,
+                        // if a way leads back to one.
+                        (Some(Some(Passage::Leap)), _) if !self.missed(feet) => {
+                            self.ledges.leap = None;
+                        }
                         _ => (),
                     }
                     self.replan(feet, goal);
@@ -1119,6 +1141,21 @@ impl Route {
             self.crossings.front(),
             Some(Some(Passage::Climb | Passage::Ladder))
         )
+    }
+
+    /// Where on the far side of a gap the walker is to come down, once they
+    /// stand where they press for a running jump over it.
+    #[must_use]
+    pub fn leaps(&self) -> Option<Vec3> {
+        let over = self.crossings.front() == Some(&Some(Passage::Leap));
+        self.waypoints.front().copied().filter(|_| over)
+    }
+
+    /// Whether a walker who was to jump a gap is no longer where they set out.
+    fn missed(&self, feet: Vec3) -> bool {
+        self.brink.is_some_and(|brink| {
+            flat(feet - brink) > STRIDE_PROBE || (feet.y - brink.y).abs() > MAX_GROUNDED_STEP
+        })
     }
 
     /// Which waypoint ahead is the next one a pad or a lift leads to, if the
@@ -1417,6 +1454,10 @@ impl Route {
             let near = |reach: f32| {
                 flat(waypoint - feet) <= reach && (waypoint.y - feet.y).abs() <= MAX_GROUNDED_STEP
             };
+            // The run before a jump is as long as it is: it starts right there.
+            if self.crossings.get(1) == Some(&Some(Passage::Leap)) && (falling || !near(SET_OUT)) {
+                break;
+            }
             // A sample is longer than the reach circle is wide, so it can
             // end beyond a waypoint it walked through; its path counts.
             let crossed = || {
@@ -1438,12 +1479,16 @@ impl Route {
                 flat_to_segment(waypoint, from, feet) <= FINAL_REACH
                     && (waypoint.y - feet.y).abs() <= FINAL_REACH
                     || self.swum_by(world, feet, waypoint)
+                    || self.dropped_in(world, feet, waypoint)
                     || !falling && self.ashore(world, feet)
             } else if passage == Some(Passage::Ladder)
                 && self.crossings.get(1) == Some(&Some(Passage::Ladder))
             {
                 // As high as where they get off it, or on its floor already.
                 feet.y >= waypoint.y - 0.1
+            } else if passage == Some(Passage::Leap) {
+                // Anywhere about there, or past it, on their feet again.
+                !falling && (near(STRIDE_PROBE) || crossed())
             } else if matches!(passage, Some(Passage::Ride(_))) {
                 // They have arrived wherever on it they stand.
                 (waypoint.y - feet.y).abs() <= MAX_GROUNDED_STEP
@@ -1464,6 +1509,7 @@ impl Route {
             self.waypoints.pop_front();
             self.crossings.pop_front();
             self.swum = (passage == Some(Passage::Swim)).then_some(waypoint);
+            self.brink = self.leaps().map(|_| waypoint);
             self.reached += 1;
         }
     }
@@ -1479,6 +1525,7 @@ impl Route {
         // may be where they come up, and toward a far one they rise, or stay
         // up, too gently.
         const NEAR: f32 = 2.0 * STRIDE_PROBE;
+        const WIDEST: f32 = 2.5;
         let (Some(&next), Some(Some(Passage::Swim))) =
             (self.waypoints.get(1), self.crossings.get(1))
         else {
@@ -1490,8 +1537,25 @@ impl Route {
         let along = (waypoint - feet).dot(on).clamp(0.0, feet.distance(next));
         let in_line =
             feet.distance(waypoint) <= NEAR && waypoint.distance(feet + on * along) <= FINAL_REACH;
-        (in_line || air && feet.distance(next) <= waypoint.distance(next) + STRIDE_PROBE)
-            && world.swims_straight(feet, next, self.height)
+        // The bank holds a wide body off the place before it.
+        let at_bank = feet.distance(waypoint) <= WIDEST
+            && !world.in_swimmable_water(next, self.height)
+            && world.swims_straight(feet, waypoint, self.height);
+        at_bank
+            || (in_line || air && feet.distance(next) <= waypoint.distance(next) + STRIDE_PROBE)
+                && world.swims_straight(feet, next, self.height)
+    }
+
+    /// Whether a swimmer is in the water already that they were to get into from
+    /// `waypoint`, a place over it: a run carries them past that, and they don't
+    /// come up again for it.
+    fn dropped_in(&self, world: &CollisionWorld, feet: Vec3, waypoint: Vec3) -> bool {
+        let under = |next: &Vec3| flat(*next - waypoint) <= 0.1 && next.y < waypoint.y;
+        self.crossings.get(1) == Some(&Some(Passage::Swim))
+            && self.waypoints.get(1).is_some_and(under)
+            && feet.y < waypoint.y
+            && world.in_swimmable_water(feet, self.height)
+            && !world.in_swimmable_water(waypoint, self.height)
     }
 
     /// Whether a swimmer stands on firm ground, from where the way holds to a
@@ -1654,7 +1718,7 @@ impl Route {
     /// turns there: the corner itself, since a sample can be longer than the
     /// way to it, and one that ends beyond has the walker turn too far and
     /// come back. None where the way doesn't turn on foot there, as at a pad,
-    /// in the water, up an edge or in mid-air, or leads on past the goal.
+    /// into open water, up an edge or in mid-air, or leads on past the goal.
     ///
     /// With `reach`, how far the stride can go, a walker who faces any way at
     /// once goes on past the corner in the same stride. It then ends that far
@@ -1679,10 +1743,17 @@ impl Route {
         let first = self.crossings.front();
         let off = first == Some(&Some(Passage::Ladder)) && self.crossings.get(1) != first;
         let turns = match self.crossings.get(1) {
-            Some(next) => {
-                next.is_none_or(|next| matches!(next, Passage::Door(_) | Passage::Ladder))
+            // Into the water a stride goes on past the edge, where that is
+            // water: a quay's corner can have a wall there.
+            Some(Some(Passage::Swim)) => {
+                let past = feet + (toward - feet).with_y(0.0).normalize_or_zero() * STRIDE_PROBE;
+                flat(toward - feet) < STRIDE_PROBE && !world.falls_afloat(past, self.height)
             }
-            None => self.done_within.is_some() && !self.partial,
+            Some(next) => next.is_none_or(|next| {
+                matches!(next, Passage::Door(_) | Passage::Ladder | Passage::Leap)
+            }),
+            // A way that ends short of its goal ends right there.
+            None => self.partial || self.done_within.is_some(),
         };
         if self.waypoints.front() != Some(&toward)
             || !(off || first.is_some_and(on_foot))

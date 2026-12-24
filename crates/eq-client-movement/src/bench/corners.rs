@@ -2,7 +2,7 @@
 //! takes over that.
 
 use super::{Bench, ScriptWalk, moved, rest::with_body};
-use crate::{Act, Look, Pointer, RouteStride, Vec3, snaps_to_route};
+use crate::{Act, ActSet, Look, Pointer, RouteStride, Vec3, snaps_to_route};
 use eq_client_core::movement::frame::arc;
 use eq_client_core::movement::{
     AirborneController, CollisionWorld, Route, RouteStep,
@@ -108,11 +108,15 @@ fn walk(speed: f32, answers: usize, efficient: bool) -> Walk {
                 walk.seconds = now.as_secs_f32();
                 return walk;
             }
-            RouteStep::Searching => bench.release(),
+            RouteStep::Searching => bench.script.acts = ActSet::NONE,
             RouteStep::Toward(next) => {
                 let reach = snaps.then(|| bench.controls.next_stride(bench.now + FRAME));
                 let end = route.stride_end(world, feet, next, reach);
-                bench.script.stride = RouteStride { end, snaps };
+                bench.script.stride = RouteStride {
+                    end,
+                    snaps,
+                    ..RouteStride::default()
+                };
                 let to = end.filter(|_| snaps).unwrap_or(next) - feet;
                 let yaw = to.x.atan2(to.z);
                 bench.script.guides = Some(eq_client_core::world_heading(yaw));
@@ -124,9 +128,9 @@ fn walk(speed: f32, answers: usize, efficient: bool) -> Walk {
                     eq_client_core::render_heading(turned.unwrap_or(sent))
                 };
                 if snaps && end.is_some() || route.can_advance_facing(world, feet, next, facing) {
-                    bench.hold(&[Act::Forward]);
+                    bench.script.acts = ActSet::of(&[Act::Forward]);
                 } else {
-                    bench.release();
+                    bench.script.acts = ActSet::NONE;
                 }
             }
             other => panic!("{other:?} at {feet}"),

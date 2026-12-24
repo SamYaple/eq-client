@@ -27,6 +27,8 @@ mod ladder;
 pub use instances::CollisionInstance;
 use instances::Surface;
 pub use ladder::smooth as smooth_ladder;
+mod leap;
+pub use leap::Leap;
 mod lift;
 mod liquids;
 mod navigator;

@@ -892,7 +892,7 @@ fn explicit_drop_consent_refuses_unknown_native_damage() {
             delta: Vec3::Z * 1.5,
             seconds: 0.05,
             height: body.height,
-            jump: false,
+            jump: None,
             physics,
         },
         true,

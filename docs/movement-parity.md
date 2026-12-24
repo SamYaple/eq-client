@@ -427,6 +427,34 @@ room: in Permafrost the nearest landing has room for the short alone. A walk
 that stalls is planned again for the walker's own body, which may be wider than
 the one the map was built for.
 
+## Gaps on automatic walks
+
+**Ours**; the original walks nowhere by itself. A walk jumps a gap only where
+nothing else leads on, water, doors, pads and lifts included. The search flies
+the player's own jump, at their speed and strength, once over nothing and lays
+that arc over the gaps at the end of what it reached. It takes a gap where the
+arc comes down on the far floor and meets nothing on the way. A body that meets
+the far edge a little below it is often lifted onto it, but not at every frame
+length, so nobody counts on that. The jump sets out only where the player's own
+body has room beside walls.
+
+What a miss may cost decides which gaps count. By default a fall from the
+highest point of the jump to the floor of the gap may cost at most a tenth of the
+health the player has just then, by Titanium's falling damage with their load and
+skill, and a way has to lead out of the gap on foot, back or to the far side.
+Water breaks a fall of any depth. A script that allows damaging drops
+(`with_drops(True)`) takes a gap of any depth, with or without a way out. Nobody
+jumps over lava, or where a miss would find no floor.
+
+The walker goes to the place the jump sets out from. The script presses for it
+only once their own movement, tried from where they stand at the speed they have
+just then, ends unhurt within 4 units of the landing. The step that takes the
+press looks once more, at the very sample it sends: a sample that would leave the
+brink without landing over there stays where it is, since a long frame or a slow
+can come between the two. Until a jump goes they stand still, and after a while
+the walk is planned again without jumps. The far zone line of Lower Guk
+leads to the rest of the zone over one such gap, 14 units wide.
+
 ## Walls with one side
 
 [R] The Titanium wall sweep (`EQGraphicsDX9.dll` `0x10185660`, visitor

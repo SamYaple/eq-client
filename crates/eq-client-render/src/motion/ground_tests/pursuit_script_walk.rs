@@ -69,6 +69,7 @@ fn an_efficient_walks_turns_pass_the_session_guard_at_a_run() {
             .stride_for_test(eq_client_movement::RouteStride {
                 end: None,
                 snaps: true,
+                over: None,
             }),
         );
         for goal in [0., 128., 384., 0., 256., 300.] {

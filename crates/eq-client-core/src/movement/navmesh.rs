@@ -13,6 +13,7 @@ pub mod cache;
 mod doors;
 mod holes;
 mod ladders;
+mod leaps;
 mod ledges;
 mod navigator;
 mod pads;
@@ -634,6 +635,39 @@ impl NavMesh {
         self.outline_near(at, reach).map_or(reach, |(room, _)| room)
     }
 
+    /// Where from `at`, on floor that `keep` takes, a walk straight `away` first
+    /// has `room` to the mesh's outline, or has the most of it: a body can't
+    /// stand on the outline itself.
+    pub(super) fn off_the_wall(
+        &self,
+        at: Vec3,
+        away: Vec3,
+        room: f32,
+        keep: impl Fn(u32) -> bool,
+    ) -> Vec3 {
+        /// How finely the way there is measured, and how much less than the
+        /// room still counts as having it.
+        const STEP: f32 = 0.25;
+        const HAIR: f32 = 0.05;
+        let mut best = (self.room_at(at, room), at);
+        let mut last = at;
+        for share in shares(2.0 * room, STEP) {
+            if best.0 >= room - HAIR {
+                break;
+            }
+            let next = (at + away * (2.0 * room * share)).with_y(last.y);
+            let Some((_, floor)) = self.locate(next).filter(|&(polygon, _)| keep(polygon)) else {
+                break;
+            };
+            last = next.with_y(floor);
+            let there = self.room_at(last, room);
+            if there > best.0 {
+                best = (there, last);
+            }
+        }
+        best.1
+    }
+
     /// The outline's nearest point across from `at` within `reach`, and how
     /// far it is.
     pub(super) fn outline_near(&self, at: Vec3, reach: f32) -> Option<(f32, Vec2)> {
@@ -825,13 +859,24 @@ impl NavMesh {
         links: &[(u32, u32)],
         shores: Option<&Shores>,
     ) -> bool {
+        let (seen, swum) = self.spread(from, ledges, links, shores);
+        to.map_or(swum, |to| seen[to as usize])
+    }
+
+    /// Every island that anything at all leads to from island `from`, or from
+    /// the water, as for [`leads`](Self::leads), and whether anything leads
+    /// into the water.
+    fn spread(
+        &self,
+        from: Option<u32>,
+        ledges: Ledges,
+        links: &[(u32, u32)],
+        shores: Option<&Shores>,
+    ) -> (Vec<bool>, bool) {
         let mut seen = vec![false; self.islands];
         let mut swum = false;
         let mut stack = vec![from];
         while let Some(at) = stack.pop() {
-            if at == to {
-                return true;
-            }
             let Some(at) = at else {
                 if !std::mem::replace(&mut swum, true) {
                     stack.extend(shores.into_iter().flat_map(|s| &s.out).map(|&on| Some(on)));
@@ -853,7 +898,27 @@ impl NavMesh {
             let over = links.iter().filter(|link| link.0 == at);
             stack.extend(over.map(|link| Some(link.1)));
         }
-        false
+        (seen, swum)
+    }
+
+    /// The ways [`spread`](Self::spread) takes from one island to another, the
+    /// water being None.
+    fn ways<'a>(
+        &'a self,
+        ledges: Ledges,
+        links: &'a [(u32, u32)],
+        shores: Option<&'a Shores>,
+    ) -> impl Iterator<Item = (Option<u32>, Option<u32>)> + 'a {
+        let off = (0..).zip(&self.ledges_to).flat_map(move |(at, steps)| {
+            let steps = steps.iter().filter(move |way| way.1.within(ledges));
+            steps.map(move |way| (Some(at), Some(way.0)))
+        });
+        let over = links.iter().map(|link| (Some(link.0), Some(link.1)));
+        let shores = shores.into_iter().flat_map(|shores| {
+            let into = shores.into.iter().map(|&at| (Some(at), None));
+            into.chain(shores.out.iter().map(|&at| (None, Some(at))))
+        });
+        off.chain(over).chain(shores)
     }
 
     /// The shores for a body `height` tall in this mesh's zone.
@@ -1316,5 +1381,9 @@ fn nearest_in(vertices: &[Vec3], at: Vec3) -> Option<Vec3> {
     })
 }
 
+#[cfg(test)]
+mod closed_tests;
+#[cfg(test)]
+mod leaps_tests;
 #[cfg(test)]
 mod tests;

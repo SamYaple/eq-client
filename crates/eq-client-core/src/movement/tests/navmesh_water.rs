@@ -309,6 +309,60 @@ fn a_ledge_over_water_is_a_way_in_but_not_out() {
     assert_eq!(fallback(&*back), Some(Fallback::OtherIsland));
 }
 
+/// A pool with a rim 3 over the water on its far side, and a plank bridge over
+/// it that comes to that rim at z `middle`, 3 wide.
+fn bridged(middle: f32) -> (CollisionWorld, MeshNavigator) {
+    let rim = 2.0;
+    let mut ground = strip(&[(-90.0, 0.0), (-50.0, 0.0), (-10.0, -20.0), (20.0, -20.0)]);
+    ground.extend(quad(
+        [20.0, -20.0, -20.0],
+        [20.0, -20.0, 20.0],
+        [20.0, rim, 20.0],
+        [20.0, rim, -20.0],
+    ));
+    ground.extend(strip(&[(20.0, rim), (60.0, rim)]));
+    let (low, top) = (rim, rim + 0.4);
+    let (near, far) = (middle - 1.5, middle + 1.5);
+    for (y, a, b) in [(low, far, near), (top, near, far)] {
+        ground.extend(quad([5.0, y, a], [5.0, y, b], [20.0, y, b], [20.0, y, a]));
+    }
+    ground.extend(quad(
+        [5.0, low, near],
+        [5.0, top, near],
+        [20.0, top, near],
+        [20.0, low, near],
+    ));
+    ground.extend(quad(
+        [5.0, low, far],
+        [20.0, low, far],
+        [20.0, top, far],
+        [5.0, top, far],
+    ));
+    let water = (
+        Vec3::new(-90.0, -40.0, -20.0),
+        Vec3::new(20.0, SURFACE, 20.0),
+    );
+    zone(&ground, vec![water])
+}
+
+#[test]
+fn a_swimmer_climbs_out_where_a_wide_body_has_room() {
+    for middle in [0.0, 2.5, 4.0, 5.5, 7.0, 9.0] {
+        let (world, mesh) = bridged(middle);
+        for z in [-3.0, -1.0, 2.0, 5.0] {
+            let ends = (Vec3::new(-80.0, 0.0, z), Vec3::new(45.0, 2.0, z));
+            let (progress, search) = search(&mesh, &world, ends, Some(0.0));
+            let path = found(progress);
+            let ways: Vec<_> = path.iter().zip(search.passages()).collect();
+            let out = ways.iter().rfind(|(_, way)| *way == Some(Passage::Swim));
+            let (at, _) = out.expect("it swims");
+            // The planks' side, and the widest body off it.
+            let off = (at.z - middle).abs();
+            assert!(off > 1.5 + 2.1, "bridge at {middle}, from {z} out at {at}");
+        }
+    }
+}
+
 /// Water that counts how often it is asked where it ends.
 struct Counted(Boxes, Arc<AtomicUsize>);
 

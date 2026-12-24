@@ -99,6 +99,8 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     );
                     return false;
                 };
+                let shape = observed.14.9.single().ok();
+                let shape = shape.and_then(|shape| body_sphere(*shape, client, &*online));
                 if let Err(reason) = walking::prepare(
                     script,
                     step,
@@ -109,6 +111,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     observed.6.as_deref(),
                     observed.14.7.as_deref(),
                     observed.3.vertical.airborne.is_some(),
+                    observed.3.leap(client, online.world(), &body, shape),
                     walking::swims(&*online, &observed.3, observed.7.as_deref()),
                     *range,
                 ) {

@@ -976,3 +976,80 @@ fn the_run_speed_option_changes_on_the_run() {
         }
     }
 }
+
+/// A jump leaves the ground frames: its steps count against how far a run
+/// comes, from the places the frames left the session with. That run is the
+/// faster one too, so a run that jumps gains what one on the ground does.
+#[test]
+fn a_faster_run_keeps_its_speed_through_jumps() {
+    let floor = |at: [[f32; 2]; 3]| at.map(|[x, z]| [x, 10.0, z]);
+    let floor = [
+        floor([[-400.0, -400.0], [-400.0, 400.0], [400.0, 400.0]]),
+        floor([[-400.0, -400.0], [400.0, 400.0], [400.0, -400.0]]),
+    ];
+    for (frame, delay) in [(7, 0), (16, 50), (33, 150)] {
+        for side in [&[F][..], &[F, R], &[F, L]] {
+            let [plain, faster] = [100, 140].map(|percent| {
+                let note = format!("{frame} ms frames, {delay} ms late, {side:?}, {percent}");
+                let mut play = titanium(floor.to_vec());
+                play.frame = Duration::from_millis(frame);
+                play.delay = Duration::from_millis(delay);
+                boost(&mut play, percent);
+                let second = usize::try_from(1000 / frame).unwrap();
+                play.hold(side).frames(second);
+                let from = play.bench.drawn;
+                let jumping = [side, &[Act::Jump]].concat();
+                for _ in 0..3 {
+                    play.hold(&jumping).frames(second);
+                    play.hold(side).frames(second / 4);
+                }
+                let gone = play.bench.drawn.translation - from.translation;
+                assert!(play.jumps >= 2, "{note}: {} jumps", play.jumps);
+                play.settled(&note);
+                let front = from.rotation * Vec3::Z;
+                Vec2::new(gone.dot(front.cross(Vec3::Y)), gone.dot(front))
+            });
+            let note = format!("{frame} ms frames, {delay} ms late, {side:?}: {plain} {faster}");
+            assert!((plain.x - faster.x).abs() < 0.5, "{note}");
+            // In the air a sidestep shares the run's reach, so its part ahead
+            // is held less closely.
+            let near = if side.len() == 1 { 0.5 } else { 1.5 };
+            assert!((plain.y * 1.4 - faster.y).abs() < near, "{note}");
+        }
+    }
+}
+
+/// Over a gap they may miss, players fall as far as a tenth of their health
+/// lasts, by what the installed client makes them lose there.
+#[test]
+fn a_jump_may_cost_who_misses_a_tenth_of_their_health() {
+    let client = InstalledClient::Titanium;
+    let mut play = titanium(vec![[[0.0; 3], [0.0, 0.0, 9.0], [9.0, 0.0, 0.0]]]);
+    let mut depths = Vec::new();
+    for health in [9, 100, 1000] {
+        play.bench.online.news([
+            eq_client_core::WorldEvent::Inventory(
+                eq_client_core::inventory::InventoryUpdate::Snapshot(Vec::new()),
+            ),
+            eq_client_core::WorldEvent::HitPoints {
+                spawn_id: 7,
+                current: health,
+                maximum: 1000,
+                items: eq_client_core::ItemHitPoints::LeftOut,
+            },
+        ]);
+        let world = &play.bench.online.world;
+        assert_eq!(
+            world.hit_points().unwrap().0,
+            u32::try_from(health).unwrap()
+        );
+        let share = u32::try_from(health / 10).unwrap();
+        let bearable = crate::bearable_fall(client, world);
+        let most = crate::fall_costing(client, world, 200.0, share);
+        assert!((bearable - most).abs() < f32::EPSILON, "{health}");
+        depths.push(bearable);
+        // Off a ledge nobody asks them to take harm.
+        assert!(crate::harmless_drop(client, world) <= depths[0]);
+    }
+    assert!(depths[0] < depths[1] && depths[1] < depths[2], "{depths:?}");
+}

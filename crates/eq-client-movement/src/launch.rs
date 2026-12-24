@@ -363,8 +363,9 @@ struct Trial<'a> {
     jump: bool,
 }
 
-/// Whether a script's policy refuses the drop this sample would take,
-/// with the refusal kept for the script.
+/// Whether a script's walk holds this sample back: at a gap, one that doesn't
+/// jump over it, and any whose drop its policy refuses, with the refusal kept
+/// for the script.
 fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: &Trial) -> bool {
     let Trial {
         world,
@@ -383,6 +384,34 @@ fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: 
     } = *before.placed;
     let Aim { span, .. } = *before.aimed;
     let InputReads { keys, online, .. } = reads;
+    let moves = delta.with_y(0.0).length_squared() > 1e-12;
+    let probe = super::drops::Probe {
+        feet,
+        delta,
+        seconds: span,
+        height: body.height,
+        jump: jump.then_some(span),
+        physics,
+    };
+    // At a brink the walk looked a moment ago, for a sample that ended then and
+    // at the speed the player had. A later one leaves the ground further on,
+    // maybe past the brink: it waits for one that gets over.
+    let falling = previous_airborne
+        .as_ref()
+        .is_some_and(|flight| flight.peak().is_some());
+    if let Some(to) = keys.script_stride.over.filter(|_| moves && !falling)
+        && !(jump
+            && super::drops::lands(
+                world,
+                online.world(),
+                client,
+                previous_airborne.as_ref(),
+                probe,
+                to,
+            ))
+    {
+        return true;
+    }
     // Probe the same pose and walking collision world as the actual step.
     let script_drop_policy = keys.script_drop_policy();
     let script_drop_refusal = frame::script_drop_refusal(
@@ -390,7 +419,7 @@ fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: 
             flying,
             swimming,
             placement_blocked,
-            moves: delta.with_y(0.0).length_squared() > 1e-12,
+            moves,
             steers_in_air: physics.steers_in_air,
         },
         previous_airborne.as_ref(),
@@ -401,14 +430,7 @@ fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: 
                 online.world(),
                 client,
                 previous_airborne.as_ref(),
-                super::drops::Probe {
-                    feet,
-                    delta,
-                    seconds: span,
-                    height: body.height,
-                    jump,
-                    physics,
-                },
+                probe,
                 allowed,
             )
             .map(|_| ())

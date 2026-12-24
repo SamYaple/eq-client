@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Walking to a spot that no way leads to, such as behind a shop's counter, now sets out quickly and ends beside it."

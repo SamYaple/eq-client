@@ -169,7 +169,7 @@ fn jump(
     let gate = online.world().generation().jump_gate();
     match frame::jump(frame::JumpFacts {
         focused,
-        pressed: keys.pressed(Act::Jump),
+        pressed: keys.pressed(Act::Jump) || keys.script_jumps(),
         flying,
         swimming,
         shoreline: shoreline_active,
@@ -192,6 +192,8 @@ fn jump(
         frame::Jump::TooSoon => {
             debug!(target: "eq_client_render::motion::steer", "Jump refused: too soon after the last");
         }
+        // A script holds it, and would be told in every frame.
+        frame::Jump::TooTired if !keys.pressed(Act::Jump) => {}
         frame::Jump::TooTired => said.push(Notice::TextOr {
             id: TOO_TIRED_TO_JUMP,
             fallback: "You are too tired to jump.".into(),

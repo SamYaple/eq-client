@@ -4,7 +4,7 @@
 use crate::{self as motion, PlayerBody};
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
-    movement::{AirborneController, CollisionWorld, VerticalPhysics},
+    movement::{AirborneController, CollisionWorld, Leap, VerticalPhysics},
     world::ClientWorld,
 };
 use glam::Vec3;
@@ -30,8 +30,8 @@ pub struct Probe {
     pub seconds: f32,
     /// The body's collision height.
     pub height: f32,
-    /// Whether the input starts a jump.
-    pub jump: bool,
+    /// How far into the input, in seconds, it takes a jump, if it does.
+    pub jump: Option<f32>,
     /// The vertical physics the fall is forecast with.
     pub physics: VerticalPhysics,
 }
@@ -81,7 +81,7 @@ fn forecast(
     let mut trial = previous.cloned().unwrap_or_default();
     let _ = trial.take_landing(); // A prior sample's report is not this forecast's contact.
     let step = |trial: &mut AirborneController, feet, delta, seconds, jump| {
-        motion::fall_step_with_water(
+        motion::fall_step_pressed(
             trial,
             collision,
             physics,
@@ -92,6 +92,7 @@ fn forecast(
             height,
             jump,
             true,
+            None,
         )
     };
     let next = step(&mut trial, feet, delta, seconds, jump);
@@ -146,7 +147,7 @@ fn forecast(
         rested = still;
         // Native movement keeps its drift without air input. The existing
         // provisional physics can steer, so it forecasts this held input.
-        at = step(&mut trial, at, steering, SLICE, false);
+        at = step(&mut trial, at, steering, SLICE, None);
     }
     Err(UNKNOWN_LANDING)
 }
@@ -174,9 +175,6 @@ pub fn leg(
     let walking_world =
         motion::carrier_walking_world(collision, client, body.feet_offset, false, false);
     let collision = walking_world.as_ref().unwrap_or(collision);
-    let posture = world
-        .player()
-        .and_then(|player| world.posture(player.spawn_id));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     // Bounded authored zone coordinates.
     let count = delta.length().ceil().max(1.0) as u32;
@@ -186,14 +184,7 @@ pub fn leg(
         if part.length_squared() <= 1e-12 {
             break;
         }
-        let raised = motion::raised_walk(collision, at, body.height, posture);
-        let physics = motion::walking(
-            motion::physics(client, world.zone_gravity()),
-            client,
-            &body,
-            world.player().map_or(0, |player| player.race),
-            (raised, raised && collision.in_liquid(at)),
-        );
+        let physics = physics(collision, world, client, &body, at);
         let next = forecast(
             collision,
             world,
@@ -204,7 +195,7 @@ pub fn leg(
                 delta: part,
                 seconds: SLICE,
                 height: body.height,
-                jump: false,
+                jump: None,
                 physics,
             },
             allowed,
@@ -221,6 +212,131 @@ pub fn leg(
         }
     }
     Ok(at)
+}
+
+/// The vertical physics of the player's body on foot at `at`.
+fn physics(
+    collision: &CollisionWorld,
+    world: &ClientWorld,
+    client: InstalledClient,
+    body: &PlayerBody,
+    at: Vec3,
+) -> VerticalPhysics {
+    let posture = world
+        .player()
+        .and_then(|player| world.posture(player.spawn_id));
+    let raised = motion::raised_walk(collision, at, body.height, posture);
+    motion::walking(
+        motion::physics(client, world.zone_gravity()),
+        client,
+        body,
+        world.player().map_or(0, |player| player.race),
+        (raised, raised && collision.in_liquid(at)),
+    )
+}
+
+/// Whether a running jump, pressed for at `from` with the sample that now goes
+/// `stride` in `seconds`, sets the player's own body down unhurt on the floor
+/// about `to`. They jump at the share `factor` of the speed of a body in good
+/// health.
+#[must_use]
+pub fn leap(
+    collision: &CollisionWorld,
+    world: &ClientWorld,
+    client: InstalledClient,
+    body: PlayerBody,
+    (from, to): (Vec3, Vec3),
+    (stride, seconds, factor): (Vec3, f32, f32),
+) -> bool {
+    let walking = motion::carrier_walking_world(collision, client, body.feet_offset, false, false);
+    let collision = walking.as_ref().unwrap_or(collision);
+    let mut physics = physics(collision, world, client, &body, from);
+    physics.jump_speed *= factor;
+    let probe = Probe {
+        feet: from,
+        delta: stride,
+        seconds,
+        height: body.height,
+        jump: Some(seconds),
+        physics,
+    };
+    lands(collision, world, client, None, probe, to)
+}
+
+/// Whether this input sets the body down unhurt on the floor about `to`.
+pub(crate) fn lands(
+    collision: &CollisionWorld,
+    world: &ClientWorld,
+    client: InstalledClient,
+    previous: Option<&AirborneController>,
+    probe: Probe,
+    to: Vec3,
+) -> bool {
+    /// How far from where it was to land a jump may end, for the route to take
+    /// it as over.
+    const ABOUT: f32 = 4.0;
+    forecast(collision, world, client, previous, probe, false)
+        .ok()
+        .and_then(|forecast| forecast.landing)
+        .is_some_and(|landing| {
+            (landing.y - to.y).abs() <= eq_client_core::movement::MAX_GROUNDED_STEP
+                && (landing - to).with_y(0.0).length() <= ABOUT
+        })
+}
+
+/// The running jump of the player's body at `speed`, from a stand: flown off
+/// the brink of a floor over nothing, with `factor` as for [`leap`]. It goes over
+/// gaps they can bear to fall into (`bearable_fall`). None for one who can't
+/// jump so.
+#[must_use]
+pub fn flight(
+    world: &ClientWorld,
+    client: InstalledClient,
+    body: &PlayerBody,
+    speed: f32,
+    factor: f32,
+) -> Option<Leap> {
+    /// The first sample from a stand, in slices: the last of them jumps.
+    const SLICES: u8 = 2;
+    let run = speed * SLICE * f32::from(SLICES - 1);
+    let (back, side, deep) = (-1000.0, 1000.0, -1000.0);
+    let floor = [
+        [back, 0.0, -side],
+        [back, 0.0, side],
+        [run + 0.01, 0.0, side],
+    ];
+    let other = [floor[0], floor[2], [run + 0.01, 0.0, -side]];
+    let bottom = [[back, deep, -side], [0.0, deep, side], [side, deep, -side]];
+    let brink = CollisionWorld::new([floor, other, bottom]).ok()?;
+    let mut physics = physics(&brink, world, client, body, Vec3::ZERO);
+    physics.jump_speed *= factor;
+    let (mut trial, mut at) = (AirborneController::default(), Vec3::ZERO);
+    let mut slice = |jump: bool| {
+        at = motion::fall_step_pressed(
+            &mut trial,
+            &brink,
+            physics,
+            client.falls().map(|_| physics.reach()),
+            at,
+            Vec3::X * speed * SLICE,
+            SLICE,
+            body.height,
+            jump.then_some(0.0),
+            false,
+            None,
+        );
+        at
+    };
+    for _ in 1..SLICES {
+        slice(false);
+    }
+    let arc = std::array::from_fn(|point| {
+        let at = slice(point == 0);
+        (at.x - run, at.y)
+    });
+    // Who misses falls from the height of the jump.
+    let leap = Leap::new(run, arc)?;
+    Some(leap.over_gaps(motion::bearable_fall(client, world) - leap.rise()))
 }
 
 #[cfg(test)]
@@ -272,7 +388,7 @@ mod tests {
             delta: Vec3::Z * 1.5,
             seconds: SLICE,
             height: body().height,
-            jump: false,
+            jump: None,
             physics: physics(),
         }
     }
@@ -434,7 +550,7 @@ mod tests {
         let mut probe = leaving();
         probe.feet = Vec3::ZERO;
         probe.delta = Vec3::X * 0.5;
-        probe.jump = true;
+        probe.jump = Some(SLICE);
         assert!(
             input(
                 &collision,

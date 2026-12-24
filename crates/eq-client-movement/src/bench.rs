@@ -44,6 +44,7 @@ mod duck;
 mod edge;
 pub(crate) mod follow;
 pub(crate) mod ladder;
+mod leap;
 mod levitation;
 mod lift;
 pub(crate) mod melee_gate;

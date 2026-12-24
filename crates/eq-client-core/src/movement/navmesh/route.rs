@@ -44,7 +44,7 @@ pub(super) fn passage_cost(passage: Option<Passage>, start: Vec3, end: Vec3) -> 
         None | Some(Passage::Board(_) | Passage::Alight(_) | Passage::Climb | Passage::Ladder) => {
             start.distance(end)
         }
-        Some(Passage::Door(_)) => start.distance(end) + DOOR_TOLL,
+        Some(Passage::Door(_) | Passage::Leap) => start.distance(end) + DOOR_TOLL,
         Some(Passage::Pad) => DOOR_TOLL,
         Some(Passage::Ride(_)) => start.distance(end) + LIFT_TOLL,
         Some(Passage::Swim) => start.distance(end) * STROKE_TOLL,
@@ -362,6 +362,14 @@ impl PolygonSearch {
 
     pub const fn areas(&self) -> &Areas {
         &self.areas
+    }
+
+    /// Which polygons of `mesh` it got to.
+    pub fn reached(&self, mesh: &NavMesh) -> Vec<bool> {
+        let polygons = 0..mesh.polygons.len();
+        polygons
+            .map(|polygon| u32::try_from(polygon).is_ok_and(|at| self.done.contains(&at)))
+            .collect()
     }
 
     /// Polygons expanded so far.

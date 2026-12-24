@@ -1,0 +1,5 @@
+---
+features:
+  - "Automatic walks take a running jump over a gap where no other way leads on, and only where you are sure to land on the far side unhurt."
+fixes:
+  - "Automatic walks no longer get stuck under a bridge where they climb out of the water."

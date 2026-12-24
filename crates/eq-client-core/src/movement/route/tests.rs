@@ -696,6 +696,103 @@ fn streaming_a_door_only_replans_a_complete_walk_if_a_remaining_leg_can_touch_it
 }
 
 #[test]
+fn streaming_a_door_replans_a_walk_that_ends_short_only_if_it_stands_on_the_way() {
+    let (world, _) = doorway(false);
+    let feet = Vec3::new(-12., 0., -10.);
+    // The goal lies behind the door, where this walk doesn't get to.
+    let goal = Vec3::new(12., 0., 10.);
+    for (end, obstructed) in [
+        (Vec3::new(12., 0., -10.), false),
+        (Vec3::new(12., 0., 4.), true),
+    ] {
+        let mut route = planned(goal, &[(Vec3::new(12., 0., -10.), None), (end, None)]);
+        route.partial = true;
+        route.refresh_passages(&world, feet, goal, |_| true);
+        assert_eq!(route.is_searching(), obstructed, "{end}");
+    }
+}
+
+/// A quay that ends at z 0.
+fn quay() -> CollisionWorld {
+    CollisionWorld::new([
+        [[-20., 0., -20.], [-20., 0., 0.], [20., 0., 0.]],
+        [[-20., 0., -20.], [20., 0., 0.], [20., 0., -20.]],
+    ])
+    .unwrap()
+}
+
+#[test]
+fn a_walk_that_ends_short_at_a_brink_goes_right_up_to_it() {
+    let world = quay();
+    let (feet, end) = (Vec3::new(0., 0., -2.), Vec3::new(0., 0., -0.2));
+    let mut route = planned(Vec3::new(0., 0., 40.), &[(end, None)]);
+    route.partial = true;
+    assert_eq!(route.stride_end(&world, feet, end, None), Some(end));
+    assert!(route.can_advance_facing(&world, feet, end, 0.0));
+}
+
+#[test]
+fn a_walker_goes_into_the_water_from_a_corner_with_none_straight_ahead() {
+    let (feet, corner) = (Vec3::new(0., 0., -2.), Vec3::new(0., 0., -0.2));
+    let out = Vec3::new(-10., -6., 6.);
+    // The water begins beside the corner, or lies ahead as well.
+    for (side, end) in [(-1., Some(corner)), (20., None)] {
+        let pool = (
+            Vec3::new(-20., -30., 0.),
+            Vec3::new(side, -2., 30.),
+            crate::movement::Liquid::Water,
+        );
+        let world = quay().with_liquids(crate::movement::liquids::Boxes(vec![pool]));
+        let route = planned(out, &[(corner, None), (out, Some(Passage::Swim))]);
+        assert_eq!(route.stride_end(&world, feet, corner, None), end);
+        assert!(
+            route.can_advance_facing(&world, feet, corner, 0.0),
+            "{side}"
+        );
+    }
+}
+
+/// The quay of [`quay`] with a face down into deep water.
+fn deep_quay() -> CollisionWorld {
+    let ground = [
+        [[-20., 0., -20.], [-20., 0., 0.], [20., 0., 0.]],
+        [[-20., 0., -20.], [20., 0., 0.], [20., 0., -20.]],
+        [[-20., 0., 0.], [-20., -30., 0.], [20., -30., 0.]],
+        [[-20., 0., 0.], [20., -30., 0.], [20., 0., 0.]],
+    ];
+    let pool = (
+        Vec3::new(-20., -30., 0.),
+        Vec3::new(20., -2., 60.),
+        crate::movement::Liquid::Water,
+    );
+    CollisionWorld::new(ground)
+        .unwrap()
+        .with_liquids(crate::movement::liquids::Boxes(vec![pool]))
+}
+
+#[test]
+fn one_whose_run_took_them_into_the_water_does_not_come_up_for_where_to_get_in() {
+    let swim = Some(Passage::Swim);
+    let (over, below) = (Vec3::new(0., 0., 3.), Vec3::new(0., -9., 3.));
+    let far = Vec3::new(0., -9., 40.);
+    let mut route = planned(far, &[(over, swim), (below, swim), (far, swim)]);
+    route.advance_waypoints(&deep_quay(), Vec3::new(0., -7., 18.), false);
+    assert_eq!(route.waypoints.front(), Some(&far));
+}
+
+#[test]
+fn a_wide_swimmer_held_off_a_bank_is_there() {
+    let swim = Some(Passage::Swim);
+    let (float, bank) = (Vec3::new(0., -6., 1.5), Vec3::new(0., 0., -0.75));
+    let inland = Vec3::new(0., 0., -15.);
+    for (away, front) in [(3.8, bank), (6.0, float)] {
+        let mut route = planned(inland, &[(float, swim), (bank, swim), (inland, None)]);
+        route.advance_waypoints(&deep_quay(), Vec3::new(0., -6., away), false);
+        assert_eq!(route.waypoints.front(), Some(&front), "{away}");
+    }
+}
+
+#[test]
 fn newly_streamed_door_geometry_preserves_a_refusal_and_does_not_reset_for_hinges() {
     let (mut world, leaf) = doorway(false);
     let start = Vec3::new(12., 0., -10.);
@@ -806,8 +903,8 @@ fn wide_doorway(leaf: (f32, f32)) -> (CollisionWorld, Vec<[[f32; 3]; 3]>) {
     (world, open)
 }
 
-/// The collision floor continues past the mesh, so this takes the real
-/// `OffMesh` fallback before it reaches door 7. No route or crossing is injected.
+/// The collision floor continues past the mesh, too far for a walk to the
+/// mesh's own end to do, so this takes the real `OffMesh` fallback before it reaches door 7. No route or crossing is injected.
 fn off_mesh_door_route() -> (Route, Vec3, Vec3) {
     let approach = CollisionWorld::new(quad(
         [-30., 0., -30.],
@@ -817,7 +914,7 @@ fn off_mesh_door_route() -> (Route, Vec3, Vec3) {
     ))
     .unwrap();
     let [_, planner] = planners(&approach);
-    let (start, goal) = (Vec3::new(12., 0., -10.), Vec3::new(12., 0., 10.));
+    let (start, goal) = (Vec3::new(12., 0., -10.), Vec3::new(12., 0., 20.));
     let Planner::Mesh(mesh) = &planner else {
         unreachable!("the second planner is the mesh");
     };
@@ -1483,7 +1580,7 @@ fn a_goal_on_another_floor_is_not_reached_from_below_it() {
         let goal = Vec3::Y * 20.0;
         let mut route = planner.route(Vec3::X, goal, 2.0, 6.0);
         let step = route.next(&world, Vec3::X, goal, 4096, Duration::ZERO);
-        assert_ne!(step, RouteStep::Arrived);
+        assert!(step != RouteStep::Arrived || route.partial());
     }
 }
 
@@ -1506,6 +1603,20 @@ fn a_follower_that_stops_moving_searches_again_once_then_stalls() {
             .filter(|step| **step == RouteStep::Searching)
             .count();
         assert_eq!(searches, 1);
+    }
+}
+
+#[test]
+fn a_long_way_has_a_fresh_search_for_a_trouble_farther_on() {
+    let world = open_field();
+    let goal = Vec3::X * 28.0;
+    // Held up for four seconds at one place, and then at another.
+    for (on, ends) in [(52.0, false), (20.0, true)] {
+        let mut route = Route::new(-goal, goal, 2.0, 6.0);
+        let steps = ticks(&mut route, &world, goal, 80, |tick| {
+            Vec3::X * if tick < 40 { -28.0 } else { on - 28.0 }
+        });
+        assert_eq!(steps.contains(&RouteStep::Stalled), ends, "{on}");
     }
 }
 
@@ -1678,8 +1789,10 @@ fn a_stride_ends_at_the_corner_a_walker_turns_at() {
     assert_eq!(end([Some(Passage::Ladder), None]), Some(corner));
     assert_eq!(end([Some(Passage::Ladder); 2]), None);
     // These ways are taken by rules of their own.
-    for passage in [Passage::Pad, Passage::Swim, Passage::Climb] {
+    for passage in [Passage::Pad, Passage::Climb] {
         assert_eq!(end([None, Some(passage)]), None, "{passage:?}");
+    }
+    for passage in [Passage::Pad, Passage::Swim, Passage::Climb] {
         assert_eq!(end([Some(passage), None]), None, "{passage:?}");
     }
     // The goal ends the last stride, but not one that leads on past it.
@@ -1688,10 +1801,9 @@ fn a_stride_ends_at_the_corner_a_walker_turns_at() {
     assert_eq!(end(&last), Some(goal));
     last.done_within = None;
     assert_eq!(end(&last), None);
-    // Nor does the end of a way that only comes near the goal.
-    let mut partial = planned(goal, &[(goal, None)]);
-    partial.partial = true;
-    assert_eq!(end(&partial), None);
+    // A way that only comes near the goal ends where it ends.
+    last.partial = true;
+    assert_eq!(end(&last), Some(goal));
     // Under a corner that is still the route's, a stride goes on.
     let above = planned(goal, &[(Vec3::Y * 9.0, None), (goal, None)]);
     assert_eq!(
