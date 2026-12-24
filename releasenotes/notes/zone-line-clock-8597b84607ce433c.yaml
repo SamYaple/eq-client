@@ -1,0 +1,2 @@
+fixes:
+  - "The time limit you give `walk_exit` now includes the search for a reachable zone line. A short walk could previously spend five minutes looking for a way out."

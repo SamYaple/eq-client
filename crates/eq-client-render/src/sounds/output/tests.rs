@@ -1,5 +1,28 @@
 use super::*;
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Once,
+};
+
+/// Asks for the PC's devices on a thread that stays. On Windows the audio
+/// library makes one list of them for the whole program, and Windows unloads
+/// what the list calls once the thread that made it has ended. The next thread
+/// to ask then crashes. The client asks on its main thread, a test on a thread
+/// that ends with it.
+pub(super) fn keep_the_devices() {
+    static KEPT: Once = Once::new();
+    KEPT.call_once(|| {
+        let (asked, answer) = channel();
+        std::thread::spawn(move || {
+            usual_rate();
+            asked.send(()).unwrap();
+            loop {
+                std::thread::park();
+            }
+        });
+        answer.recv().unwrap();
+    });
+}
 
 /// A PC whose devices a test plugs in, pulls out and listens to.
 #[derive(Default)]

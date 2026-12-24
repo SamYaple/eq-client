@@ -18,6 +18,7 @@ eq-client-assets.workspace = true
 eq-client-core.workspace = true
 eq-client-crash.workspace = true
 eq-client-render.workspace = true
+eq-client-state.workspace = true
 sysinfo.workspace = true
 tracing.workspace = true
 zeroize.workspace = true

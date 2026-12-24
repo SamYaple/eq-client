@@ -242,6 +242,7 @@ fn changed_world_files_are_read_or_refused(sweep: Changes) {
                             "z",
                             textures,
                             &crate::GraphicsPacks::default(),
+                            crate::prepared::Textures::default(),
                         )
                     };
                     if sweep == Changes::Every {

@@ -6,7 +6,8 @@
 //! with the same airborne controller online falls use.
 
 use super::{
-    AirborneController, CollisionWorld, MAX_GROUNDED_STEP, MotionStep, PROVISIONAL_PHYSICS,
+    AirborneController, BodySphere, CollisionWorld, MAX_GROUNDED_STEP, MotionStep,
+    PROVISIONAL_PHYSICS,
 };
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
@@ -44,7 +45,7 @@ const NEAR: f32 = CELL * std::f32::consts::SQRT_2
     };
 /// Deepest ledge any path drops off, in world units. How deep one walker's
 /// may be, for the harm it does them, is [`super::SearchRequest::drops`].
-pub(super) const MAX_DROP: f32 = super::HARMLESS_DROP;
+pub(super) const MAX_DROP: f32 = super::DEEPEST_DROP;
 /// Room a straightened leg keeps from walls on either side, so a route runs
 /// down the middle of a room rather than along its walls: the cell's length,
 /// the room the search's wall toll keeps.
@@ -56,6 +57,9 @@ const WALL_TOLL: f32 = 2.0 * CELL;
 /// Extra cost of a step through a closed door the player can open: four
 /// cells' length, so a short way round beats stopping to open a door.
 pub(super) const DOOR_TOLL: f32 = 4.0 * CELL;
+/// Extra cost of a step the walker's own body gets stuck on: any way round it
+/// a search may take is better.
+const TIGHT_TOLL: f32 = 40.0;
 /// Extra cost of a ride on a lift, over how far it goes: what a runner covers
 /// in the few seconds it usually takes to come (inferred).
 pub(super) const LIFT_TOLL: f32 = 150.0;
@@ -75,6 +79,24 @@ pub(super) const NEIGHBORS: [(i16, i16); 8] = [
 ];
 
 type Key = (i16, i16, i16);
+type Step = (i16, i16, Vec3, Option<u8>);
+
+/// When looking for a way off unmapped ground, count the climb and the
+/// slope across the step. A short walk along a steep hillside can leave
+/// the walker sliding sideways. The two perpendicular steps already
+/// tested give the height change across the same distance.
+fn outward_cost(from: Vec3, to: Vec3, index: usize, steps: &[Option<Step>]) -> f32 {
+    let (dx, dz) = NEIGHBORS[index];
+    let mut across = 0.0_f32;
+    for ((x, z), step) in NEIGHBORS.into_iter().zip(steps) {
+        if x * dx + z * dz == 0
+            && let Some((_, _, feet, _)) = step
+        {
+            across = across.max((feet.y - from.y).abs());
+        }
+    }
+    (to.y - from.y).max(0.0) + from.distance(to).hypot(across)
+}
 
 /// Progress of an incremental path search.
 #[derive(Debug, PartialEq)]
@@ -145,7 +167,10 @@ pub struct PathSearch {
     /// How far down a step off a ledge may go; 0 for no such step.
     drops: f32,
     /// How much the distance still to go counts against what a position cost.
-    weight: f32,
+    /// None while looking outward for mapped ground in any direction.
+    weight: Option<f32>,
+    /// The walker's own body; see [`Self::with_body`].
+    body: Option<BodySphere>,
 }
 
 impl PathSearch {
@@ -184,8 +209,18 @@ impl PathSearch {
             doors: Vec::new(),
             found: None,
             drops: 0.0,
-            weight: 1.0,
+            weight: Some(1.0),
+            body: None,
         }
+    }
+
+    /// Keeps routes to where the walker's own body gets through, which may be
+    /// wider than the one steps are walked with, as long as there is such a
+    /// way.
+    #[must_use]
+    pub const fn with_body(mut self, body: Option<BodySphere>) -> Self {
+        self.body = body;
+        self
     }
 
     /// Lets routes pass these closed doors, at a cost, for a walker that opens
@@ -231,7 +266,7 @@ impl PathSearch {
     /// expansions, for a path at most `weight` times the cost of the shortest.
     #[must_use]
     pub fn with_weight(mut self, weight: f32) -> Self {
-        self.weight = weight.max(1.0);
+        self.weight = Some(weight.max(1.0));
         self
     }
 
@@ -252,6 +287,23 @@ impl PathSearch {
 
     /// Expands up to `budget` positions.
     pub fn advance(&mut self, world: &CollisionWorld, budget: usize) -> PathProgress {
+        self.advance_until(world, budget, Self::arrived)
+    }
+
+    /// A search whose destination isn't known until a step gets there.
+    /// Without a distance estimate, the cheapest position comes first.
+    pub(super) fn outward(start: Vec3, height: f32) -> Self {
+        let mut search = Self::new(start, start, 0.0, height);
+        search.weight = None;
+        search
+    }
+
+    pub(super) fn advance_until(
+        &mut self,
+        world: &CollisionWorld,
+        budget: usize,
+        arrived: impl Fn(&Self, Vec3) -> bool,
+    ) -> PathProgress {
         for _ in 0..budget {
             let Some(Open { key, .. }) = self.open.pop() else {
                 return PathProgress::Failed;
@@ -263,7 +315,7 @@ impl PathSearch {
                 }
                 _ => continue,
             };
-            if self.arrived(feet) {
+            if arrived(self, feet) {
                 self.found = Some(key);
                 return PathProgress::Found(self.trace(key));
             }
@@ -274,6 +326,10 @@ impl PathSearch {
             // Every walk below stays within reach of the feet, so only nearby
             // obstacles are tested: the same answers, without visiting every
             // door's mesh on every probe.
+            let wide = self.body.map(|body| {
+                let near = world.near(feet, NEAR + body.radius());
+                near.with_body_sphere(Some(body))
+            });
             let world = &world.near(feet, NEAR);
             let opened = (!self.doors.is_empty()).then(|| world.with_doors_open(&self.doors));
             let steps = NEIGHBORS.map(|(di, dj)| {
@@ -304,7 +360,17 @@ impl PathSearch {
                 };
                 let next = (i, j, level(next_feet.y));
                 let door_toll = if door.is_some() { DOOR_TOLL } else { 0.0 };
-                let next_cost = cost + feet.distance(next_feet) + toll + door_toll;
+                let tight = wide.as_ref().is_some_and(|wide| {
+                    let along = (next_feet - feet).with_y(0.0);
+                    door.is_none() && !body_goes(wide, feet, along, (self.height, CELL / 2.0))
+                });
+                let tight_toll = if tight { TIGHT_TOLL } else { 0.0 };
+                let distance = if self.weight.is_some() {
+                    feet.distance(next_feet)
+                } else {
+                    outward_cost(feet, next_feet, index, &steps)
+                };
+                let next_cost = cost + distance + toll + door_toll + tight_toll;
                 if self
                     .nodes
                     .get(&next)
@@ -323,7 +389,9 @@ impl PathSearch {
                     },
                 );
                 self.open.push(Open {
-                    estimate: next_cost + self.weight * next_feet.distance(self.goal),
+                    estimate: self
+                        .weight
+                        .map_or(next_cost, |w| next_cost + w * next_feet.distance(self.goal)),
                     key: next,
                 });
             }
@@ -434,23 +502,55 @@ fn level(y: f32) -> i16 {
 /// ledge or steep slope stops the character short of it. A gap narrower than a
 /// stride doesn't, on a walk straight ahead.
 pub(super) fn walk(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Option<Vec3> {
-    walk_over(world, (from, to), height, CELL)
+    walk_over(world, (from, to), height, CELL).map(|(end, _)| end)
 }
 
 /// [`walk`] for one step of a search, which may turn at the next: no walker
 /// turns between a ladder's rungs, so a gap stops it.
 fn walk_floor(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Option<Vec3> {
-    walk_over(world, (from, to), height, 0.0)
+    walk_over(world, (from, to), height, 0.0).map(|(end, _)| end)
 }
 
-/// [`walk`] over gaps up to `gap` wide.
+/// A capsule sweep can lose contact against a large, thin triangle.
+/// A walk through the wall would also take the centre of the capsule
+/// through its face. Check that short segment against the same walls.
+/// Keep the direction of one-sided walls. The sphere has its own
+/// contact calculation and does not use the capsule sweep.
+fn through_wall(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32) -> bool {
+    if world.body.sphere().is_some() || from == to {
+        return false;
+    }
+    let (pose, _) = super::body_from(from, world.body.base(), world.body.height_or(height));
+    let ray = super::Ray::new(
+        pose.translation,
+        super::Vector::from_array((to - from).to_array()),
+    );
+    world
+        .labelled_wall_meshes_for(super::SweepPurpose::Walking)
+        .any(|(_, mesh)| {
+            if !world.body.one_sided() {
+                return mesh.cast_ray(&ray, 1.0, false).is_some();
+            }
+            let local = ray.inverse_transform_by(&mesh.pose);
+            super::facing::Facing {
+                mesh: mesh.mesh,
+                from: local.origin,
+                along: local.dir,
+                radius: 0.0,
+            }
+            .crosses()
+        })
+}
+
+/// [`walk`] over gaps up to `gap` wide, with the cost along the ground.
 fn walk_over(
     world: &CollisionWorld,
     (from, to): (Vec3, Vec2),
     height: f32,
     gap: f32,
-) -> Option<Vec3> {
+) -> Option<(Vec3, f32)> {
     let mut feet = from;
+    let mut length = 0.0;
     if let Some(exit) = &world.route_exit
         && exit.near(feet)
         && let Some(released) = exit.released(world, feet, height)
@@ -471,6 +571,7 @@ fn walk_over(
             if (next - feet).with_y(0.0).dot(part) < 0.5 * part.length_squared() {
                 return None;
             }
+            length += step_cost(feet, next);
             feet = next;
             if !exit.overlaps(world, feet, height) {
                 break;
@@ -513,6 +614,10 @@ fn walk_over(
                     break;
                 }
             }
+            if through_wall(world, feet, next, height) {
+                return None;
+            }
+            length += step_cost(feet, next);
             feet = next;
         }
         // A pass that gained less than a landing's width, or left the
@@ -522,7 +627,7 @@ fn walk_over(
             break;
         }
     }
-    (Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING).then_some(feet)
+    (Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING).then_some((feet, length))
 }
 
 /// The most times a walk goes on for what its steps left out.
@@ -557,13 +662,29 @@ pub(super) fn straightened(
     path: &[Vec3],
     height: f32,
 ) -> Vec<usize> {
+    if path.len() < 2 {
+        return (0..path.len()).collect();
+    }
+    // A grid leg can itself span a hill. Measure its steps as for
+    // the shortcut. Keep the estimate for a hop that needs a door or drop.
+    let cost = |a: Vec3, b: Vec3| {
+        walk_over(world, (a, Vec2::new(b.x, b.z)), height, CELL)
+            .filter(|(end, _)| (end.y - b.y).abs() <= MAX_GROUNDED_STEP)
+            .map_or_else(|| step_cost(a, b), |(_, cost)| cost)
+    };
     let mut kept = Vec::new();
     let (mut from, mut next) = (start, 0);
     while next < path.len() {
         // Scan forward while the leg stays clear: the first leg that is not
         // ends the stretch, since one past a corner rarely clears again.
+        // A straight line can go down into a ravine and back up, further
+        // than following the bends. Allow the same slack as a landing.
+        let mut length = cost(from, path[next]);
         let to = (next + 1..path.len().min(next + 1 + LOOKAHEAD))
-            .take_while(|&later| clear_leg(world, from, path[later], height))
+            .take_while(|&later| {
+                length += cost(path[later - 1], path[later]);
+                clear_within(world, from, path[later], height, length + LANDING)
+            })
             .last()
             .unwrap_or(next);
         from = path[to];
@@ -573,21 +694,57 @@ pub(super) fn straightened(
     kept
 }
 
+/// Prefer gentler ground in both the mesh search and its shortcuts.
+/// A runner covers less ground on steep slopes. Past one up in one
+/// across, charge by grade up to twice the distance (inferred).
+pub(super) fn grade_cost(rise_squared: f32, run_squared: f32) -> f32 {
+    if rise_squared <= run_squared {
+        1.0
+    } else if rise_squared >= 4.0 * run_squared {
+        2.0
+    } else {
+        (rise_squared / run_squared).sqrt()
+    }
+}
+
+pub(super) fn step_cost(from: Vec3, to: Vec3) -> f32 {
+    let d = to - from;
+    d.length() * grade_cost(d.y * d.y, d.with_y(0.0).length_squared())
+}
+
 /// Whether a straight walk from `from` reaches `to` on its floor, and so do the
 /// walks beside it, [`CLEARANCE`] to either side.
 pub(super) fn clear_leg(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32) -> bool {
-    let reach = |from: Vec3, to: Vec3| {
-        walk(world, from, Vec2::new(to.x, to.z), height)
-            .filter(|end| (end.y - to.y).abs() <= MAX_GROUNDED_STEP)
+    clear_within(world, from, to, height, f32::INFINITY)
+}
+
+fn clear_within(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32, limit: f32) -> bool {
+    let reach = |from: Vec3, to: Vec3, budget: f32| {
+        walk_over(world, (from, Vec2::new(to.x, to.z)), height, CELL)
+            .filter(|(end, cost)| *cost <= budget && (end.y - to.y).abs() <= MAX_GROUNDED_STEP)
+            .map(|(end, _)| end)
     };
     let along = Vec2::new(to.x - from.x, to.z - from.z);
     let side = along.perp().normalize_or_zero() * CLEARANCE;
-    reach(from, to).is_some()
+    reach(from, to, limit).is_some()
         && [side, -side].into_iter().all(|side| {
             let offset = Vec3::new(side.x, 0.0, side.y);
             // Sideways first, so a wall between the leg and its neighbour fails.
-            reach(from, from + offset).is_some_and(|beside| reach(beside, to + offset).is_some())
+            reach(from, from + offset, f32::INFINITY)
+                .is_some_and(|beside| reach(beside, to + offset, f32::INFINITY).is_some())
         })
+}
+
+/// Whether the body sphere `world` holds goes `along` from `feet`. It may slide
+/// along what stands beside the way, but no farther than `aside` from it.
+pub(super) fn body_goes(
+    world: &CollisionWorld,
+    feet: Vec3,
+    along: Vec3,
+    (height, aside): (f32, f32),
+) -> bool {
+    let end = world.body_segment(feet, along, height);
+    end.is_some_and(|end| (feet + along - end).with_y(0.0).length() <= aside)
 }
 
 /// Whether feet are close enough to a goal: within `reach` across, and on its
@@ -623,7 +780,11 @@ pub(super) fn drop(
     let delta = Vec3::new(to.x - from.x, 0.0, to.y - from.z);
     let mut feet = from;
     for _ in 0..4 {
-        feet = step(&mut airborne, feet, delta / 4.0);
+        let next = step(&mut airborne, feet, delta / 4.0);
+        if through_wall(world, feet, next, height) {
+            return None;
+        }
+        feet = next;
     }
     if Vec2::new(feet.x - to.x, feet.z - to.y).length() >= LANDING {
         return None;

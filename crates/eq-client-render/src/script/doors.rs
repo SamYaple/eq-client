@@ -220,7 +220,7 @@ impl LiftWait {
                 if since(*self.coming.get_or_insert(now)) < seen.travel + DOOR_WAIT {
                     LiftAction::Wait
                 } else {
-                    LiftAction::Refuse("it came but can't be walked on")
+                    LiftAction::Refuse("timed out waiting for a way across the lift")
                 }
             }
             Some(_) if seen.returns => {

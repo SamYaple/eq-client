@@ -12,7 +12,7 @@ use eq_network_game::zoning::ZoningAnswer;
 use glam::Vec3;
 use std::time::Duration;
 
-fn header(lowest: f32) -> WorldEvent {
+pub(crate) fn header(lowest: f32) -> WorldEvent {
     WorldEvent::ZoneDescription(ZoneDescription {
         long_name: "Example Heights".into(),
         zone_type: 0,

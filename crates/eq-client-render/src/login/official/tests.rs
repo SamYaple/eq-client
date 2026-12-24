@@ -1,6 +1,7 @@
 use super::super::testing::{Fake, Heard, server};
 use super::super::{LoginServer, Request, claim, watch};
 use super::*;
+use crate::texture_cache::{Preference, Toggle};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use eq_client_core::{
     ClientCommand, WorldEvent,
@@ -716,4 +717,139 @@ fn the_clients_own_login_window_stands_at_the_right_over_the_scene() {
     show_scene(&mut app, true);
     assert_eq!(side(&mut app), JustifyContent::FlexEnd);
     assert_eq!(behind::<form::Root>(&mut app), Color::NONE);
+}
+
+/// Both layouts use a single, shared press target for the box and its words.
+fn cache_button(app: &mut App, enabled: bool) -> Entity {
+    assert_eq!(app.world().resource::<Preference>().enabled(), enabled);
+    let words = shown(app);
+    for expected in ["Cache zone textures", "0 MiB used"] {
+        assert_eq!(words.iter().filter(|word| *word == expected).count(), 1);
+    }
+    assert_eq!(words.iter().any(|word| word == "X"), enabled);
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, (With<Toggle>, With<Button>)>()
+        .single(app.world())
+        .unwrap();
+    assert!(app.world().get::<crate::clicks::OnPress>(button).is_none());
+    button
+}
+
+fn offer_cache(app: &mut App) {
+    assert_eq!(count::<Toggle>(app), 0);
+    app.insert_resource(Preference::for_test(false))
+        .add_systems(Update, crate::texture_cache::press.before(form::form));
+    app.update();
+}
+
+fn offer_batch(app: &mut App, install: &Path) {
+    app.insert_resource(NavmeshPrebuild::installed(
+        install.to_owned(),
+        install.to_owned(),
+        eq_client_assets::ui::InstalledClient::Titanium,
+    ));
+    app.update();
+}
+
+#[test]
+fn cache_zone_textures_toggles_only_on_release_with_or_without_the_batch() {
+    use crate::clicks::testing::{click, press, release};
+    for (name, files) in [("cache-own", &[][..]), ("cache-skin", &WHOLE[..])] {
+        let install = installation(name, files);
+        let (mut app, heard) = launch(&install, vec![server("Example", "remembered")]);
+        offer_cache(&mut app);
+        assert_eq!(count::<navmesh_prebuild::Toggle>(&mut app), 0);
+        let button = cache_button(&mut app, false);
+        press(&mut app, Some(button));
+        assert_eq!(cache_button(&mut app, false), button);
+        release(&mut app, None);
+        assert_eq!(cache_button(&mut app, false), button);
+        click(&mut app, button);
+        cache_button(&mut app, true);
+        offer_batch(&mut app, &install);
+        show_scene(&mut app, true);
+        assert_eq!(count::<navmesh_prebuild::Toggle>(&mut app), 1);
+        let checked = cache_button(&mut app, true);
+        click(&mut app, checked);
+        cache_button(&mut app, false);
+        assert_eq!(heard.lock().unwrap().connects.len(), 0);
+        std::fs::remove_dir_all(&install).unwrap();
+    }
+}
+
+fn cache_place(app: &mut App, width: f32, height: f32) -> Node {
+    let mut windows = app.world_mut().query::<&mut Window>();
+    windows
+        .single_mut(app.world_mut())
+        .unwrap()
+        .resolution
+        .set(width, height);
+    app.update();
+    let button = cache_button(app, false);
+    app.world().get::<Node>(button).unwrap().clone()
+}
+
+#[test]
+fn cache_zone_textures_moves_with_the_footer_even_when_the_picker_does_not() {
+    let install = pictured("cache-position");
+    let (mut app, _) = launch(&install, vec![server("Example", "remembered")]);
+    offer_batch(&mut app, &install);
+    offer_cache(&mut app);
+    let slot = |app: &mut App| {
+        let mut nav = app
+            .world_mut()
+            .query_filtered::<&Node, With<navmesh_prebuild::Toggle>>();
+        let button = nav.single(app.world()).unwrap();
+        (button.left, button.top)
+    };
+    // The picker stays outside from 590 rows up. The footer needs 70 rows
+    // below the art, so it must move independently between 619 and 620.
+    for (width, height) in [
+        (640.0, 480.0),
+        (800.0, 619.0),
+        (800.0, 620.0),
+        (800.0, 600.0),
+    ] {
+        let cache = cache_place(&mut app, width, height);
+        let (left, top) = if height < 620.0 {
+            (20.0, 330.0)
+        } else {
+            (0.0, 486.0)
+        };
+        assert_eq!(slot(&mut app), (px(left), px(top)));
+        assert_eq!((cache.left, cache.top), (px(left), px(top + 44.0)));
+        assert_eq!((cache.width, cache.height), (px(300), px(20)));
+        assert!(left + 300.0 < LOGIN_STATUS.x);
+        assert!(top + 64.0 < 400.0 || top + 64.0 <= height.midpoint(SIZE.1));
+    }
+    show_scene(&mut app, true);
+    let side = cache_place(&mut app, 800.0, 600.0);
+    assert_eq!(side.justify_content, JustifyContent::Center);
+    assert_eq!(side.left, px(382));
+    let Val::Px(top) = side.top else {
+        panic!("expected a positioned row")
+    };
+    assert!(top > 500.0 && top + CACHE_HEIGHT <= 600.0);
+    app.world_mut().remove_resource::<NavmeshPrebuild>();
+    let alone = cache_place(&mut app, 800.0, 600.0);
+    assert_eq!(alone.top, px(top - 10.0));
+    // A second skin's own login set can replace the first without losing
+    // the option or picking up a second copy of it.
+    let skins = install.join("uifiles");
+    let other = skins.join("velious");
+    std::fs::create_dir_all(&other).unwrap();
+    for file in [LOGIN_SET, LOGIN.0, WORLDS.0, "EQLSUI_Pieces.xml"] {
+        let content = std::fs::read_to_string(skins.join("default").join(file)).unwrap();
+        std::fs::write(
+            other.join(file),
+            content.replace("Skin account words", "Other account"),
+        )
+        .unwrap();
+    }
+    app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = "velious".into();
+    let small = cache_place(&mut app, 640.0, 480.0);
+    assert_eq!((small.left, small.top), (px(20), px(330)));
+    assert!(shown(&mut app).iter().any(|word| word == "Other account"));
+    std::fs::remove_dir_all(&install).unwrap();
 }

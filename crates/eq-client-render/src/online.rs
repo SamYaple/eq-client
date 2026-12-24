@@ -841,6 +841,7 @@ pub(super) fn receive(
                     (
                         scene.stage(),
                         scene.archives(),
+                        scene.texture_cache(),
                         scene.warmup().and_then(eq_client_world::zone::Warmup::take),
                     ),
                     &mut chat,
@@ -923,12 +924,14 @@ pub(super) fn receive(
     // admitted load checks the character's actual options and server lines.
     if let Some(zone) = hint.take(&state, ended)
         && let Some(directory) = settings.0.eq_directory.as_deref()
-        && let Some(warmup) = scene.warmup()
     {
+        let cache = scene.texture_cache();
         let layout = options.as_deref().map_or_else(Default::default, |active| {
             super::zone::layout(&active.options.qol)
         });
-        warmup.prefetch(directory, zone, layout, &settings.0.graphics_packs);
+        if let Some(warmup) = scene.warmup() {
+            warmup.prefetch(directory, zone, layout, &settings.0.graphics_packs, cache);
+        }
     }
     let admission = state.world.session_id();
     if let Some(result) = state.loading.poll(admission) {
@@ -1075,9 +1078,10 @@ fn start_entry(
     state: &mut OnlineState,
     (settings, own): (&crate::ViewerConfig, eq_client_core::options::Options),
     directory: &std::path::Path,
-    (staged, archives, read_ahead): (
+    (staged, archives, texture_cache, read_ahead): (
         eq_client_world::staged::Staged,
         eq_client_assets::characters::CharacterArchives,
+        Option<eq_client_world::gpu_assets::ZoneCache>,
         Option<eq_client_world::zone::ReadAhead>,
     ),
     chat: &mut super::chat::ChatState,
@@ -1129,6 +1133,7 @@ fn start_entry(
                 );
             }
             let source = eq_client_world::zone::SceneSource {
+                texture_cache: texture_cache.as_ref(),
                 read_ahead: read_ahead.as_ref(),
                 directory: &directory,
                 packs: &packs,

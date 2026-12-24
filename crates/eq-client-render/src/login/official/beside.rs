@@ -5,8 +5,8 @@
 //! its trademark lines, at the window's bottom left. Ours, laid out as Adam
 //! chose (12-22) and with the soft edges asked for after (12-23).
 use super::{
-    Area, Context, Element, Justify, LOGIN_STATUS, LoginRoot, PICKER, PICKER_NAME, Screen, at,
-    hint, picker, pieces, place, size, status, still, whole_picture, words_at,
+    Area, CACHE_HEIGHT, Context, Element, Justify, LOGIN_STATUS, LoginRoot, PICKER, PICKER_NAME,
+    Screen, Tools, at, hint, picker, pieces, place, size, status, still, whole_picture, words_at,
 };
 use crate::{
     controls_base::Button,
@@ -60,6 +60,8 @@ pub(super) struct Beside {
     pub(super) prebuild: Area,
     /// Where the scene begins to darken.
     pub(super) darkens: f32,
+    /// Where the checkbox stands when the disk cache is offered.
+    pub(super) cache: Option<Area>,
     /// Under where the last of the skin's other words stands.
     pub(super) words: Vec2,
 }
@@ -86,18 +88,35 @@ impl Beside {
     /// Where everything stands in a window of this size, as the UI lays out,
     /// round a form whose logo and controls fill this box of the login
     /// screen; None in a window too small.
-    pub(super) fn in_window((width, height): (f32, f32), form: &Area) -> Option<Self> {
+    pub(super) fn in_window(
+        (width, height): (f32, f32),
+        form: &Area,
+        batch: bool,
+        cache: bool,
+    ) -> Option<Self> {
         if !fits((width, height)) {
             return None;
         }
         let middle = middle(width);
         let over = PICKER_NAME + PICKER.height + GAP;
-        let tall = over + form.height + GAP + PREBUILD_HEIGHT;
+        let offset = if batch { PREBUILD_HEIGHT + 2.0 } else { 0.0 };
+        let footer = if cache {
+            offset + CACHE_HEIGHT
+        } else {
+            PREBUILD_HEIGHT
+        };
+        let tall = over + form.height + GAP + footer;
         let top = ((height - tall) / 2.0).max(0.0).floor();
         let origin = Vec2::new(
             (middle - form.x - form.width / 2.0).floor(),
             (top + over - form.y).floor(),
         );
+        let prebuild = Area {
+            x: middle - SIDE,
+            y: (origin.y + form.y + form.height + GAP).floor(),
+            width: 2.0 * SIDE,
+            height: PREBUILD_HEIGHT,
+        };
         Some(Self {
             origin,
             picker: Area {
@@ -105,12 +124,12 @@ impl Beside {
                 y: top + PICKER_NAME,
                 ..PICKER
             },
-            prebuild: Area {
-                x: middle - SIDE,
-                y: (origin.y + form.y + form.height + GAP).floor(),
-                width: 2.0 * SIDE,
-                height: PREBUILD_HEIGHT,
-            },
+            prebuild,
+            cache: cache.then_some(Area {
+                y: prebuild.y + offset,
+                height: CACHE_HEIGHT,
+                ..prebuild
+            }),
             darkens: (middle - DARKEST - FADE.0.min(width * FADE.1)).floor(),
             words: Vec2::new(CORNER, height - CORNER),
         })
@@ -209,7 +228,7 @@ pub(super) fn draw(
     art: &mut crate::sheets::Art,
     (screen, logo, controls): (&Screen, Option<&(Handle<Image>, Area)>, &Area),
     stands: &Beside,
-    (context, prebuild): (Context, Option<&NavmeshPrebuild>),
+    (context, tools): (Context, &Tools),
 ) {
     let inside = whole(screen);
     let front = context.front;
@@ -241,12 +260,21 @@ pub(super) fn draw(
                 .pieces
                 .iter()
                 .filter(|(_, element)| elsewhere(element, &inside, controls));
-            other_words(window, said, stands.words);
+            other_words(window, said, stands.words, stands.cache);
             if front.chosen().is_some() {
                 picker(window, art, (screen, stands.picker), front);
             }
-            if let Some(prebuild) = prebuild {
+            if let Some(prebuild) = tools.prebuild.as_deref() {
                 prebuild_line(window, stands.prebuild, prebuild);
+            }
+            if let Some(cache) = stands.cache {
+                tools.cache_row(
+                    window,
+                    Node {
+                        justify_content: JustifyContent::Center,
+                        ..at(cache.x, cache.y, cache.width, cache.height)
+                    },
+                );
             }
             window
                 .spawn(at(
@@ -273,12 +301,13 @@ pub(super) fn draw(
         });
 }
 
-/// What the skin's screen says beside its form, each on one line, the last
-/// one ending at `foot`.
+/// Keep the skin's words to the left of the controls. In a narrow window
+/// the long trademark lines wrap up from the corner.
 fn other_words<'a>(
     window: &mut ChildSpawnerCommands,
     said: impl Iterator<Item = &'a (String, Element)>,
     foot: Vec2,
+    cache: Option<Area>,
 ) {
     let said: Vec<_> = said
         .filter_map(|(_, element)| match element {
@@ -289,23 +318,47 @@ fn other_words<'a>(
             _ => None,
         })
         .collect();
-    let mut y = foot.y - LINE * f32::from(u8::try_from(said.len()).unwrap_or(u8::MAX));
-    for (words, label) in said {
-        let area = Area {
-            x: foot.x,
-            y,
-            width: SMALLEST.0,
-            height: LINE,
-        };
-        let ink = label.color.map_or(theme::INK_BRIGHT, skinned::rgb);
-        words_at(
-            window,
-            area,
-            (words, label.font, ink),
-            (Justify::Left, false),
-        );
-        y += LINE;
-    }
+    let Some(cache) = cache.filter(|area| area.x < foot.x + SMALLEST.0) else {
+        let mut y = foot.y - LINE * f32::from(u8::try_from(said.len()).unwrap_or(u8::MAX));
+        for (words, label) in said {
+            let area = Area {
+                x: foot.x,
+                y,
+                width: SMALLEST.0,
+                height: LINE,
+            };
+            let ink = label.color.map_or(theme::INK_BRIGHT, skinned::rgb);
+            words_at(
+                window,
+                area,
+                (words, label.font, ink),
+                (Justify::Left, false),
+            );
+            y += LINE;
+        }
+        return;
+    };
+    window
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: px(CORNER),
+            bottom: px(CORNER),
+            width: px(cache.x - 2.0 * CORNER),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .with_children(|column| {
+            for (words, label) in said {
+                let ink = label.color.map_or(theme::INK_BRIGHT, skinned::rgb);
+                column.spawn((
+                    theme::text(words, skinned::font(label.font), ink),
+                    Node {
+                        min_height: px(LINE),
+                        ..default()
+                    },
+                ));
+            }
+        });
 }
 
 /// The navmesh batch on one line: what a press does, underlined, and how far

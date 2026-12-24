@@ -292,7 +292,9 @@ impl Navigator for GridNavigator {
         .with_doors(request.doors);
         Box::new(match request.scope {
             Scope::Whole => search.with_weight(SEARCH_WEIGHT),
-            Scope::Local => search.with_max_expansions(LOCAL_EXPANSIONS),
+            Scope::Local => search
+                .with_max_expansions(LOCAL_EXPANSIONS)
+                .with_body(request.body),
         })
     }
 }

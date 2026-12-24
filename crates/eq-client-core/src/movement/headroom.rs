@@ -1,14 +1,9 @@
 //! The distinct floor and upward headroom probes. Walking's body shape is
 //! unchanged. A coalesced host stride tests candidate spheres at its mapped
 //! program-frame spacing, without filling the gaps between native samples.
-use super::{CollisionWorld, Obstacle, Surface};
+use super::{CollisionWorld, Obstacle, Surface, sphere_contact};
 use glam::Vec3;
-use parry3d::{
-    bounding_volume::Aabb,
-    math::{Pose, Vector},
-    query::{PointQueryWithLocation, ShapeCastOptions, Unsupported, cast_shapes},
-    shape::{Ball, Triangle, TrianglePointLocation},
-};
+use parry3d::{bounding_volume::Aabb, math::Vector};
 
 const REACH: f32 = 32_767.0;
 
@@ -111,7 +106,7 @@ impl CollisionWorld {
         }
         let mut floor: Option<f32> = None;
         for surface in self.floor_meshes() {
-            if let Some(bottom) = sphere_floor(surface, origin, 1.0, 0.001).ok()? {
+            if let Some(bottom) = sphere_floor(surface, origin, 1.0, 0.001) {
                 floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
             }
         }
@@ -132,19 +127,14 @@ impl CollisionWorld {
         let floor = self.headroom_floor(origin, probe);
         let ceiling = self
             .headroom_ceiling_contacts(origin, probe)
-            .ok()
-            .and_then(|contacts| {
-                contacts
-                    .into_iter()
-                    .map(|(_, top)| top)
-                    .min_by(f32::total_cmp)
-                    .or_else(|| {
-                        // A successful unobstructed native cast reaches its
-                        // destination. It is not the query-failure sentinel.
-                        (origin.y <= REACH).then(|| {
-                            REACH - probe.retreat.min(REACH - origin.y) + probe.ceiling_radius
-                        })
-                    })
+            .into_iter()
+            .map(|(_, top)| top)
+            .min_by(f32::total_cmp)
+            .or_else(|| {
+                // A successful unobstructed native cast reaches its
+                // destination. It is not the query-failure sentinel.
+                (origin.y <= REACH)
+                    .then(|| REACH - probe.retreat.min(REACH - origin.y) + probe.ceiling_radius)
             });
         HeadroomBounds { floor, ceiling }
     }
@@ -154,7 +144,7 @@ impl CollisionWorld {
         let mut floor: Option<f32> = None;
         for surface in self.floor_meshes() {
             if let Some(bottom) =
-                sphere_floor(surface, floor_origin, probe.floor_radius, probe.retreat).ok()?
+                sphere_floor(surface, floor_origin, probe.floor_radius, probe.retreat)
             {
                 floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
             }
@@ -218,31 +208,18 @@ impl CollisionWorld {
             .filter(|(obstacle, _)| !matches!(obstacle, Obstacle::Door(_)))
     }
 
-    fn headroom_ceiling_contacts(
-        &self,
-        origin: Vec3,
-        probe: HeadroomProbe,
-    ) -> Result<Vec<(Vec3, f32)>, Unsupported> {
-        let mut contacts = Vec::new();
-        for (obstacle, surface) in self.headroom_surfaces() {
-            contacts.extend(ceiling_contacts(
-                surface,
-                |face| self.is_ladder(obstacle, face),
-                origin,
-                probe.ceiling_radius,
-                probe.retreat,
-            )?);
-        }
-        Ok(contacts)
-    }
-}
-
-fn options(reach: f32) -> ShapeCastOptions {
-    ShapeCastOptions {
-        max_time_of_impact: reach,
-        target_distance: 0.0,
-        stop_at_penetration: false,
-        compute_impact_geometry_on_penetration: true,
+    fn headroom_ceiling_contacts(&self, origin: Vec3, probe: HeadroomProbe) -> Vec<(Vec3, f32)> {
+        self.headroom_surfaces()
+            .flat_map(|(obstacle, surface)| {
+                ceiling_contacts(
+                    surface,
+                    |face| self.is_ladder(obstacle, face),
+                    origin,
+                    probe.ceiling_radius,
+                    probe.retreat,
+                )
+            })
+            .collect()
     }
 }
 
@@ -251,7 +228,7 @@ pub(super) fn sphere_floor(
     origin: Vec3,
     radius: f32,
     retreat: f32,
-) -> Result<Option<f32>, Unsupported> {
+) -> Option<f32> {
     let begin = surface
         .pose
         .inverse_transform_point(Vector::from_array(origin.to_array()));
@@ -262,35 +239,22 @@ pub(super) fn sphere_floor(
         begin.min(end) - Vector::splat(radius),
         begin.max(end) + Vector::splat(radius),
     );
-    let pose = Pose::translation(begin.x, begin.y, begin.z);
     let mut floor: Option<f32> = None;
     for index in surface.mesh.bvh().intersect_aabb(&bounds) {
         let triangle = surface.mesh.triangle(index);
         if triangle.scaled_normal().dot(down) >= 0.0 {
             continue;
         }
-        if let Some(hit) = cast_shapes(
-            &pose,
-            down,
-            &Ball::new(radius),
-            &Pose::IDENTITY,
-            Vector::ZERO,
-            &triangle,
-            options(reach),
-        )? {
-            // The native moving-sphere test rejects tangent/separating
-            // initial contact; overlap alone is not a floor (DX9
-            // 0x1019d821..0x1019d8a6). Keep approaching real contacts.
-            if hit.normal1.dot(down) <= 0.0 {
-                continue;
-            }
-            let bottom = face_height(surface, &triangle, begin, down, radius, false)
-                .unwrap_or(origin.y - hit.time_of_impact - radius);
+        // The native moving-sphere test rejects tangent/separating
+        // initial contact; overlap alone is not a floor (DX9
+        // 0x1019d821..0x1019d8a6). Keep approaching real contacts.
+        if let Some(fall) = sphere_contact::distance(&triangle, begin, (down, reach), radius) {
+            let bottom = sphere_contact::below(origin.y, fall + f64::from(radius));
             let bottom = bottom + retreat.min((origin.y - radius - bottom).max(0.0));
             floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
         }
     }
-    Ok(floor)
+    floor
 }
 
 fn ceiling_contacts(
@@ -299,7 +263,7 @@ fn ceiling_contacts(
     origin: Vec3,
     radius: f32,
     retreat: f32,
-) -> Result<Vec<(Vec3, f32)>, Unsupported> {
+) -> Vec<(Vec3, f32)> {
     let begin = surface
         .pose
         .inverse_transform_point(Vector::from_array(origin.to_array()));
@@ -319,59 +283,16 @@ fn ceiling_contacts(
         if normal.dot(up) >= 0.0 || normal.dot(begin - triangle.a) <= 0.0 || is_ladder(index) {
             continue;
         }
-        let hit = cast_shapes(
-            &Pose::translation(begin.x, begin.y, begin.z),
-            up,
-            &Ball::new(radius),
-            &Pose::IDENTITY,
-            Vector::ZERO,
-            &triangle,
-            options(reach),
-        )?;
-        let Some(hit) = hit else { continue };
-        if hit.normal1.dot(up) <= 0.0 {
+        let Some(rise) = sphere_contact::distance(&triangle, begin, (up, reach), radius) else {
             continue;
-        }
-        let top = face_height(surface, &triangle, begin, up, radius, true)
-            .unwrap_or(origin.y + hit.time_of_impact + radius);
+        };
+        let top = sphere_contact::below(origin.y, -rise - f64::from(radius));
         let top = top - retreat.min((top - origin.y - radius).max(0.0));
         if top >= origin.y + radius && top - radius <= REACH {
             contacts.push((origin, top));
         }
     }
-    Ok(contacts)
-}
-
-/// For a face-interior contact the returned sphere top/bottom is exact plane
-/// geometry: contact + normal*r +/- r. Recover it analytically rather than
-/// accumulating the generic GJK time error into the strict room comparison.
-/// Edges, nonclosing faces and initial penetration retain the cast result;
-/// there is no rounding tolerance or change to the native comparison.
-fn face_height(
-    surface: Surface<'_>,
-    triangle: &Triangle,
-    centre: Vector,
-    direction: Vector,
-    radius: f32,
-    ceiling: bool,
-) -> Option<f32> {
-    let normal = triangle.normal()?;
-    let closing = normal.dot(direction);
-    if closing >= 0.0 {
-        return None;
-    }
-    let time = (radius - (centre - triangle.a).dot(normal)) / closing;
-    if time < 0.0 {
-        return None;
-    }
-    let (projection, location) =
-        triangle.project_local_point_and_get_location(centre + direction * time, false);
-    if !matches!(location, TrianglePointLocation::OnFace(..)) {
-        return None;
-    }
-    let point = surface.pose.transform_point(projection.point);
-    let normal = surface.pose.rotation * normal;
-    Some(point.y + radius * (normal.y + if ceiling { 1.0 } else { -1.0 }))
+    contacts
 }
 
 #[cfg(test)]
@@ -401,6 +322,30 @@ mod tests {
             }
         }
         faces
+    }
+
+    /// The library's search asserted on these numbers, from a walk down a 45
+    /// degree slope, and closed the client.
+    #[test]
+    fn a_floor_is_found_where_a_search_for_it_stopped_short() {
+        let slope = [
+            [
+                [-40.0, 40.0, -40.0],
+                [-40.0, 40.0, 40.0],
+                [40.0, -40.0, 40.0],
+            ],
+            [
+                [-40.0, 40.0, -40.0],
+                [40.0, -40.0, 40.0],
+                [40.0, -40.0, -40.0],
+            ],
+        ];
+        let world = CollisionWorld::new(slope).unwrap();
+        let origin = Vec3::new(-21.956_772, 28.553_267, -21.956_78);
+        let floor = world.body_candidate_floor(origin, 3.0).unwrap();
+        // The sphere of 0.3 rests on the slope beside its lowest point.
+        let rests = 21.956_772 + 0.3 * std::f32::consts::SQRT_2 - 0.3;
+        assert!((floor - rests).abs() < 0.003, "{floor} {rests}");
     }
 
     #[test]

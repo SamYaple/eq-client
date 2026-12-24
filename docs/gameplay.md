@@ -104,6 +104,13 @@ comes down one, since who backs off a ladder falls; it steps off beside it where
 the drop is harmless. A ladder that doesn't take the player up is left out of the
 way found next.
 
+When a scripted walk starts in a gap in the navigation mesh and the
+destination is mapped, the client first looks for a short walk back onto
+mapped ground. It checks each step, including any doors on the way. On a
+steep slope it prefers a way down over climbing or crossing the hillside.
+If that approach fails, the usual search starts from the player's original
+position. The choice of route never changes which drops are allowed.
+
 Scripted walks can connect mesh islands beside a modeled usable door. Each
 connection must pass the ordinary collision walk with only that door removed;
 static walls, missing ground and other closed doors still block it. Following

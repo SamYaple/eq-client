@@ -62,9 +62,10 @@ eq-client-state = { path = "crates/eq-client-state" }
 eq-client-world = { path = "crates/eq-client-world" }
 anyhow = "1"
 blake3 = "1"
-eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "7a7d4db5f23a7d69ec7d098feb5723e6946d6289" }
-eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "7a7d4db5f23a7d69ec7d098feb5723e6946d6289" }
+eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "f7b76d7e5dba2f94cd7821095f54372f490a38b6" }
+eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "f7b76d7e5dba2f94cd7821095f54372f490a38b6" }
 flate2 = "1"
+fs2 = "0.4.3"
 glam = "0.33"
 texpresso = "2.0.2"
 parry3d = "0.30.2"

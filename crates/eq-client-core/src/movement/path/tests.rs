@@ -129,6 +129,99 @@ fn a_search_passes_an_openable_door_paying_its_toll_and_keeps_the_hop_through_it
 }
 
 #[test]
+fn a_clear_line_through_a_dip_can_be_longer_than_going_around() {
+    let mut land = Vec::new();
+    for (x, y, end, finish, width) in [
+        (-48., 0., -10., 0., 24.),
+        (-10., 0., 0., -15., 8.),
+        (0., -15., 10., 0., 8.),
+        (10., 0., 48., 0., 24.),
+    ] {
+        land.extend(quad(
+            [x, y, -24.],
+            [x, y, width],
+            [end, finish, width],
+            [end, finish, -24.],
+        ));
+    }
+    land.extend(quad(
+        [-10., 0., 8.],
+        [-10., 0., 24.],
+        [10., 0., 24.],
+        [10., 0., 8.],
+    ));
+    let world = CollisionWorld::new(land).unwrap();
+    let start = Vec3::new(-32., 0., 0.);
+    let goal = Vec3::new(32., 0., 0.);
+    assert!(clear_leg(&world, start, goal, 6.));
+    let via = [Vec3::new(-10., 0., 13.), Vec3::new(10., 0., 13.), goal];
+    assert_walkable(&world, start, &via);
+    assert_eq!(straighten(&world, start, &via, 6.), via);
+    // When the dip is already part of the way, there is no reason to ban it.
+    let path = [
+        Vec3::new(-10., 0., 0.),
+        Vec3::new(0., -15., 0.),
+        Vec3::new(10., 0., 0.),
+        goal,
+    ];
+    assert_eq!(straighten(&world, start, &path, 6.), [goal]);
+    // A single bend leaves a clear shot at the goal, back through the dip.
+    let bend = [Vec3::new(0., 0., 17.), goal];
+    assert!(clear_leg(&world, start, bend[0], 6.));
+    assert!(clear_leg(&world, bend[0], goal, 6.));
+    assert_eq!(straighten(&world, start, &bend, 6.), bend);
+}
+
+#[test]
+fn a_grid_repair_cannot_walk_through_a_wide_thin_wall() {
+    // The sweep against a large triangle can miss a second contact
+    // when the first stopped only just clear of its face.
+    let land = quad(
+        [-14., 0., -3.],
+        [-14., 0., 5.],
+        [14., 0., 5.],
+        [14., 0., -3.],
+    );
+    let open = CollisionWorld::new(land).unwrap();
+    // Two angles exercise the ordinary stride and the fallback that
+    // tries stepping off a ledge. The wall crosses the whole floor.
+    for (skew, x) in [(11., 1.5), (11., 1.497), (11., 1.503), (15., 5.)] {
+        let wall = quad(
+            [300., -250., 1. - skew],
+            [-300., -250., 1. + skew],
+            [-300., 250., 1. + skew],
+            [300., 250., 1. - skew],
+        );
+        let shut = CollisionWorld::new(land.into_iter().chain(wall)).unwrap();
+        let a = Vec3::new(x, 0., -0.1);
+        let b = a + 2. * Vec3::Z;
+        // A capsule that sees only the front may leave through the back.
+        let facing = shut.clone().with_low_clearance(1.5);
+        assert!(walk_floor(&facing, b, Vec2::new(a.x, a.z), 6.).is_some());
+        for drops in [0., crate::movement::HARMLESS_DROP] {
+            let ask = |from, to| PathSearch::new(from, to, 0.5, 6.).with_drops(drops);
+            assert!(matches!(search(ask(b, a), &facing), PathProgress::Found(_)));
+            assert_eq!(
+                search(ask(a, b), &facing),
+                PathProgress::Failed,
+                "front of the wall at {x}, skew {skew}, drop {drops}"
+            );
+        }
+        for (start, goal) in [(a, b), (b, a)] {
+            for drops in [0., crate::movement::HARMLESS_DROP] {
+                let ask = || PathSearch::new(start, goal, 0.5, 6.).with_drops(drops);
+                assert!(matches!(search(ask(), &open), PathProgress::Found(_)));
+                assert_eq!(
+                    search(ask(), &shut),
+                    PathProgress::Failed,
+                    "{start} toward {goal}, drop {drops}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn an_open_floor_route_straightens_into_one_leg() {
     let world = CollisionWorld::new(floor()).unwrap();
     // Off the grid's eight directions, so the search returns a zigzag.
@@ -451,4 +544,49 @@ fn a_walk_goes_down_a_riser_of_a_grounded_step_whatever_its_length() {
             }
         }
     }
+}
+
+fn on_hillside(alternative: Vec3) {
+    let world = CollisionWorld::new(
+        quad(
+            [-30.0, -18.0, -30.0],
+            [-30.0, -18.0, 30.0],
+            [30.0, 18.0, 30.0],
+            [30.0, 18.0, -30.0],
+        )
+        .to_vec(),
+    )
+    .unwrap();
+    let start = Vec3::ZERO;
+    let downhill = Vec3::new(-18.0, -10.8, 0.0);
+    let close = |at: Vec3, to: Vec3| at.distance(to) < LANDING;
+    // Both ways can be walked when asked for by name.
+    for to in [alternative, downhill] {
+        let direct = PathSearch::new(start, to, LANDING, 6.0);
+        let PathProgress::Found(path) = search(direct, &world) else {
+            panic!("no path to {to:?}");
+        };
+        assert_walkable(&world, start, &path);
+        assert!(close(*path.last().unwrap(), to), "{path:?}");
+    }
+    // Searching for a way off a hillside is different. The shorter
+    // walk here climbs or crosses the same slope.
+    let mut grid = PathSearch::outward(start, 6.0);
+    let PathProgress::Found(path) = grid.advance_until(&world, 2048, |_, at| {
+        close(at, alternative) || close(at, downhill)
+    }) else {
+        panic!("no way off the hill");
+    };
+    assert_walkable(&world, start, &path);
+    assert!(close(*path.last().unwrap(), downhill), "{path:?}");
+}
+
+#[test]
+fn leaving_a_hillside_prefers_a_descent_to_another_climb() {
+    on_hillside(Vec3::new(14.0, 8.4, 0.0));
+}
+
+#[test]
+fn leaving_a_hillside_accounts_for_the_slope_across_the_walk() {
+    on_hillside(Vec3::Z * 20.0);
 }

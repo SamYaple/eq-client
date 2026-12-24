@@ -1,0 +1,2 @@
+fixes:
+  - "A walk that used to stop at the foot of a ladder can now continue up it without a second `walk_to`."

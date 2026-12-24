@@ -2708,6 +2708,7 @@ dependencies = [
  "eq-client-core",
  "eq-client-crash",
  "eq-client-render",
+ "eq-client-state",
  "eq-network",
  "find-msvc-tools",
  "flate2",
@@ -2851,6 +2852,7 @@ dependencies = [
  "eq-client-movement",
  "eq-client-state",
  "eq-network-game",
+ "fs2",
  "image",
  "libeq",
  "serde_json",
@@ -2860,7 +2862,7 @@ dependencies = [
 [[package]]
 name = "eq-network"
 version = "0.1.2"
-source = "git+https://github.com/eq-p99-tools/eq-network?rev=7a7d4db5f23a7d69ec7d098feb5723e6946d6289#7a7d4db5f23a7d69ec7d098feb5723e6946d6289"
+source = "git+https://github.com/eq-p99-tools/eq-network?rev=f7b76d7e5dba2f94cd7821095f54372f490a38b6#f7b76d7e5dba2f94cd7821095f54372f490a38b6"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -2880,7 +2882,7 @@ dependencies = [
 [[package]]
 name = "eq-network-game"
 version = "0.1.2"
-source = "git+https://github.com/eq-p99-tools/eq-network?rev=7a7d4db5f23a7d69ec7d098feb5723e6946d6289#7a7d4db5f23a7d69ec7d098feb5723e6946d6289"
+source = "git+https://github.com/eq-p99-tools/eq-network?rev=f7b76d7e5dba2f94cd7821095f54372f490a38b6#f7b76d7e5dba2f94cd7821095f54372f490a38b6"
 dependencies = [
  "anyhow",
  "hex",
@@ -2895,7 +2897,7 @@ dependencies = [
 [[package]]
 name = "eq-network-login"
 version = "0.1.2"
-source = "git+https://github.com/eq-p99-tools/eq-network?rev=7a7d4db5f23a7d69ec7d098feb5723e6946d6289#7a7d4db5f23a7d69ec7d098feb5723e6946d6289"
+source = "git+https://github.com/eq-p99-tools/eq-network?rev=f7b76d7e5dba2f94cd7821095f54372f490a38b6#f7b76d7e5dba2f94cd7821095f54372f490a38b6"
 dependencies = [
  "cbc",
  "cipher",
@@ -2908,7 +2910,7 @@ dependencies = [
 [[package]]
 name = "eq-network-transport"
 version = "0.1.2"
-source = "git+https://github.com/eq-p99-tools/eq-network?rev=7a7d4db5f23a7d69ec7d098feb5723e6946d6289#7a7d4db5f23a7d69ec7d098feb5723e6946d6289"
+source = "git+https://github.com/eq-p99-tools/eq-network?rev=f7b76d7e5dba2f94cd7821095f54372f490a38b6#f7b76d7e5dba2f94cd7821095f54372f490a38b6"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -3133,6 +3135,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fs2"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
+dependencies = [
+ "libc",
+ "winapi",
 ]
 
 [[package]]

@@ -24,6 +24,7 @@ mod instances;
 mod jesus_mode;
 pub mod keys;
 mod ladder;
+mod library;
 pub use instances::CollisionInstance;
 use instances::Surface;
 pub use ladder::smooth as smooth_ladder;
@@ -46,7 +47,9 @@ mod sphere_contact;
 mod surface;
 mod swimming;
 mod terrain_cache;
-pub use airborne::{AirborneController, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics};
+pub use airborne::{
+    AirborneController, ArrivalFloor, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics,
+};
 pub use choices::{offered_options, options};
 use eq_network_game::doors::titanium::Solidity;
 pub use eq_network_game::movement::{
@@ -62,7 +65,7 @@ pub use eq_network_game::movement::{
 pub use eq_network_game::movement::{
     SwimBasis, SwimControl, SwimControls, SwimInput, SwimSceneHandle, SwimSceneMotion,
 };
-pub use falls::{HARMLESS_DROP, fall_damage};
+pub use falls::{DEEPEST_DROP, HARMLESS_DROP, fall_damage};
 pub use lift::{Lift, LiftEnd, LiftLink, Lifts};
 use liquids::LiquidGuard;
 pub use liquids::{GuardView, Liquid, Liquids, SurfaceRegion};
@@ -111,7 +114,7 @@ pub use eq_network_game::movement::{
 use glam::Vec3;
 use parry3d::{
     math::{Pose, Vector},
-    query::{PointQuery, Ray, ShapeCastOptions, cast_shapes, contact, intersection_test},
+    query::{PointQuery, Ray, ShapeCastOptions},
     shape::{Capsule, Shape, TriMesh},
 };
 use std::sync::Arc;
@@ -202,11 +205,11 @@ pub struct CollisionMesh {
 
 impl CollisionMesh {
     fn overlaps(&self, pose: &Pose, capsule: &dyn Shape) -> bool {
-        contact(pose, capsule, &Pose::IDENTITY, &self.mesh, 0.0)
+        library::contact(pose, capsule, (&Pose::IDENTITY, &self.mesh), 0.0)
             .ok()
             .flatten()
             .is_some_and(|contact| contact.dist < 0.0)
-            || intersection_test(pose, capsule, &Pose::IDENTITY, &self.mesh).unwrap_or(false)
+            || library::overlap(pose, capsule, (&Pose::IDENTITY, &self.mesh)).unwrap_or(false)
     }
 
     /// Builds reusable geometry from already transformed, Y-up solid triangles.
@@ -1082,7 +1085,8 @@ impl CollisionWorld {
             let (pose, shape) = self.query_body(feet, height);
             self.wall_meshes()
                 .filter_map(|mesh| {
-                    let result = contact(&pose, shape.as_ref(), &mesh.pose, mesh.mesh, range);
+                    let result =
+                        library::contact(&pose, shape.as_ref(), (&mesh.pose, mesh.mesh), range);
                     self.observe_sweep(&result);
                     result.ok().flatten()
                 })
@@ -1108,7 +1112,7 @@ impl CollisionWorld {
     fn capsule_clearance(&self, (pose, capsule): &(Pose, Capsule), range: f32) -> Option<f32> {
         self.wall_meshes()
             .filter_map(|mesh| {
-                let result = contact(pose, capsule, &mesh.pose, mesh.mesh, range);
+                let result = library::contact(pose, capsule, (&mesh.pose, mesh.mesh), range);
                 self.observe_sweep(&result);
                 result.ok().flatten()
             })
@@ -1584,15 +1588,13 @@ impl CollisionWorld {
                 let (_, capsule) = body_from(feet, self.body.base(), height);
                 mesh.cast_descent(&pose, velocity, &capsule, options)?
             } else if self.body.one_sided() {
-                mesh.cast_facing(&pose, velocity, shape.as_ref(), options)
+                mesh.cast_facing(&pose, velocity, shape.as_ref(), options)?
             } else {
-                cast_shapes(
+                library::cast(
                     &pose,
                     velocity,
                     shape.as_ref(),
-                    &mesh.pose,
-                    Vector::ZERO,
-                    mesh.mesh,
+                    (&mesh.pose, mesh.mesh),
                     options,
                 )?
             }

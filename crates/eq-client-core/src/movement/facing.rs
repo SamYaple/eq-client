@@ -66,6 +66,17 @@ impl Facing<'_> {
         )
     }
 
+    /// Whether the middle of a capsule passes through a face it meets.
+    pub(super) fn crosses(&self) -> bool {
+        let way = Ray::new(self.from, self.along);
+        self.mesh
+            .bvh()
+            .cast_ray(&way, 1.0, |index, best| {
+                self.met(index)?.cast_local_ray(&way, best, false)
+            })
+            .is_some()
+    }
+
     /// This face, where the body meets it.
     fn met(&self, index: u32) -> Option<Triangle> {
         let face = self.mesh.triangle(index);

@@ -1,0 +1,2 @@
+fixes:
+  - "Scripts now keep your `with_drops(True)` choice throughout `travel_to`. Walks from the map explain when a drop would hurt you."

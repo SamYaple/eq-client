@@ -237,3 +237,234 @@ fn a_push_goes_on_past_a_ladder_whose_way_up_is_shut() {
     let past = end(Vec3::new(0.4, 0.0, 0.2));
     assert!(past.z > 0.15 && past.y < 0.01, "{past}");
 }
+
+/// The lower floor is solid throughout, but the map missed a strip of it.
+/// The grid can get past that strip and the map knows how to climb from there.
+fn divided_floor() -> (CollisionWorld, Arc<NavMesh>) {
+    divided_floor_through(40.)
+}
+
+fn divided_floor_through(edge: f32) -> (CollisionWorld, Arc<NavMesh>) {
+    let (ground, ladder) = floors(18.0);
+    let world = CollisionWorld::new(ground.clone())
+        .unwrap()
+        .with_ladders([ladder]);
+    let strip = |left, right| {
+        quad(
+            Vec3::new(left, 0., -20.),
+            Vec3::new(left, 0., 20.),
+            Vec3::new(right, 0., 20.),
+            Vec3::new(right, 0., -20.),
+        )
+    };
+    let mut known = ground[2..].to_vec();
+    known.extend(strip(-40., -16.));
+    known.extend(strip(-8., edge));
+    let settings = Settings::walker(6.);
+    let (mesh, _) =
+        NavMesh::build_in(&known, Some(&world), &settings, 2, &AtomicBool::new(false)).unwrap();
+    (world, Arc::new(mesh))
+}
+
+fn toward_ladder(world: &CollisionWorld, mut route: Route) -> (Vec3, Route) {
+    let mut feet = START;
+    for frame in 0..1000 {
+        let now = Duration::from_millis(16) * frame;
+        match route.next(world, feet, GOAL, 4096, now) {
+            RouteStep::Searching => (),
+            RouteStep::Toward(next) if next.y < 1. => {
+                feet += (next - feet).with_y(0.).clamp_length_max(0.4);
+            }
+            RouteStep::Toward(_) | RouteStep::Arrived | RouteStep::Unreachable => {
+                return (feet, route);
+            }
+            step => panic!("{step:?} at {feet}"),
+        }
+    }
+    panic!("did not settle at {feet}");
+}
+
+#[test]
+fn one_walk_can_climb_after_the_grid_brings_it_back_onto_the_map() {
+    let (world, mesh) = divided_floor();
+    let planner = || Box::new(MeshNavigator::new(Arc::clone(&mesh)));
+    let ledges = Ledges {
+        ladders: true,
+        ..Ledges::default()
+    };
+    let polygon = |p| mesh.locate(p).unwrap().0;
+    assert!(!mesh.reaches(polygon(START), polygon(GOAL), ledges));
+
+    // No ladder permission. The walk still ends short, on the far side
+    // of the missing strip, where a climber could find a way up.
+    let route = || Route::new(START, GOAL, 1., 6.).with_navigator(planner());
+    let (at, blocked) = toward_ladder(&world, route());
+    assert!(blocked.partial(), "{at}");
+    assert!(mesh.reaches(polygon(at), polygon(GOAL), ledges), "{at}");
+    let mut fresh = Route::new(at, GOAL, 1., 6.)
+        .with_navigator(planner())
+        .with_ledges(ledges);
+    assert!(matches!(
+        fresh.next(&world, at, GOAL, 4096, Duration::ZERO),
+        RouteStep::Toward(_)
+    ));
+    assert!(!fresh.partial() && fresh.points_ahead().any(|p| p.y > 17.));
+
+    let (feet, through) = toward_ladder(&world, route().with_ledges(ledges));
+    assert!(!through.partial(), "the walk still ended short at {feet}");
+    assert!(through.points_ahead().any(|p| p.y > 17.));
+}
+
+fn barrier(x: f32, y: f32) -> Arc<crate::movement::CollisionMesh> {
+    let wall = quad(
+        Vec3::new(x, y, -24.),
+        Vec3::new(x, y, 24.),
+        Vec3::new(x, y + 10., 24.),
+        Vec3::new(x, y + 10., -24.),
+    );
+    Arc::new(crate::movement::CollisionMesh::new(wall.to_vec()).unwrap())
+}
+
+fn climber(mesh: Arc<NavMesh>, from: Vec3) -> Route {
+    Route::new(from, GOAL, 1., 6.)
+        .with_navigator(Box::new(MeshNavigator::new(mesh)))
+        .with_ledges(Ledges {
+            ladders: true,
+            ..Ledges::default()
+        })
+}
+
+#[test]
+fn the_way_back_to_the_map_keeps_the_door_the_grid_must_open() {
+    let (mut world, mesh) = divided_floor();
+    world.set_door_obstacles(vec![(7, barrier(-12., 0.))]);
+    let mut route = climber(mesh, START).with_doors(vec![7]);
+    let mut feet = START;
+    for frame in 0..2000 {
+        let now = Duration::from_millis(17) * frame;
+        match route.next(&world, feet, GOAL, 32, now) {
+            RouteStep::Searching => (),
+            RouteStep::Toward(next) => feet += (next - feet).clamp_length_max(0.3),
+            RouteStep::OpenDoor(7) => {
+                assert!(feet.x < -12.);
+                assert!(!route.partial());
+                assert!(route.points_ahead().any(|p| p.y > 17.));
+                return;
+            }
+            step => panic!("{step:?} at {feet}"),
+        }
+    }
+    panic!("never asked for the door at {feet}");
+}
+
+#[test]
+fn a_wall_past_the_ladder_still_leaves_only_the_partial_walk() {
+    let (mut world, mesh) = divided_floor();
+    world.set_obstacles(vec![barrier(10., 18.)]);
+    let (at, route) = toward_ladder(&world, climber(mesh, START));
+    assert!(route.partial() && at.x > 10. && at.y.abs() < 0.1, "{at}");
+    assert!(
+        matches!(
+            route.planned(),
+            Some(crate::movement::Planned::Mesh { pieces: 1.., .. })
+        ),
+        "{:?}",
+        route.planned()
+    );
+}
+
+#[test]
+fn a_walk_starting_beyond_the_map_can_also_reach_the_ladder() {
+    let (world, mesh) = divided_floor();
+    let start = Vec3::new(-12., 0., 2.);
+    assert!(mesh.locate(start).is_none());
+    let mut route = climber(mesh, start);
+    for frame in 0..1000 {
+        let now = Duration::from_millis(23) * frame;
+        if route.next(&world, start, GOAL, 64, now) != RouteStep::Searching {
+            assert!(!route.partial() && route.points_ahead().any(|p| p.y > 17.));
+            return;
+        }
+    }
+    panic!("search did not finish");
+}
+
+/// The first route goes off a ten-unit brink. Once the walker declines
+/// that drop it must take the two smaller steps and still climb the ladder.
+#[test]
+fn avoiding_a_ledge_keeps_the_ladder_after_the_break_in_the_map() {
+    let (_, mesh) = divided_floor();
+    let (mut ground, ladder) = floors(18.);
+    // Neither shelf is on the map. Only the grid can get off them.
+    let shelf = |x, y, z, right| {
+        quad(
+            Vec3::new(x, y, z),
+            Vec3::new(x, y, 20.),
+            Vec3::new(right, y, 20.),
+            Vec3::new(right, y, z),
+        )
+    };
+    ground.extend(shelf(-40., 10., -20., -25.));
+    ground.extend(shelf(-25., 5., 5., -17.));
+    let world = CollisionWorld::new(ground).unwrap().with_ladders([ladder]);
+    let start = Vec3::new(-27., 10., -5.);
+    let mut route = climber(mesh, start).with_ledges(Ledges {
+        down: 12.,
+        ladders: true,
+        ..Ledges::default()
+    });
+    let next = |route: &mut Route| {
+        for _ in 0..1000 {
+            match route.next(&world, start, GOAL, 4096, Duration::ZERO) {
+                RouteStep::Searching => (),
+                RouteStep::Toward(_) => return route.points_ahead().collect::<Vec<_>>(),
+                step => panic!("{step:?}"),
+            }
+        }
+        panic!("search did not finish");
+    };
+    let direct = next(&mut route);
+    assert!(direct.iter().any(|p| p.y < 1.), "{direct:?}");
+    assert!(!direct.iter().any(|p| (p.y - 5.).abs() < 0.1), "{direct:?}");
+    assert!(route.shun_ledge(), "{direct:?}");
+    let around = next(&mut route);
+    assert!(around.iter().any(|p| (p.y - 5.).abs() < 0.1), "{around:?}");
+    assert!(
+        !route.partial() && around.iter().any(|p| p.y > 17.),
+        "{around:?}"
+    );
+}
+
+/// A few steps toward the goal take the grid past the mapped floor.
+/// The way to the ladder starts *before* those last steps.
+#[test]
+fn the_grid_can_pass_the_last_mapped_step_on_the_way_to_a_ladder() {
+    let (world, mesh) = divided_floor_through(12.);
+    let (feet, route) = toward_ladder(&world, climber(Arc::clone(&mesh), START));
+    assert!(!route.partial(), "stopped below the goal at {feet}");
+    assert!(route.points_ahead().any(|p| p.y > 17.));
+
+    // Without a way onward, keep every step of the original partial path.
+    let route = Route::new(START, GOAL, 1., 6.)
+        .with_navigator(Box::new(MeshNavigator::new(Arc::clone(&mesh))));
+    let (end, route) = toward_ladder(&world, route);
+    assert!(route.partial() && end.x > 16., "{end}");
+    assert!(mesh.locate(end).is_none(), "{end}");
+}
+
+#[test]
+fn a_blocked_climb_keeps_the_grid_tail_beyond_the_map() {
+    let (mut world, mesh) = divided_floor_through(12.);
+    world.set_obstacles(vec![barrier(10., 18.)]);
+    let (end, route) = toward_ladder(&world, climber(Arc::clone(&mesh), START));
+    assert!(route.partial() && end.x > 16., "{end}");
+    assert!(mesh.locate(end).is_none(), "{end}");
+    assert!(
+        matches!(
+            route.planned(),
+            Some(crate::movement::Planned::Mesh { pieces: 1.., .. })
+        ),
+        "the way up was never checked: {:?}",
+        route.planned()
+    );
+}

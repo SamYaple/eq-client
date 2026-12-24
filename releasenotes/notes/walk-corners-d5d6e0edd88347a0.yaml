@@ -1,0 +1,2 @@
+fixes:
+  - Scripted walks now finish a turn when cutting the corner would steer your character into an obstacle.

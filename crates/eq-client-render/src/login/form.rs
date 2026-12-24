@@ -5,9 +5,9 @@
 //! none quits the game, as Quit does (6.601). Where the
 //! installation has its own login screen, that shows instead
 //! ([`super::official`]), and its controls do what this window's do.
-use super::{Availability, Connected, Field, FrontEnd, Link, Lit, Request, Screen};
+use super::{Availability, Connected, Field, FrontEnd, Link, Lit, Request, Screen, Tools};
 use crate::controls_base::Button;
-use crate::navmesh_prebuild::{self, NavmeshPrebuild};
+use crate::navmesh_prebuild;
 use crate::{online::OnlineState, theme, theme::Size};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
@@ -62,7 +62,7 @@ pub(crate) fn form(
     mut typed: MessageReader<KeyboardInput>,
     buttons: crate::clicks::Clicks<Action>,
     (roots, backdrop): (Query<Entity, With<Root>>, super::Backdrop),
-    prebuild: Option<Res<NavmeshPrebuild>>,
+    tools: Tools,
     mut previous: Local<String>,
     (escape, mut exit): (Res<crate::escape::Escape>, MessageWriter<AppExit>),
 ) {
@@ -97,14 +97,11 @@ pub(crate) fn form(
             }
         }
     }
-    let prebuild = prebuild.as_deref();
     let signature = format!(
         "{visible}:{official}:{}:{}:{}",
         backdrop.scene(),
         appearance(&front),
-        prebuild
-            .map(NavmeshPrebuild::appearance)
-            .unwrap_or_default()
+        tools.appearance()
     );
     if *previous == signature {
         return;
@@ -114,7 +111,7 @@ pub(crate) fn form(
         commands.entity(root).despawn();
     }
     if visible && !official {
-        spawn(&mut commands, &front, prebuild, backdrop.scene());
+        spawn(&mut commands, &front, &tools, backdrop.scene());
     }
 }
 
@@ -218,13 +215,9 @@ fn take(
 /// Draws the window: the login servers, the boxes, the buttons and the
 /// line under them, with the navmesh batch's button and line where it is
 /// offered; at the window's right over the live scene.
-fn spawn(
-    commands: &mut Commands,
-    front: &FrontEnd,
-    prebuild: Option<&NavmeshPrebuild>,
-    scene: bool,
-) {
+fn spawn(commands: &mut Commands, front: &FrontEnd, tools: &Tools, scene: bool) {
     let logging_in = front.running();
+    let prebuild = tools.prebuild.as_deref();
     super::cover_or_scene(commands, Root, scene).with_children(|root| {
         root.spawn(super::panel()).with_children(|panel| {
             theme::label(panel, "LOGIN", Size::Display);
@@ -310,6 +303,7 @@ fn spawn(
             if let Some(prebuild) = prebuild {
                 panel.spawn(theme::text(prebuild.line(), Size::Label, theme::INK));
             }
+            tools.cache_row(panel, Node::default());
         });
     });
 }
@@ -592,7 +586,7 @@ mod tests {
         };
         assert_eq!(shown(&mut app), (0, false));
         let folder = std::env::temp_dir().join("eq-prebuild-form");
-        app.insert_resource(NavmeshPrebuild::installed(
+        app.insert_resource(navmesh_prebuild::NavmeshPrebuild::installed(
             folder.clone(),
             folder,
             eq_client_assets::ui::InstalledClient::Titanium,

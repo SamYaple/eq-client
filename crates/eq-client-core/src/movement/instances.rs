@@ -1,14 +1,11 @@
 //! Rigid placements of shared solid geometry; moving a placement keeps its BVH.
-use super::{CollisionMesh, facing::Facing};
+use super::{CollisionMesh, facing::Facing, library};
 use glam::{Quat, Vec3};
 use parry3d::{
     bounding_volume::Aabb,
     math::{Pose, Rotation, Vector},
-    query::{
-        DefaultQueryDispatcher, Ray, RayCast, ShapeCastHit, ShapeCastOptions, Unsupported,
-        cast_shapes,
-    },
-    shape::{Capsule, CompositeShape, CompositeShapeRef, Shape, TriMesh},
+    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, Unsupported},
+    shape::{Capsule, Shape, TriMesh},
 };
 use std::sync::Arc;
 
@@ -177,17 +174,11 @@ impl<'a> Surface<'a> {
             if triangle.scaled_normal().dot(local_velocity) > 0.0 {
                 continue;
             }
-            if let Some(hit) = cast_shapes(
-                pose,
-                velocity,
-                capsule,
-                &self.pose,
-                Vector::ZERO,
-                &triangle,
-                options,
-            )? && nearest
-                .as_ref()
-                .is_none_or(|prior| hit.time_of_impact < prior.time_of_impact)
+            if let Some(hit) =
+                library::cast(pose, velocity, capsule, (&self.pose, &triangle), options)?
+                && nearest
+                    .as_ref()
+                    .is_none_or(|prior| hit.time_of_impact < prior.time_of_impact)
             {
                 nearest = Some(hit);
             }
@@ -202,7 +193,7 @@ impl<'a> Surface<'a> {
         velocity: Vector,
         shape: &dyn Shape,
         options: ShapeCastOptions,
-    ) -> Option<ShapeCastHit> {
+    ) -> Result<Option<ShapeCastHit>, Unsupported> {
         let relative = self.pose.inv_mul(pose);
         let along = self.pose.rotation.inverse() * velocity;
         let facing = Facing {
@@ -211,9 +202,7 @@ impl<'a> Surface<'a> {
             along,
             radius: 0.0,
         };
-        CompositeShapeRef(&facing as &dyn CompositeShape)
-            .cast_shape(&DefaultQueryDispatcher, &relative, along, shape, options)
-            .map(|(_, hit)| hit.swapped())
+        library::cast_onto_parts(&relative, along, shape, &facing, options)
     }
 
     pub(super) fn minimum_y(self) -> f32 {

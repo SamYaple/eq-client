@@ -185,11 +185,12 @@ pub(crate) fn send(
     stand(reads, writes, &found, &sent);
     let InputWrites { controls, .. } = writes;
     water(controls, &found, &sent, shore);
+    let first_sample = controls.sample.last_sent.is_none();
     surface(controls, &found, &sent, surface_plan);
     remember(controls, &found, &sent, poses);
     fall(reads, writes, &found, &sent);
     let InputWrites { controls, .. } = writes;
-    preview(reads, controls, &found, &sent);
+    preview(reads, controls, &found, &sent, first_sample);
 }
 
 /// What the request is built from: the position sent, the lift and the
@@ -783,7 +784,13 @@ fn fall(reads: &InputReads, writes: &mut InputWrites, found: &Found, sent: &Sent
 
 /// Keeps whether the sample moves and the facing still owed, waits on
 /// the session's answer, and shows the step at once where it may.
-fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Sent) {
+fn preview(
+    reads: &InputReads,
+    controls: &mut Controls,
+    found: &Found,
+    sent: &Sent,
+    first_sample: bool,
+) {
     let Entered { session_id, .. } = *found.before.entered;
     let Placed {
         drawn,
@@ -829,7 +836,16 @@ fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Se
         // It measures from stamp to stamp, and this one's may be made well
         // after its frame began.
         let late = created.saturating_duration_since(found.before.settled.now);
-        let seconds = (found.before.aimed.since_sent + late).as_secs_f32();
+        let interval = found.before.aimed.since_sent + late;
+        // Only the session knows when it started counting the first step.
+        // Bound the speed passed to ground frames by its longest interval.
+        // Never speed up a step after a longer wait at rest.
+        let seconds = if first_sample {
+            interval.max(super::MAX_CYCLE_DURATION)
+        } else {
+            interval
+        }
+        .as_secs_f32();
         let name = super::stride::Name::of(mode, found.launched.speed, found.swum.moved.diagonal);
         controls.sample.pace = ((position - origin).with_y(0.0) / seconds.max(f32::EPSILON))
             .clamp_length_max(name.fastest());

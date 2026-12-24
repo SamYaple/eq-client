@@ -1,0 +1,2 @@
+fixes:
+  - Automatic walks make fewer unnecessary turns over hills and avoid shortcuts through some thin walls.

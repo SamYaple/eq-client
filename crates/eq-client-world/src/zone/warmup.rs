@@ -34,6 +34,7 @@ struct Request {
 }
 
 struct Ready {
+    publish: bool,
     key: [u8; 32],
     zone: ZoneAsset,
 }
@@ -74,7 +75,14 @@ impl Warmup {
 
     /// Start archive work on a destination hint. A character preview knows
     /// the character's preferences better than a speculative hint does.
-    pub fn prefetch(&mut self, directory: &Path, zone: &str, layout: ZoneLayout, packs: &[String]) {
+    pub fn prefetch(
+        &mut self,
+        directory: &Path,
+        zone: &str,
+        layout: ZoneLayout,
+        packs: &[String],
+        cache: Option<gpu_assets::ZoneCache>,
+    ) {
         if self
             .waiting
             .as_ref()
@@ -84,7 +92,7 @@ impl Warmup {
         }
         let read = self.preview(directory, zone, layout, packs);
         self.work.start(0, move || {
-            let _ = read.0.read(Use::Hint);
+            let _ = read.0.read(Use::Hint, cache.as_ref());
         });
     }
 
@@ -123,7 +131,7 @@ impl ReadAhead {
         {
             return None;
         }
-        request.read(usage)
+        request.read(usage, source.texture_cache)
     }
 }
 
@@ -132,7 +140,7 @@ impl Request {
         self.directory == directory && self.zone == zone && self.packs == packs
     }
 
-    fn read(&self, usage: Use) -> Option<ZoneAsset> {
+    fn read(&self, usage: Use, cache: Option<&gpu_assets::ZoneCache>) -> Option<ZoneAsset> {
         let mut slot = eq_client_core::locks::lock(&self.slot);
         // If the admission already took the ticket before a queued hint
         // got the slot, let the ordinary loader do the only read.
@@ -145,7 +153,15 @@ impl Request {
         }
         let key =
             gpu_assets::zone_cache_key(&self.directory, &self.zone, self.layout, &self.packs)?;
+        let publish = slot.as_ref().is_some_and(|ready| ready.publish);
         if let Some(mut asset) = reuse(&mut slot, key, &usage) {
+            // A selection alone must never populate the disk cache.
+            if usage == Use::Admission
+                && publish
+                && let Some(cache) = cache
+            {
+                gpu_assets::publish_zone(cache, &self.directory, key, &asset);
+            }
             asset.day_light = eq_client_assets::lighting::day_light(&self.directory);
             // Sky files are separate from the zone and object archives.
             if !eq_client_assets::zone_source(&self.directory, &self.zone, self.layout)
@@ -161,21 +177,30 @@ impl Request {
         if usage == Use::Admission {
             return None;
         }
-        let mut asset = eq_client_assets::load_zone_with_graphics(
+        let read = gpu_assets::load_keyed_zone(
             &self.directory,
             &self.zone,
             self.layout,
             &self.packs,
+            cache,
+            key,
         )
         .ok()?;
-        gpu_assets::prepare_zone_images(&mut asset);
-        if gpu_assets::zone_cache_key(&self.directory, &self.zone, self.layout, &self.packs)
-            != Some(key)
-        {
+        let asset = read.zone;
+        if !read.unchanged {
             return Some(asset);
         }
         let bytes = gpu_assets::prepared_texture_bytes(&asset);
-        self.finish(&mut slot, Ready { key, zone: asset }, usage, bytes)
+        self.finish(
+            &mut slot,
+            Ready {
+                key,
+                zone: asset,
+                publish: read.publish,
+            },
+            usage,
+            bytes,
+        )
     }
 
     fn finish(
@@ -220,7 +245,7 @@ mod tests {
         let directory = Path::new("test-install");
         let packs = vec!["first".to_owned(), "last".to_owned()];
         let preview = work.preview(directory, "nexus", ZoneLayout::Revamped, &packs);
-        work.prefetch(directory, "nexus", ZoneLayout::Classic, &packs);
+        work.prefetch(directory, "nexus", ZoneLayout::Classic, &packs, None);
         assert!(Arc::ptr_eq(&preview.0, &work.take().unwrap().0));
         assert!(work.take().is_none());
 
@@ -255,6 +280,7 @@ mod tests {
     fn admission_takes_the_original_once_and_discards_changed_archive_contents() {
         let key = [1; 32];
         let mut slot = Some(Ready {
+            publish: false,
             key,
             zone: ZoneAsset {
                 short_name: "nexus".into(),
@@ -267,6 +293,7 @@ mod tests {
         assert_eq!(admitted.short_name, "nexus");
         assert!(slot.is_none());
         slot = Some(Ready {
+            publish: false,
             key,
             zone: admitted,
         });
@@ -280,6 +307,7 @@ mod tests {
         let read = work.preview(Path::new("game"), "nexus", ZoneLayout::Classic, &[]);
         let key = [7; 32];
         let ready = || Ready {
+            publish: false,
             key,
             zone: ZoneAsset {
                 short_name: "nexus".into(),
@@ -311,6 +339,7 @@ mod tests {
         let mut slot = eq_client_core::locks::lock(&read.0.slot);
         for usage in [Use::Hint, Use::Preview] {
             let ready = Ready {
+                publish: false,
                 key: [1; 32],
                 zone: ZoneAsset::default(),
             };
@@ -318,6 +347,7 @@ mod tests {
             assert!(slot.is_none());
         }
         let ready = Ready {
+            publish: false,
             key: [1; 32],
             zone: ZoneAsset::default(),
         };

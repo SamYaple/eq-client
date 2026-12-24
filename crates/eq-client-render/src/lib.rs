@@ -152,6 +152,7 @@ mod output_file;
 mod player_notes;
 mod programs;
 mod purchases;
+mod texture_cache;
 pub(crate) use eq_client_state::real_clock;
 pub(crate) use eq_client_state::told;
 mod tips;
@@ -527,8 +528,12 @@ fn assemble(
             .disable::<bevy::audio::AudioPlugin>()
             .add(sounds::output::OutputPlugin),
     ));
-    if let Some(build) = app.world().resource::<ViewerSettings>().0.build_identity {
+    let settings = &app.world().resource::<ViewerSettings>().0;
+    if let Some(build) = settings.build_identity {
         info!(build, "Client build identity");
+    }
+    for warning in &settings.early_warnings {
+        warn!("{warning}");
     }
     theme::install_font(&mut app, installed_client);
     theme::install_font_options(&mut app);
@@ -537,6 +542,7 @@ fn assemble(
         (
             start_scene::setup_scene,
             navmesh_prebuild::offer,
+            texture_cache::offer,
             gpu_assets::note_compressed_support,
         ),
     )

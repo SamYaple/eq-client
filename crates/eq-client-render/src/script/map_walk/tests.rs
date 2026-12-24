@@ -303,6 +303,32 @@ fn a_sitting_player_is_asked_to_stand_first() {
 }
 
 #[test]
+fn a_map_walk_explains_a_damaging_drop_without_script_instructions() {
+    let mut walker = Walker::new();
+    walker.ask(Goal::Spot(SPOT));
+    walker.until(|walker| !walker.map().points().is_empty());
+    let script = walker.app.world().resource::<Script>();
+    assert!(!script.allow_drops);
+    let run = std::sync::Arc::clone(script.status().run());
+    let refusal = "drop too high; use with_drops(True) to allow known damaging drops";
+    // The movement owner refused this run's next step on a straight walk.
+    walker
+        .app
+        .world_mut()
+        .resource_mut::<Controls>()
+        .sample
+        .script_drop_refused = Some((run, Instant::now(), refusal));
+    walker.until(|walker| !walker.map().active());
+    assert_eq!(
+        walker.last_said(),
+        "You stop walking to the spot you picked: the drop would hurt you."
+    );
+    let status = walker.app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Failed);
+    assert_eq!(status.events().back().unwrap().message, refusal);
+}
+
+#[test]
 fn a_place_with_no_floor_says_why_the_walk_ended() {
     let mut walker = Walker::new();
     walker.ask(Goal::Spot(Vec2::new(500.0, 500.0)));

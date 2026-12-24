@@ -1,0 +1,2 @@
+fixes:
+  - "On Titanium, **Safe Fall** now reduces falling damage even at skill 254 and above. Automatic walks take that protection into account when choosing a way down."

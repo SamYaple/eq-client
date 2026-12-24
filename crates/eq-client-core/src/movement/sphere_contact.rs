@@ -6,6 +6,7 @@
 //! Titanium program works it out too: the face, then the edges, then the
 //! corners (`EQGraphicsDX9.dll` 0x1019d160).
 use glam::DVec3;
+use parry3d::{math::Vector, shape::Triangle};
 
 /// The first touch of a sphere on its way.
 #[derive(Clone, Copy, Debug)]
@@ -23,10 +24,19 @@ pub(super) struct Contact {
 impl Contact {
     /// `fraction` as the sweep counts it.
     pub fn share(&self) -> f32 {
-        #[allow(clippy::cast_possible_truncation)] // From 0 to 1.
-        let share = self.fraction as f32;
-        share
+        single(self.fraction)
     }
+}
+
+/// Places and shares of a way are kept in single precision.
+#[allow(clippy::cast_possible_truncation)]
+fn single(number: f64) -> f32 {
+    number as f32
+}
+
+/// This far below a height.
+pub(super) fn below(height: f32, by: f64) -> f32 {
+    single(f64::from(height) - by)
 }
 
 /// The first touch of a sphere about `from` on the way along `along` with the
@@ -83,6 +93,20 @@ pub(super) fn contact(
         point,
         overlaps: false,
     })
+}
+
+/// How far a sphere about `from` goes along this way, a direction and the most
+/// it goes, until it touches the face.
+pub(super) fn distance(
+    face: &Triangle,
+    from: Vector,
+    (direction, most): (Vector, f32),
+    radius: f32,
+) -> Option<f64> {
+    let most = f64::from(most);
+    let corners = [face.a, face.b, face.c].map(glam::Vec3::as_dvec3);
+    let along = direction.as_dvec3() * most;
+    contact(corners, from.as_dvec3(), along, f64::from(radius)).map(|touch| touch.fraction * most)
 }
 
 /// The face's normal on the side that `toward` points to.

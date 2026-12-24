@@ -220,6 +220,26 @@ fn no_gap_is_jumped_that_is_too_deep_to_fall_into() {
 }
 
 #[test]
+fn a_jump_down_may_hurt_no_more_than_a_drop_from_its_top_does() {
+    let careful = jump().map(|leap| leap.over_gaps(-PIT + 1.0));
+    let rise = careful.unwrap().rise();
+    assert!(rise > 4.0, "{rise}");
+    // By how much the far floor lies less deep than a drop may be.
+    for (less, takes_care) in [(1.0, false), (rise + 0.5, false), (rise + 1.5, true)] {
+        let low = less - HARMLESS_DROP;
+        let ground = row(&[(-40.0, 0.0, 0.0), (9.0, 50.0, low)]);
+        let ground = [ground, steps(false)].concat();
+        let goal = Vec3::new(20.0, low, 0.0);
+        assert_eq!(
+            over(&ground, goal, careful),
+            takes_care.then_some(1),
+            "{less}"
+        );
+        assert_eq!(over(&ground, goal, jump()), Some(1), "{less}");
+    }
+}
+
+#[test]
 fn nobody_jumps_into_a_beam_or_over_lava() {
     let ground = row(&[(-40.0, 0.0, 0.0), (9.0, 50.0, 0.0)]);
     let goal = Vec3::new(20.0, 0.0, 0.0);

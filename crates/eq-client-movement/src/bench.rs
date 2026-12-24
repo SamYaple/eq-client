@@ -45,13 +45,14 @@ mod edge;
 pub(crate) mod follow;
 pub(crate) mod ladder;
 mod leap;
+mod ledges;
 mod levitation;
 mod lift;
 pub(crate) mod melee_gate;
 pub(crate) mod rest;
 pub(crate) mod session;
 mod swim;
-mod underworld;
+pub(crate) mod underworld;
 
 /// The session the bench admits the player in.
 pub(crate) const SESSION: u64 = 11;

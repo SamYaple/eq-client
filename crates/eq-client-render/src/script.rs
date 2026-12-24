@@ -702,8 +702,9 @@ impl Script {
         .then_some((&self.progress.identity, self.allow_drops))
     }
 
-    /// Consume a proposal's refusal once. Direct chase gets a route attempt;
-    /// an unsafe routed proposal or walk stops with its actual reason.
+    /// Consume a proposal's refusal once. Direct chase gets a route attempt, and
+    /// a route goes round a ledge that it turns out to lead down too deep;
+    /// any other unsafe proposal stops the script with its actual reason.
     pub(crate) fn drop_response(
         &mut self,
         report: Option<&(std::sync::Arc<()>, std::time::Instant, &'static str)>,
@@ -720,6 +721,14 @@ impl Script {
             self.chase_needs_route = true;
             self.chase_route_reason = Some(reason);
             self.route = None;
+            Some(DropResponse::FindRoute)
+        } else if self
+            .route
+            .as_mut()
+            .is_some_and(eq_client_core::movement::Route::shun_ledge)
+        {
+            self.progress
+                .event(format!("Walk looks for a way round: {reason}"));
             Some(DropResponse::FindRoute)
         } else {
             Some(DropResponse::Stop(reason))
@@ -1025,6 +1034,7 @@ impl Script {
     fn stop(&mut self, keys: &mut Keyboard, mouse: &mut ButtonInput<MouseButton>, reason: &str) {
         self.release(keys, mouse);
         self.clear_world_step();
+        self.allow_drops = false;
         self.crossing = None;
         self.journey = None;
         self.steps.clear();
@@ -1068,6 +1078,7 @@ impl Script {
     }
 
     /// Forget only work and UI targets belonging to the previous world.
+    /// The script's choice about drops belongs to the run, across crossings.
     fn clear_world_step(&mut self) {
         self.answer = None;
         self.declined_drop = None;
@@ -1084,7 +1095,6 @@ impl Script {
         self.search_frames = None;
         self.chase_seen = None;
         self.owns_input = false;
-        self.allow_drops = false;
         self.route = None;
         self.walk_scope = None;
         self.walk_generation = None;
@@ -1687,7 +1697,12 @@ pub(super) fn guard_scope(
         )
         .collect();
     cancel_pointer_presses(pointer_presses, &mut buttons, &mut commands);
-    if let Some(reason) = &reason {
+    // A movement key can already have ended the run and cleared its
+    // crossing while removal of the script is still queued. Withdraw
+    // its input as usual, but keep the failure that ended it.
+    if let Some(reason) = &reason
+        && script.progress.phase != Phase::Failed
+    {
         script.progress.scope_refused = scope_error.is_some();
         script.stop(&mut keys, &mut mouse, reason);
     } else {
@@ -2042,7 +2057,13 @@ fn run<'w, 's>(
         }
         match stage {
             safeguards::Stage::Source if !crossing.waiting => (),
-            safeguards::Stage::Source => return,
+            safeguards::Stage::Source => {
+                if crossing.came_out_here(&online) {
+                    let reason = "the zone line led to another place in the same zone";
+                    script.walk_failed(&mut keys, &mut mouse, reason);
+                }
+                return;
+            }
             stage => {
                 script.cancel_press(&mut buttons, &mut commands);
                 script.release(&mut keys, &mut mouse);

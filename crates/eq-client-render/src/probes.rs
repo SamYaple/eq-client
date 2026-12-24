@@ -710,7 +710,7 @@ fn print_triangles_near(zone: &ZoneAsset, start: Vec3) {
 /// `EQ_PROBE_DROPS=1` as far as any route does.
 fn probe_drops() -> f32 {
     if std::env::var("EQ_PROBE_DROPS").is_ok_and(|drops| drops == "1") {
-        eq_client_core::movement::HARMLESS_DROP
+        eq_client_core::movement::DEEPEST_DROP
     } else {
         0.0
     }
@@ -2343,7 +2343,7 @@ fn islands(mesh: &eq_client_core::movement::navmesh::NavMesh, a: Vec3, b: Vec3) 
             mesh.reaches(
                 a,
                 b,
-                eq_client_core::movement::Ledges::off(eq_client_core::movement::HARMLESS_DROP),
+                eq_client_core::movement::Ledges::off(eq_client_core::movement::DEEPEST_DROP),
             ),
         )
     });

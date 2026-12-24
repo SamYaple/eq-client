@@ -232,6 +232,7 @@ fn spawns_together(directory: &Path, zone: &str, models: &[String], stores: &mut
             let (name, mut staged) = (model.clone(), stores.stage());
             loads.request(model.clone(), move || {
                 let source = SceneSource {
+                    texture_cache: None,
                     read_ahead: None,
                     directory: &directory,
                     packs: &[],
@@ -291,6 +292,7 @@ fn measure(
 ) -> Result<serde_json::Map<String, Value>, Box<dyn Error>> {
     let archives = CharacterArchives::default();
     let source = SceneSource {
+        texture_cache: None,
         read_ahead: None,
         directory,
         packs: &[],
@@ -416,6 +418,7 @@ fn entries(directory: &Path, zone: &str) -> Result<Value, Box<dyn Error>> {
             packs: &[],
             layout: eq_client_assets::ZoneLayout::default(),
             archives: &CharacterArchives::default(),
+            texture_cache: None,
             read_ahead: read.as_ref(),
         };
         let mut stores = Stores::default();

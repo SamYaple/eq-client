@@ -1065,6 +1065,101 @@ mod routes {
         }
     }
 
+    /// One shallow valley between two level banks. Even the bent way
+    /// has to cross it, though none of its waypoints lies in it.
+    fn valley() -> (CollisionWorld, MeshNavigator) {
+        let mut ground = Vec::new();
+        for (x, y, end, finish) in [
+            (-48., 0., -16., 0.),
+            (-16., 0., 0., -10.),
+            (0., -10., 16., 0.),
+            (16., 0., 48., 0.),
+        ] {
+            ground.extend(super::quad(
+                [x, y, -24.],
+                [x, y, 24.],
+                [end, finish, 24.],
+                [end, finish, -24.],
+            ));
+        }
+        zone(&ground)
+    }
+
+    #[test]
+    fn the_cost_of_a_grid_bend_includes_the_valley_before_it() {
+        let (world, _) = valley();
+        for sign in [-1., 1.] {
+            let start = Vec3::X * (-36. * sign);
+            let goal = -start;
+            let corner = Vec3::new(20. * sign, 0., 4.);
+            assert!(crate::movement::path::clear_leg(&world, start, goal, 6.));
+            assert_eq!(
+                crate::movement::path::straighten(&world, start, &[corner, goal], 6.),
+                [goal]
+            );
+        }
+    }
+
+    #[test]
+    fn the_cost_of_a_mesh_bend_includes_the_valley_before_it() {
+        let (_, planner) = valley();
+        let mesh = planner.mesh();
+        let areas = super::super::route::Areas::default();
+        for sign in [-1., 1.] {
+            let start = Vec3::X * (-36. * sign);
+            let goal = -start;
+            let corner = Vec3::new(20. * sign, 0., 4.);
+            assert!(super::super::route::straight(mesh, start, goal).is_some());
+            assert_eq!(
+                super::super::navigator::straightened(mesh, &areas, start, vec![corner, goal]),
+                [goal]
+            );
+        }
+    }
+
+    #[test]
+    fn a_level_crossing_can_beat_two_short_steep_slopes() {
+        // The slope changes at the test mesh's tile boundaries, so a
+        // polygon cannot average a steep face with either level bank.
+        let start = Vec3::new(-32., 0., 0.);
+        let goal = Vec3::new(32., 0., 0.);
+        for (depth, bridge, take_bridge) in
+            [(24., true, true), (4., true, false), (24., false, false)]
+        {
+            let mut ground = Vec::new();
+            for (x, y, end, finish, width) in [
+                (-48., 0., -16., 0., 46.),
+                (-16., 0., 0., -depth, 10.),
+                (0., -depth, 16., 0., 10.),
+                (16., 0., 48., 0., 46.),
+            ] {
+                ground.extend(super::quad(
+                    [x, y, -16.],
+                    [x, y, width],
+                    [end, finish, width],
+                    [end, finish, -16.],
+                ));
+            }
+            if bridge {
+                ground.extend(super::quad(
+                    [-16., 0., 30.],
+                    [-16., 0., 46.],
+                    [16., 0., 46.],
+                    [16., 0., 30.],
+                ));
+            }
+            let (world, mesh) = zone(&ground);
+            let mut search = mesh.search(request(start, goal, Vec::new()));
+            let path = found(run(&mut *search, &world, 64).0);
+            assert_eq!(mesh_planned(&*search).2, None);
+            assert_eq!(
+                path.iter().any(|p| p.z >= 30.),
+                take_bridge,
+                "depth {depth} bridge {bridge}: {path:?}"
+            );
+        }
+    }
+
     fn split_floor(gap: f32, rise: f32) -> NavMesh {
         let rectangle = |low, high, y| super::Polygon {
             vertices: vec![
@@ -2016,6 +2111,114 @@ mod routes {
     }
 
     #[test]
+    fn a_walk_starting_off_the_map_takes_the_first_way_back_to_mapped_ground() {
+        // The starting apron is missing from the map. A whole grid search
+        // would walk the entire long hall, or hit its limit and give up.
+        let world = CollisionWorld::new(floor(0.0, -80.0, 80.0)).unwrap();
+        let (_, planner) = zone(&floor(0.0, -60.0, 60.0));
+        let start = Vec3::X * -66.0;
+        let goal = Vec3::X * 56.0;
+        assert!(planner.mesh().locate(start).is_none());
+        assert!(planner.mesh().locate(goal).is_some());
+        for budget in [1, 23, 256] {
+            let mut search = planner.search(request(start, goal, Vec::new()));
+            // Even with a long hall ahead, one unit pays for just the
+            // first expansion. A later mesh check may finish one 64-unit
+            // piece (32 cells plus one) in the call that starts it.
+            assert_eq!(search.advance(&world, 1), PathProgress::Searching);
+            assert_eq!(search.searched().0, 1);
+            let (progress, most) = run(&mut *search, &world, budget);
+            let path = found(progress);
+            assert!(mesh_planned(&*search).0 > 0, "never left the grid");
+            assert!(most <= budget + 33, "{most}");
+            let entry = path
+                .iter()
+                .position(|&at| planner.mesh().locate(at).is_some())
+                .unwrap();
+            assert!(entry > 0 && path[entry].x < -55.0, "{path:?}");
+            assert!(path[entry].distance(path[entry - 1]) < 3.0);
+            assert_eq!(search.passages(), vec![None; path.len()]);
+            assert!(path.last().unwrap().distance(goal) < 1.1);
+        }
+    }
+
+    #[test]
+    fn a_return_to_mapped_ground_cannot_cross_a_wall_or_jump_to_another_floor() {
+        let (_, planner) = zone(&floor(0.0, -20.0, 20.0));
+        let start = Vec3::X * -24.0;
+        let goal = Vec3::X * 15.0;
+        let mut closed = floor(0.0, -30.0, 30.0);
+        closed.extend(block([-22.0, 0.0, -31.0], [-21.0, 13.0, 31.0]));
+        for (ground, from) in [
+            (closed, start),
+            (floor(-12.0, -30.0, 30.0), start.with_y(-12.0)),
+        ] {
+            let world = CollisionWorld::new(ground).unwrap();
+            let mut search = planner.search(request(from, goal, Vec::new()));
+            assert_eq!(run(&mut *search, &world, 32).0, PathProgress::Failed);
+            assert_eq!(mesh_planned(&*search).0, 0);
+            assert!(
+                search
+                    .closest()
+                    .unwrap()
+                    .iter()
+                    .all(|&at| planner.mesh().locate(at).is_none())
+            );
+        }
+    }
+
+    #[test]
+    fn reaching_mapped_ground_on_an_isolated_island_keeps_the_original_grid_walk() {
+        let world = CollisionWorld::new(floor(0.0, -40.0, 40.0)).unwrap();
+        // A break only in the map. The first island cannot carry the
+        // walker onward but there is a plain floor all the way across.
+        let planner = MeshNavigator::new(Arc::new(split_floor(12.0, 0.0)));
+        let start = Vec3::X * -32.0;
+        let goal = Vec3::X * 16.0;
+        assert!(planner.mesh().locate(start).is_none());
+        assert!(!planner.mesh().connected(0, 1));
+        let mut search = planner.search(request(start, goal, Vec::new()));
+        let path = found(run(&mut *search, &world, 16).0);
+        assert!(path[0].distance(start) < 3.0);
+        assert!(path.windows(2).all(|pair| pair[0].distance(pair[1]) < 3.0));
+        assert!(path.last().unwrap().distance(goal) <= 1.0);
+        assert_eq!(search.passages(), vec![None; path.len()]);
+    }
+
+    #[test]
+    fn a_dry_approach_keeps_its_door_and_needs_no_shore_search() {
+        // The door stands on the approach, outside the mapped hall.
+        let (_, planner) = zone(&floor(0.0, -20.0, 20.0));
+        let mut world = super::with_water(&floor(0.0, -40.0, 40.0), &[]);
+        let door = CollisionMesh::new(block([-41.0, 0.0, -25.25], [41.0, 10.0, -24.75])).unwrap();
+        world.set_door_obstacles(vec![(7, Arc::new(door))]);
+        let start = Vec3::Z * -32.0;
+        let goal = Vec3::Z * 16.0;
+        let mut ask = request(start, goal, vec![7]);
+        ask.swims = Some(100.0);
+        let mut search = planner.search(ask);
+        let path = found(run(&mut *search, &world, 16).0);
+        let passages = search.passages();
+        assert_eq!(path.len(), passages.len());
+        assert_eq!(
+            passages.iter().flatten().collect::<Vec<_>>(),
+            [&Passage::Door(7)]
+        );
+        let step = passages.iter().position(Option::is_some).unwrap();
+        assert!(step > 0 && path[step - 1].z < -25.0 && path[step].z > -25.0);
+        assert!(planner.mesh().locate(path[step]).is_none());
+        assert!(mesh_planned(&*search).0 > 0);
+        assert!(path.last().unwrap().distance(goal) <= 1.0);
+        // A gap at the start doesn't mean no dry way exists. Don't search
+        // the whole zone for shores before trying the mapped walk.
+        assert!(crate::locks::lock(&planner.mesh().shores).is_empty());
+
+        let mut shut = planner.search(request(start, goal, Vec::new()));
+        assert_eq!(run(&mut *shut, &world, 16).0, PathProgress::Failed);
+        assert!(shut.closest().unwrap().iter().all(|point| point.z < -25.0));
+    }
+
+    #[test]
     fn a_short_way_round_stays_with_the_grid() {
         let (world, mesh) = zone(&floor(0.0, -20.0, 20.0));
         let mut local = request(Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0), Vec::new());
@@ -2159,12 +2362,24 @@ mod routes {
 
         #[test]
         fn a_ledge_deeper_than_the_drop_limit_gives_no_way_down() {
-            let (world, mesh) = zone(&platform(30.0, false));
+            // Deeper than anybody takes unhurt, so the map holds none.
+            let (_, mesh) = zone(&platform(32.0, false));
             assert_eq!(links(mesh_of(&mesh)).len(), 0);
+            let (world, mesh) = zone(&platform(30.0, false));
             let (start, goal) = (Vec3::new(0.0, 30.0, -15.0), Vec3::new(0.0, 0.0, 10.0));
-            let mut search = mesh.search(falling(start, goal));
-            assert_eq!(run(&mut *search, &world, 256).0, PathProgress::Failed);
-            assert_eq!(planned(&*search).3, Some(Fallback::OtherIsland));
+            for (own, down) in [(20.0, false), (30.3, true)] {
+                let mut request = falling(start, goal);
+                request.ledges.down = own;
+                let mut search = mesh.search(request);
+                let progress = run(&mut *search, &world, 256).0;
+                if down {
+                    let end = *found(progress).last().unwrap();
+                    assert!(end.distance(goal) < 0.1, "{own}: {end:?}");
+                    continue;
+                }
+                assert_eq!(progress, PathProgress::Failed, "{own}");
+                assert_eq!(planned(&*search).3, Some(Fallback::OtherIsland));
+            }
         }
 
         #[test]

@@ -1,0 +1,2 @@
+fixes:
+  - Scripted trips now consider how far you have to walk to reach a zone line. This helps them take an open road instead of climbing a hill to reach a closer part of the line.

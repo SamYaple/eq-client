@@ -160,6 +160,8 @@ pub fn layout(choices: &eq_client_core::qol::Settings) -> eq_client_assets::Zone
 /// The installation and ordered texture packs used by one background read.
 #[derive(Clone, Copy)]
 pub struct SceneSource<'a> {
+    /// Optional local storage authorized by the login screen.
+    pub texture_cache: Option<&'a crate::gpu_assets::ZoneCache>,
     /// The current preview or destination hint, never a player or scene.
     pub read_ahead: Option<&'a ReadAhead>,
     /// Original zone, character and collision files.
@@ -175,6 +177,7 @@ pub struct SceneSource<'a> {
 
 impl SceneSource<'_> {
     fn zone(self, name: &str, usage: warmup::Use) -> Result<ZoneAsset, String> {
+        let admission = usage == warmup::Use::Admission;
         if let Some(asset) = self
             .read_ahead
             .and_then(|read| read.read(self, name, usage))
@@ -182,7 +185,17 @@ impl SceneSource<'_> {
             return Ok(asset);
         }
         read_textures(self.packs, |ids| {
-            eq_client_assets::load_zone_with_graphics(self.directory, name, self.layout, ids)
+            if admission && self.texture_cache.is_some() {
+                crate::gpu_assets::load_zone(
+                    self.directory,
+                    name,
+                    self.layout,
+                    ids,
+                    self.texture_cache,
+                )
+            } else {
+                eq_client_assets::load_zone_with_graphics(self.directory, name, self.layout, ids)
+            }
         })
         .map_err(|error| format!("Zone {name} could not be loaded: {error}"))
     }

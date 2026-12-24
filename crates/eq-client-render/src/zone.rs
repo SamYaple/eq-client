@@ -35,6 +35,7 @@ pub(super) struct Scene<'w, 's> {
     items: Option<ResMut<'w, super::item_models::ItemLibrary>>,
     navmesh: Option<ResMut<'w, ZoneNavMesh>>,
     settings: Option<Res<'w, ViewerSettings>>,
+    texture_cache: Option<Res<'w, crate::texture_cache::Preference>>,
     warmup: Option<ResMut<'w, eq_client_world::zone::Warmup>>,
 }
 
@@ -55,6 +56,10 @@ fn install_native_bases(
 }
 
 impl Scene<'_, '_> {
+    pub(super) fn texture_cache(&self) -> Option<eq_client_world::gpu_assets::ZoneCache> {
+        self.texture_cache.as_deref()?.cache()
+    }
+
     /// Background work shared by the highlighted character and zone entry.
     pub(super) fn warmup(&mut self) -> Option<&mut eq_client_world::zone::Warmup> {
         self.warmup.as_deref_mut()

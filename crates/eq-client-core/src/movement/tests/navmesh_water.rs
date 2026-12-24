@@ -267,6 +267,13 @@ fn a_dry_way_is_taken_however_much_shorter_the_water_is() {
             [55.0, 0.2, 20.0],
             [55.0, 0.2, 12.0],
         ));
+        // A table nobody gets onto.
+        ground.extend(quad(
+            [76.0, 12.0, -14.0],
+            [76.0, 12.0, -6.0],
+            [84.0, 12.0, -6.0],
+            [84.0, 12.0, -14.0],
+        ));
         let water = (
             Vec3::new(-90.0, -40.0, -20.0),
             Vec3::new(90.0, SURFACE, 20.0),
@@ -276,6 +283,14 @@ fn a_dry_way_is_taken_however_much_shorter_the_water_is() {
     let ends = (Vec3::new(-80.0, 0.0, -10.0), Vec3::new(80.0, 0.0, -10.0));
     let (progress, dry) = search(&mesh, &world, ends, Some(200.0));
     let path = found(progress);
+    assert_eq!(swum(&path, &*dry), Vec::<Vec3>::new(), "{path:?}");
+    // And to the place nearest a goal that neither leads to.
+    let on_table = (ends.0, Vec3::new(80.0, 12.0, -10.0));
+    let (progress, dry) = search(&mesh, &world, on_table, Some(200.0));
+    assert_eq!(progress, PathProgress::Failed);
+    let path = dry.closest().unwrap();
+    let end = path.last().unwrap();
+    assert!((60.0..=90.0).contains(&end.x) && end.y < 1.0, "{path:?}");
     assert_eq!(swum(&path, &*dry), Vec::<Vec3>::new(), "{path:?}");
 }
 

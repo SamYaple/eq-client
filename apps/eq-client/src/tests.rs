@@ -571,6 +571,7 @@ fn graphics_startup_preserves_texture_order_separately_from_maps_and_ui() {
             ),
             (None, None),
             (false, super::DisplaySnapshot::default()),
+            Vec::new(),
         )
     };
     let defaults = config(Arguments::try_parse_from(["eq-client"]).unwrap());
@@ -664,6 +665,7 @@ fn startup_restores_pack_orders_before_reading_overlapping_layers_and_textures()
             ),
             (None, None),
             (false, super::DisplaySnapshot::default()),
+            Vec::new(),
         )
     };
     let initial = start(&[]);

@@ -573,7 +573,7 @@ fn a_walk_sends_for_a_lift_only_when_it_stands_at_its_other_end() {
     assert_eq!(tried.act(&coming, at(28)), LiftAction::Wait);
     assert!(matches!(
         tried.act(&coming, at(60)),
-        LiftAction::Refuse("it came but can't be walked on")
+        LiftAction::Refuse("timed out waiting for a way across the lift")
     ));
 
     let mut dead = wait();

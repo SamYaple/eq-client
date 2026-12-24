@@ -6,7 +6,7 @@ use crate::{Act, ActSet, InstalledClient, RouteStride, Vec3};
 use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::StepCommand;
 use eq_client_core::movement::{
-    AirborneController, CollisionWorld, Leap, Ledges, Route, RouteStep,
+    AirborneController, CollisionWorld, DEEPEST_DROP, Leap, Ledges, Route, RouteStep,
     navmesh::{MeshNavigator, NavMesh, Settings},
 };
 use std::sync::{Arc, atomic::AtomicBool};
@@ -87,6 +87,7 @@ pub(super) fn routed(
 
 /// The same for the player of `bench`, by frames of `length`: the route is
 /// planned and led in `scene`, and jumps by what `leap` makes of the player's.
+/// It steps down no ledge, unless the bench's script says what it may do there.
 /// Before each step `each` sees it, with where the feet are; the script has
 /// looked by then, as before the client takes the session's news.
 pub(super) fn followed(
@@ -101,15 +102,22 @@ pub(super) fn followed(
     let start = bench.origin() - Vec3::Y * 3.0;
     bench.controls.vertical.airborne = Some(AirborneController::default());
     bench.script.walk = ScriptWalk::Routed;
-    // A script's own walk, which takes no drop that does harm.
-    bench.script.drops = Some((Arc::default(), false));
+    // A script's own walk, which takes no drop that does harm but with leave.
+    let policy = bench.script.drops.clone();
+    let harm = policy.as_ref().is_some_and(|(_, allowed)| *allowed);
+    bench.script.drops = Some((Arc::default(), harm));
     let (seen, body) = (&bench.online.world, &bench.body);
+    let down = match policy {
+        None => Ledges::default().down,
+        Some(_) if harm => DEEPEST_DROP,
+        Some(_) => crate::harmless_drop(client, seen),
+    };
     let ledges = Ledges {
         leap: bench
             .controls
             .leap(client, seen, body, bench.collision.body_sphere())
             .map(leap),
-        ..crate::ledges(client, seen, body, Ledges::default().down)
+        ..crate::ledges(client, seen, body, down)
     };
     let mut route = Route::new(start, goal, 2.0, bench.body.height)
         .with_navigator(Box::new(MeshNavigator::new(Arc::new(mesh))))
@@ -136,7 +144,7 @@ pub(super) fn followed(
                     over: route.leaps().filter(|_| !falling),
                 };
                 let jumps = route.leaps().filter(|_| !falling).map(|over| {
-                    let (seen, way) = (&bench.online.world, (feet, over));
+                    let (seen, way) = (&bench.online.world, (feet, over, harm));
                     let controls = &bench.controls;
                     controls.leaps_to(client, seen, bench.body, &world, way, bench.now)
                 });
@@ -161,6 +169,10 @@ pub(super) fn followed(
         }
         each(&mut bench, feet);
         for sent in bench.frame(length) {
+            assert!(
+                harm || !matches!(sent, eq_client_core::ClientCommand::Hazard(_)),
+                "hurt without leave at {feet}: {sent:?}"
+            );
             if let Some(request) = moved(sent.clone()) {
                 bench.accept(&request);
             } else if let Some(turned) = stepped(sent)
@@ -169,7 +181,10 @@ pub(super) fn followed(
                 bench.accept_turn(turned.stamp, heading);
             }
         }
-        if let Some((_, _, why)) = bench.controls.sample.script_drop_refused {
+        // As a script's walk does.
+        if let Some((_, _, why)) = bench.controls.sample.script_drop_refused.take()
+            && !route.shun_ledge()
+        {
             return Err(format!("{why} at {feet}"));
         }
         now += length;
