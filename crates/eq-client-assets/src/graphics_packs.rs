@@ -199,6 +199,20 @@ impl GraphicsPacks {
         !self.0.is_empty()
     }
 
+    // A loose directory can have arbitrarily many sources. Leave it uncached.
+    pub(super) fn packed(&self, name: &str) -> Option<Vec<PathBuf>> {
+        let mut paths = Vec::new();
+        for folder in &self.0 {
+            if let Some(path) = child(folder, name).ok()? {
+                if !metadata(&path).ok()?.is_file() {
+                    return None;
+                }
+                paths.push(path);
+            }
+        }
+        Some(paths)
+    }
+
     pub(super) fn index(&self, name: &str) -> Result<TextureIndex, crate::LoadError> {
         if !self.selected() {
             return Ok(TextureIndex::default());

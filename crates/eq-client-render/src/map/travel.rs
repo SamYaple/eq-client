@@ -263,7 +263,7 @@ pub(crate) struct Filled {
 /// changes.
 pub(crate) fn present(
     mut commands: Commands,
-    (state, open, view, typing): (Res<Travel>, Res<OpenPanel>, Res<MapView>, Res<Typing>),
+    (mut state, open, view, typing): (ResMut<Travel>, Res<OpenPanel>, Res<MapView>, Res<Typing>),
     (online, options, mut ways): (
         Res<OnlineState>,
         Res<OptionsState>,
@@ -309,13 +309,6 @@ pub(crate) fn present(
     }) {
         return;
     }
-    *filled = Some(Filled {
-        list,
-        here,
-        atlas: read.then(|| ways.atlas.clone()),
-        query: state.query.clone(),
-        selected: state.selected,
-    });
     let (known, rows) = match here.filter(|_| read) {
         Some(here) => {
             let known = ways.atlas.ways(here, &BTreeSet::new());
@@ -323,10 +316,24 @@ pub(crate) fn present(
                 .filter(|zone| ways.atlas.installed(*zone))
                 .collect();
             let rows = rows(&state.query, here, &known, &installed);
+            // A zone that new words leave out is no longer picked.
+            if state
+                .selected
+                .is_some_and(|zone| rows.iter().all(|row| row.zone != zone))
+            {
+                state.selected = None;
+            }
             (known, rows)
         }
         None => (Ways::default(), Vec::new()),
     };
+    *filled = Some(Filled {
+        list,
+        here,
+        atlas: read.then(|| ways.atlas.clone()),
+        query: state.query.clone(),
+        selected: state.selected,
+    });
     say(
         &Label::Status,
         if !read {

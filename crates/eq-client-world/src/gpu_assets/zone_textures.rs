@@ -134,7 +134,10 @@ impl From<ZoneAsset> for ZoneGraphics {
     }
 }
 
-fn build(zone: &mut ZoneAsset) -> BuiltTextures {
+pub(super) fn build(zone: &mut ZoneAsset) -> BuiltTextures {
+    if !zone.prepared_textures.images.is_empty() {
+        return super::texture_cache::built(std::mem::take(&mut zone.prepared_textures));
+    }
     let terrain = zone.primitives.iter().enumerate().map(|(i, part)| {
         (
             part,

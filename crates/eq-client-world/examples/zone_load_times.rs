@@ -6,6 +6,9 @@
 //!     <installation> <repeats> <zone>[:<model>,<model>...] ...
 //! ```
 //!
+//! Add `--entries` before the first zone to time ordinary entry, character
+//! preview and entry after preview separately, without a GPU or server.
+//!
 //! Every zone is loaded `repeats` times over, the whole list in turn each
 //! time, as a player walking a circuit would meet them. The output is one JSON
 //! line for each zone and pass, in milliseconds, with the sizes that explain
@@ -229,6 +232,7 @@ fn spawns_together(directory: &Path, zone: &str, models: &[String], stores: &mut
             let (name, mut staged) = (model.clone(), stores.stage());
             loads.request(model.clone(), move || {
                 let source = SceneSource {
+                    read_ahead: None,
                     directory: &directory,
                     packs: &[],
                     layout: eq_client_assets::ZoneLayout::default(),
@@ -287,6 +291,7 @@ fn measure(
 ) -> Result<serde_json::Map<String, Value>, Box<dyn Error>> {
     let archives = CharacterArchives::default();
     let source = SceneSource {
+        read_ahead: None,
         directory,
         packs: &[],
         layout: eq_client_assets::ZoneLayout::default(),
@@ -383,11 +388,76 @@ fn measure(
     Ok(row)
 }
 
+/// Compare ordinary entry with admission immediately after the same zone's
+/// preview. Each scene has independent stores and character archives.
+fn entries(directory: &Path, zone: &str) -> Result<Value, Box<dyn Error>> {
+    use eq_client_world::zone::Warmup;
+    let mut warmup = Warmup::default();
+    let player = eq_client_state::testing::player(1);
+    let preparing = Preparing {
+        navmesh: true,
+        titanium_swimming: true,
+        terrain_only: false,
+    };
+    let mut result = json!({});
+    for step in ["enter", "preview", "after_preview"] {
+        let read = match step {
+            "preview" => Some(warmup.preview(
+                directory,
+                zone,
+                eq_client_assets::ZoneLayout::default(),
+                &[],
+            )),
+            "after_preview" => warmup.take(),
+            _ => None,
+        };
+        let source = SceneSource {
+            directory,
+            packs: &[],
+            layout: eq_client_assets::ZoneLayout::default(),
+            archives: &CharacterArchives::default(),
+            read_ahead: read.as_ref(),
+        };
+        let mut stores = Stores::default();
+        let (entry, read_ms) = timed(|| {
+            if step == "preview" {
+                Entry::preview(zone, (1, 0), source)
+            } else {
+                Entry::admission(
+                    zone,
+                    &player,
+                    (eq_client_assets::ui::InstalledClient::Titanium, None),
+                    source,
+                    eq_client_core::player_models::Generation::Classic,
+                    1,
+                )
+            }
+        });
+        let entry = entry?;
+        let bytes = gpu_assets::prepared_texture_bytes(&entry.zone);
+        let choices = if step == "preview" {
+            Preparing::default()
+        } else {
+            preparing
+        };
+        let (prepared, prepare_ms) = timed(|| entry.prepare(choices, stores.stage()));
+        let ((), store_ms) = timed(|| stores.install(prepared.staged));
+        result[step] = json!({
+            "read_ms":read_ms, "prepare_ms":prepare_ms,
+            "total_ms":read_ms+prepare_ms,"frame_store_ms":store_ms,
+            "prepared_bytes":bytes,
+        });
+    }
+    Ok(result)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let usage = "supply an EQ install directory, a number of repeats and zones";
     let directory = PathBuf::from(args.next().ok_or(usage)?);
     let repeats: usize = args.next().ok_or(usage)?.parse()?;
+    let mut args = args.peekable();
+    let compare_entries = args.next_if(|arg| arg == "--entries").is_some();
     let zones: Vec<(String, Vec<String>)> = args
         .map(|zone| match zone.split_once(':') {
             Some((zone, models)) => (
@@ -408,6 +478,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map_err(|error| error.to_string())?;
 
     for pass in 1..=repeats {
+        if compare_entries {
+            for (zone, _) in &zones {
+                let mut row = entries(&directory, zone)?;
+                row["pass"] = json!(pass);
+                row["zone"] = json!(zone);
+                println!("{row}");
+            }
+            continue;
+        }
         for (zone, models) in &zones {
             let mut row = measure(&directory, (zone, models))?;
             row.insert("zone".into(), json!(zone));
