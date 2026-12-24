@@ -7,8 +7,10 @@ mod gear;
 mod goods;
 mod pairs;
 mod player;
+mod rough;
 mod study;
 mod taken;
+mod tour;
 
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
@@ -249,7 +251,39 @@ impl Actor<'_> {
             taken::fill_up(id);
         }
         self.learn();
+        if !scenes {
+            for at in 0..3 {
+                self.lay_corpse(at);
+            }
+        }
         Ok(())
+    }
+
+    /// Leaves a corpse of this character's in the zone, before the zone
+    /// starts, with as much on it as somebody carries.
+    fn lay_corpse(&mut self, at: i32) {
+        let load = goods::Load::draw(self.table, self.race, self.class, &mut self.dice);
+        let (id, name, x) = (&self.id, self.name, -240 + 3 * at);
+        sql(&format!(
+            "INSERT INTO character_corpses (charid,charname,zone_id,x,y,z,heading,time_of_death,\
+             size,level,race,class,copper,silver,gold,platinum) VALUES \
+             ({id},'{name}',8,{x},-40,4,0,NOW(),6,60,{},{},7,6,5,4)",
+            self.race, self.class
+        ));
+        let corpse = sql(&format!(
+            "SELECT MAX(id) FROM character_corpses WHERE charid={id}"
+        ));
+        let rows: Vec<String> = load
+            .rows
+            .iter()
+            .filter(|(slot, ..)| *slot < 2000)
+            .map(|(slot, item, charges)| format!("({corpse},{slot},{item},{charges})"))
+            .collect();
+        println!("== {name}: corpse {corpse} holds {} things", rows.len());
+        sql(&format!(
+            "INSERT INTO character_corpse_items (corpse_id,equip_slot,item_id,charges) VALUES {}",
+            rows.join(",")
+        ));
     }
 
     /// Whether the client shows what the server has stored; tells what does
@@ -798,6 +832,54 @@ fn main() {
             let result = actor.prepare();
             println!("{} prepared: {result:?}", actor.name);
         }
+        return;
+    }
+    if std::env::var_os("LAB_TOUR").is_some() {
+        let mut master = cast(0, table.as_slice());
+        let mut both = [cast(12, table.as_slice()), cast(1, table.as_slice())];
+        let result = (|| {
+            for actor in &mut both {
+                actor.prepare()?;
+            }
+            tour::pack(&both);
+            let master = chores::master(&mut master)?;
+            let (one, two) = (both[0].enter()?, both[1].enter()?);
+            anyhow::Ok((one, two, master))
+        })();
+        match result {
+            Ok((one, two, master)) => tour::Tour {
+                cast: both,
+                one,
+                two,
+                master,
+            }
+            .go(),
+            Err(error) => println!("no tour: {error:#}"),
+        }
+        return;
+    }
+    // Seven who travel and seven who camp, for a bad line.
+    if std::env::var_os("LAB_ROUGH").is_some() {
+        let all = Mutex::new(rough::Log::default());
+        std::thread::scope(|scope| {
+            let (table, cast, all) = (&table, &cast, &all);
+            for at in 1..CAST.len() {
+                scope.spawn(move || {
+                    std::thread::sleep(Duration::from_millis(900 * at as u64));
+                    let mut actor = cast(at, table.as_slice());
+                    let result = if at % 2 == 1 {
+                        rough::travel(&mut actor, end)
+                    } else {
+                        rough::camp(&mut actor, end)
+                    };
+                    match result {
+                        Ok(log) => all.lock().unwrap().add(log),
+                        Err(error) => println!("{} gave up: {error:#}", actor.name),
+                    }
+                });
+            }
+        });
+        all.lock().unwrap().tell();
         return;
     }
     std::thread::scope(|scope| {

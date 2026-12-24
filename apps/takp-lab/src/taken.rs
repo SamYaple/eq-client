@@ -163,9 +163,7 @@ impl Actor<'_> {
     /// Dies of a poison's tick, which the server tells everybody but the one
     /// who dies.
     fn poisoned(&mut self, player: &mut Player, helper: &Sender<Ask>) {
-        let kind = sql("SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 \
-             AND loottable_id=0 AND race=60 AND bodytype NOT IN (10,11,33,60,65,66,67) \
-             ORDER BY id LIMIT 1");
+        let kind = crate::chores::creature();
         let own = player.own();
         player.loud = true;
         let admissions = player.admissions;
@@ -204,9 +202,7 @@ impl Actor<'_> {
         if !self.free_hand(player) {
             return;
         }
-        let kind = sql("SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 \
-             AND loottable_id=0 AND race=60 AND bodytype NOT IN (10,11,33,60,65,66,67) \
-             ORDER BY id LIMIT 1");
+        let kind = crate::chores::creature();
         let mut lines = vec![format!("#npctypespawn {kind}")];
         lines.extend([CHIP, CHIP, CHIP].map(|chip| format!("#npcloot add {chip}")));
         let Some(corpse_id) = ask(helper, None, lines) else {

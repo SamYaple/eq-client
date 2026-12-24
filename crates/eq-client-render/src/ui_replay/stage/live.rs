@@ -630,6 +630,11 @@ impl Play {
             self.count("nobody near");
             return false;
         };
+        self.make_use(id)
+    }
+
+    /// Selects a spawn and opens what it offers.
+    fn make_use(&mut self, id: u16) -> bool {
         self.stage
             .app
             .world_mut()
@@ -729,7 +734,8 @@ impl Play {
                     self.frames(5);
                 }
             }
-            78..=91 => {
+            78..=82 => self.plunder(),
+            83..=91 => {
                 // Any control at all.
                 let all = self.spots::<Interaction>();
                 if let Some(at) = self.dice.pick(&all).copied() {
@@ -774,6 +780,55 @@ impl Play {
                 .resource_mut::<Shown>()
                 .choose(WindowId::Inventory, true);
             self.frames(3);
+        }
+    }
+
+    /// Opens a corpse of this character's own and takes things from it.
+    fn plunder(&mut self) {
+        if self.world().loot().is_none() {
+            self.settle();
+            self.close(WindowId::Bank);
+            let corpses: Vec<u16> = self
+                .world()
+                .spawns()
+                .values()
+                .filter(|spawn| eq_client_core::entities::owns_corpse(&self.name, &spawn.state))
+                .map(|spawn| spawn.state.spawn_id)
+                .collect();
+            let Some(id) = self.dice.pick(&corpses).copied() else {
+                self.count("no corpse of their own left");
+                return;
+            };
+            let opened = self.make_use(id)
+                && self.until(6.0, |play| {
+                    play.world().loot().is_some_and(|loot| loot.listed)
+                });
+            self.count(format!("opened a corpse {opened}"));
+            self.frames(10);
+        }
+        for _ in 0..2 + self.dice.below(8) {
+            let actions = self.on_screen::<crate::trade::Action>();
+            let Some((action, at)) = self.dice.pick(&actions).cloned() else {
+                return;
+            };
+            let item = matches!(action, crate::trade::Action::Take { .. });
+            if !item && self.dice.chance(60) {
+                continue;
+            }
+            let button = if item && self.dice.chance(50) {
+                MouseButton::Right
+            } else {
+                MouseButton::Left
+            };
+            self.note(format!("clicked {action:?} {button:?}"));
+            self.click(at, button, None);
+            self.count(format!("looting: {}", short(&action, 6)));
+            let still = self.dice.below(40);
+            self.frames(still);
+            // What came onto the cursor mostly goes somewhere first.
+            if self.dice.chance(80) {
+                self.settle();
+            }
         }
     }
 

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, whole]
+        part: [tour, rough-before, rough-after]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -32,6 +32,11 @@ jobs:
           persist-credentials: false
       - name: The driver
         run: |
+          if [ "$PART" = rough-before ]; then
+            # What eq-network's main does, without the fixes this lab uses.
+            sed -i "s#https://github.com/SamYaple/eq-network#https://github.com/eq-p99-tools/eq-network#; s/0e11e67ef8d1c85b90dd2d8255787b72c1f4d2c9/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g" Cargo.toml Cargo.lock
+            grep -h "eq-network" Cargo.toml
+          fi
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
           test -x target/release/takp-lab
       - name: The whole client
@@ -54,7 +59,7 @@ jobs:
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
             cmake ninja-build libboost-dev liblua5.1-0-dev libluabind-dev libsodium-dev uuid-dev libssl-dev \
-            libmariadb-dev mariadb-server mariadb-client unzip iproute2 procps libperl-dev libjson-perl libio-stringy-perl > /tmp/apt.txt 2>&1
+            libmariadb-dev mariadb-server mariadb-client unzip iproute2 nftables procps libperl-dev libjson-perl libio-stringy-perl > /tmp/apt.txt 2>&1
           echo "apt: $?"; tail -3 /tmp/apt.txt
       - name: Built server
         id: built
@@ -114,6 +119,10 @@ jobs:
             cp "$GITHUB_WORKSPACE"/target/live .
             python3 "$GITHUB_WORKSPACE"/.github/takp-lab/skin.py /srv/lab/skin
             LAB_ALONE=4 LIVE_SKIN=/srv/lab/skin LIVE_NAMES=Labwara,Labcleri,Labpala,Labrange LIVE_SECONDS=420 LIVE_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" = tour ]; then
+            LAB_TOUR=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" != driver ]; then
+            LAB_ROUGH=1 LAB_SECONDS=600 unshare --net bash ./run.sh /srv/lab 2>&1
           else
             LAB_SECONDS=420 LAB_SEED=3 unshare --net bash ./run.sh /srv/lab 2>&1
           fi
@@ -124,6 +133,8 @@ jobs:
           cd /srv/lab
           ls -la logs logs/* | head -60
           for f in logs/out-*.txt; do echo "=== $f"; grep -vE "^\s*$" "$f" | tail -n 25 | cut -c1-260; done
+          echo "=== refused at the world server"
+          grep -aE "attempted to login with an active player|bad (login|session)|kick" logs/out-world.txt | cut -c1-240 | tail -40
           echo "=== what the zones said of inventories"
           cat logs/out-zone*.txt | grep -aE "Inventory|Trading|Cheat|hack|Kick" | grep -v "^$" | tail -n 400 | cut -c1-300
           exit 0

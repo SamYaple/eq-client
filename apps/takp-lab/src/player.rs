@@ -199,6 +199,9 @@ pub struct Player {
     /// The server's last word on this character's hit points: what they are
     /// without what gear adds, and the most they can be.
     pub reported: Option<(i32, i32)>,
+    /// Whether to keep what the session tells, and what it told.
+    pub listening: bool,
+    pub seen: Vec<String>,
     news: Receiver<News>,
     commands: SyncSender<ClientCommand>,
     cancel: CancellationToken,
@@ -262,6 +265,8 @@ impl Player {
             usable: false,
             admissions: 0,
             reported: None,
+            listening: false,
+            seen: Vec::new(),
             news: receiver,
             commands,
             cancel,
@@ -278,6 +283,12 @@ impl Player {
         while let Ok(news) = self.news.try_recv() {
             match news {
                 News::World(update) => {
+                    if self.listening
+                        && let WorldUpdate::Game(event) = &update
+                        && !matches!(event, WorldEvent::Position { .. } | WorldEvent::Carriers(_))
+                    {
+                        self.seen.push(short(event, 400));
+                    }
                     if let WorldUpdate::Game(WorldEvent::Inventory(change)) = &update {
                         self.step(format!("news: {}", told(change)));
                     }

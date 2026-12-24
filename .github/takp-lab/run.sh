@@ -15,6 +15,20 @@ mariadb -h127.0.0.1 -upeq -ppeqpass peq -e 'select count(*) items from items; se
 for i in 1 2 3 4 5 6; do ./zone > logs/out-zone$i.txt 2>&1 & done
 sleep 12
 pgrep -a 'loginserver|world|zone|ucs|queryserv'
+if [ -n "$LAB_ROUGH" ]; then
+  # Every datagram takes 35 ms and three in a hundred get lost; the database
+  # and the servers' own connections, all TCP, stay as they are.
+  tc qdisc add dev lo root handle 1: prio &&
+    tc qdisc add dev lo parent 1:3 handle 30: netem limit 100000 delay 35ms loss 3% &&
+    tc filter add dev lo protocol ip parent 1:0 prio 3 u32 match ip protocol 17 0xff flowid 1:3
+  if [ $? != 0 ]; then
+    echo "no netem here: only lost datagrams, no delay"
+    nft add table inet rough
+    nft add chain inet rough input '{ type filter hook input priority 0 ; }'
+    nft add rule inet rough input meta l4proto udp numgen random mod 1000 '<' 30 counter drop
+  fi
+  tc qdisc show dev lo; nft list ruleset
+fi
 echo "== the driver"
 if [ "$PART" = whole ]; then
   LAB_PREPARE=1 ./takp-lab > logs/prepare.txt 2>&1; echo "prepared: $?"; cut -c1-300 logs/prepare.txt
@@ -22,6 +36,7 @@ if [ "$PART" = whole ]; then
 else
   timeout 1500 ./takp-lab > logs/driver.txt 2>&1; echo "driver: $?"
 fi
-cut -c1-420 logs/driver.txt
+cut -c1-${LAB_WIDTH:-420} logs/driver.txt
+if [ -n "$LAB_ROUGH" ]; then tc -s qdisc show dev lo; nft list ruleset; fi
 sleep 2
 pgrep -a 'loginserver|world|zone|ucs|queryserv'

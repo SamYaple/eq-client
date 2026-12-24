@@ -23,19 +23,33 @@ pub fn ask(helper: &Sender<Ask>, target: Option<u16>, lines: Vec<String>) -> Opt
     wait.recv_timeout(Duration::from_secs(90)).ok()?
 }
 
-/// The game master, who does what the others ask until they are gone.
-pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
+/// A weak skeleton that carries nothing.
+pub fn creature() -> String {
+    sql(
+        "SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 AND loottable_id=0 AND race=60 \
+         AND bodytype NOT IN (10,11,33,60,65,66,67) ORDER BY id LIMIT 1",
+    )
+}
+
+/// Makes the game master and brings them in, a step from the others.
+pub fn master(actor: &mut Actor) -> Result<Player> {
     actor.prepare()?;
     sql(&format!(
         "UPDATE account SET status=255 WHERE name='{}'",
         actor.account
     ));
     sql(&format!(
-        "UPDATE character_data SET x=-237,y=-37 WHERE id={}",
+        "UPDATE character_data SET x=-237,y=-41 WHERE id={}",
         actor.id
     ));
     let mut player = actor.enter()?;
     player.speak("#hideme on");
+    Ok(player)
+}
+
+/// The game master, who does what the others ask until they are gone.
+pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
+    let mut player = master(actor)?;
     let mut request_id = 0;
     loop {
         match asks.recv_timeout(Duration::from_millis(20)) {
@@ -322,10 +336,7 @@ impl Actor<'_> {
         if !self.free_hand(player) {
             return;
         }
-        let kind = sql(
-            "SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 AND loottable_id=0 AND race=60 \
-             AND bodytype NOT IN (10,11,33,60,65,66,67) ORDER BY id LIMIT 1",
-        );
+        let kind = creature();
         let mut lines = vec![format!("#npctypespawn {kind}")];
         for _ in 0..1 + self.dice.below(4) {
             let Some(item) = self.dice.pick(self.table) else {
