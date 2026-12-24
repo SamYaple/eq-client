@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, tour, skills, spells, rough-closing, rough-all]
+        part: [driver, tour, spells, camps-before, camps-after, rough-closing]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -32,16 +32,16 @@ jobs:
           persist-credentials: false
       - name: The driver
         run: |
-          if [ "$PART" = rough-before ]; then
-            # What eq-network's main does, without the fixes this lab uses.
-            sed -i "s#https://github.com/SamYaple/eq-network#https://github.com/eq-p99-tools/eq-network#; s/0e11e67ef8d1c85b90dd2d8255787b72c1f4d2c9/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g; s/ae28e8274a379397f8cc9e6c3c0dd28f7e9b3a3d/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g" Cargo.toml Cargo.lock
-            grep -h "eq-network" Cargo.toml
-          fi
-          if [ "$PART" = rough-closing ]; then
-            # That main with only the change to the closing packet.
-            sed -i "s/ae28e8274a379397f8cc9e6c3c0dd28f7e9b3a3d/3d973daf28d586fd216424050e908dc59eb2d670/g" Cargo.toml Cargo.lock
-            grep -h "eq-network" Cargo.toml
-          fi
+          # Some parts play with another eq-network: its main, or one branch on it.
+          lab=6a8421219bb26526568d1c16e317d8870f2dd4c3
+          case "$PART" in
+            rough-before|camps-before) other=f7b76d7e5dba2f94cd7821095f54372f490a38b6 ;;
+            rough-closing) other=e8bbc231598b638bb221d32998618a9bd227b0f0 ;;
+            camps-after) other=37890a7084e16ed32f5441f5194d03841b11e582 ;;
+            *) other=$lab ;;
+          esac
+          sed -i "s/$lab/$other/g" Cargo.toml Cargo.lock
+          grep -h "eq-network" Cargo.toml
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
           test -x target/release/takp-lab
       - name: The whole client
@@ -132,6 +132,8 @@ jobs:
             LAB_SKILLS=1 LAB_SECONDS=600 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" = groups ]; then
             LAB_GROUPS=1 LAB_SECONDS=1000 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [[ "$PART" = camps-* ]]; then
+            LAB_CAMPS=1 LAB_SECONDS=600 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" != driver ]; then
             TRACE="$GITHUB_WORKSPACE"/.github/takp-lab/trace.py LAB_ROUGH=1 LAB_SECONDS=1200 unshare --net bash ./run.sh /srv/lab 2>&1
           else
@@ -145,7 +147,8 @@ jobs:
           ls -la logs logs/* | head -60
           for f in logs/out-*.txt; do echo "=== $f"; grep -vE "^\s*$" "$f" | tail -n 25 | cut -c1-260; done
           echo "=== refused at the world server"
-          grep -aE "attempted to login with an active player|bad (login|session)|kick" logs/out-world.txt | cut -c1-240 | tail -40
+          grep -aE "attempted to login with an active player|[Bb]ad(/Expired)? (login|session)|kick" logs/out-world.txt | cut -c1-240 | tail -40
+          grep -acE "attempted to login with an active player" logs/out-world.txt
           echo "=== abilities pressed too early for the zones"
           cat logs/out-zone*.txt | grep -aE "recovery time not yet met|again too quickly|seconds remain of the" | cut -c1-200 | sed -E 's/^.*\] //' | sort | uniq -c | sort -rn | head -20
           echo "=== what the zones said of inventories"

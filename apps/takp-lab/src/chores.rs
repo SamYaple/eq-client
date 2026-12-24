@@ -170,18 +170,26 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
 
 /// How much of every item some characters own together, food left out.
 pub fn wealth(ids: &[&str]) -> BTreeMap<u32, i64> {
-    sql(&format!(
-        "SELECT itemid,SUM(IF(items.stackable=1,charges,1)) FROM character_inventory \
-         JOIN items ON items.id=itemid WHERE character_inventory.id IN ({}) \
-         AND items.itemtype NOT IN (14,15) GROUP BY itemid",
-        ids.join(",")
+    let owned: Vec<_> = ids.iter().flat_map(|id| crate::holds(id)).collect();
+    let items: Vec<String> = owned.iter().map(|(_, item, _)| item.to_string()).collect();
+    let stacks: BTreeMap<u32, bool> = sql(&format!(
+        "SELECT id,stackable=1 FROM items WHERE itemtype NOT IN (14,15) AND id IN (0{}{})",
+        if items.is_empty() { "" } else { "," },
+        items.join(",")
     ))
     .lines()
     .filter_map(|line| {
-        let (id, count) = line.split_once('\t')?;
-        Some((id.parse().ok()?, count.parse().ok()?))
+        let (id, stacks) = line.split_once('\t')?;
+        Some((id.parse().ok()?, stacks == "1"))
     })
-    .collect()
+    .collect();
+    let mut all = BTreeMap::new();
+    for (_, item, charges) in owned {
+        if let Some(stacks) = stacks.get(&item) {
+            *all.entry(item).or_default() += if *stacks { charges } else { 1 };
+        }
+    }
+    all
 }
 
 /// Tells what of `before` is gone or new; true when nothing is.

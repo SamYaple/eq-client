@@ -159,7 +159,8 @@ impl<'a> Tour<'a> {
             ("AlternateAdvancement", Self::advancement),
             ("Surnaming", Self::surname),
             ("Sacrifice", Self::sacrifice),
-            ("Corpses", Self::corpses),
+            ("Corpses of those who died in view", Self::corpses),
+            ("Corpses met on the way in", Self::corpses_again),
             ("Resurrection", Self::resurrection),
             ("Dueling", Self::dueling),
             ("Doors", Self::doors),
@@ -659,6 +660,11 @@ impl<'a> Tour<'a> {
             self.one.world.player().map(|player| player.position),
             self.one.world.pet().map(|pet| pet.state.position)
         );
+        // The game master may hover, and what they call up appears beside them.
+        if let Some(at) = self.one.world.player().map(|player| player.position) {
+            self.order_up(None, &format!("#goto {} {} {}", at.x + 6.0, at.y, at.z));
+            self.master.rest(1.5);
+        }
         let before: Vec<u16> = self.master.world.spawns().keys().copied().collect();
         self.order_up(
             None,
@@ -880,7 +886,22 @@ impl<'a> Tour<'a> {
         })
     }
 
+    /// Labmagi has died before Labwara's eyes at an earlier stop.
     fn corpses(&mut self) -> Result<String> {
+        self.drag_and_summon(true)
+    }
+
+    /// The same corpse, once Labwara has been away and gets it in the list of
+    /// all that is in the zone. The consent is still good.
+    fn corpses_again(&mut self) -> Result<String> {
+        self.two.camp();
+        self.two.select(None, true)?;
+        self.gather()?;
+        self.drag_and_summon(false)
+    }
+
+    /// Labwara drags Labmagi's corpse, then its owner calls it back.
+    fn drag_and_summon(&mut self, consent: bool) -> Result<String> {
         let found = Self::corpse(&mut self.two, "Labmagi").context("no corpse in sight")?;
         println!("   the corpse is {found:?}");
         let place = |player: &Player| {
@@ -896,13 +917,16 @@ impl<'a> Tour<'a> {
         aside(&mut self.two, 14.0);
         self.master.rest(0.5);
         let lay = place(&self.master);
-        let stamp = self.one.stamp();
-        self.one
-            .send(ClientCommand::Corpse(stamp.on(CorpseCommand::Consent {
-                name: self.two.name.clone(),
-                given: true,
-            })));
-        let given = saw(&mut self.two, 6.0, "Consent(")?;
+        let mut given = "the consent is an older one".to_owned();
+        if consent {
+            let stamp = self.one.stamp();
+            self.one
+                .send(ClientCommand::Corpse(stamp.on(CorpseCommand::Consent {
+                    name: self.two.name.clone(),
+                    given: true,
+                })));
+            given = saw(&mut self.two, 6.0, "Consent(")?;
+        }
         self.one.rest(0.5);
         self.two.pump();
         self.two.seen.clear();
@@ -927,6 +951,12 @@ impl<'a> Tour<'a> {
             self.two.rest(0.5);
             place(&self.two)
         });
+        let stamp = self.two.stamp();
+        self.two
+            .send(ClientCommand::Corpse(stamp.on(CorpseCommand::Drop {
+                spawn_id: Some(found.0),
+            })));
+        self.two.rest(0.6);
         let there = place(&self.master);
         aside(&mut self.one, -10.0);
         self.one.pump();
@@ -949,13 +979,20 @@ impl<'a> Tour<'a> {
                 )
             })?;
         Ok(format!(
-            "{given}; dragged {dragged:.1} (who dragged it sees {shown:.1}); summoned {summoned:.1}"
+            "{} {:?}; {given}; dragged {dragged:.1} (who dragged it sees {shown:.1}); {:?}; summoned {summoned:.1}",
+            found.0, found.1, self.two.chat
         ))
     }
 
     fn resurrection(&mut self) -> Result<String> {
         // Somebody killed, for a corpse that has experience to give back.
-        let old: Vec<u16> = self.master.world.spawns().keys().copied().collect();
+        // Only corpses count: the new one takes the player's own spawn ID.
+        let spawns = self.master.world.spawns().values();
+        let old: Vec<u16> = spawns
+            .map(|spawn| &spawn.state)
+            .filter(|state| state.kind == SpawnKind::PlayerCorpse)
+            .map(|state| state.spawn_id)
+            .collect();
         self.one.pump();
         let admissions = self.one.admissions;
         self.order_up(Some(self.one.own()), "#damage 32000");
@@ -1278,6 +1315,8 @@ impl<'a> Tour<'a> {
                 })
                 .with_context(|| format!("no question, accept {accept}; {:?}", self.master.chat))?;
             let before = self.one.admissions;
+            self.one.pump();
+            self.one.seen.clear();
             let stamp = self.one.stamp();
             self.one.send(ClientCommand::Consent(
                 stamp.on(ConsentCommand::Translocate { offer_id, accept }),
@@ -1286,12 +1325,9 @@ impl<'a> Tour<'a> {
             let gone = self
                 .one
                 .until("", if accept { 40.0 } else { 5.0 }, |player| {
-                    let far = match (from, place(player)) {
-                        (Some(from), Some(to)) => (from[0] - to[0]).hypot(from[1] - to[1]),
-                        _ => 0.0,
-                    };
-                    (player.world.in_world() && (player.admissions > before || far > 10.0))
-                        .then_some(())
+                    let news = player.seen.iter();
+                    let moved = news.into_iter().any(|line| line.contains("Relocated"));
+                    (player.world.in_world() && (player.admissions > before || moved)).then_some(())
                 })
                 .is_some();
             let seen = self.master.world.spawn(self.one.own());

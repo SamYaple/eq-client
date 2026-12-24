@@ -80,7 +80,15 @@ const fn slot_of(stored: i32) -> i32 {
 /// the server keeps them when a bag gives its slot to something else, and
 /// passes over them at the next login.
 fn stored(id: &str) -> BTreeMap<i32, String> {
-    let rows: Vec<(i32, String, i32)> = sql(&format!(
+    holds(id)
+        .into_iter()
+        .map(|(slot, item, charges)| (slot, format!("{item} x{charges}")))
+        .collect()
+}
+
+/// The same as slots, items and charges.
+fn holds(id: &str) -> Vec<(i32, u32, i64)> {
+    let rows: Vec<(i32, u32, i64, i32)> = sql(&format!(
         "SELECT ci.slotid,ci.itemid,ci.charges,IF(i.itemclass=1,i.bagslots,0) \
          FROM character_inventory ci LEFT JOIN items i ON i.id=ci.itemid \
          WHERE ci.id={id} ORDER BY ci.slotid"
@@ -88,12 +96,15 @@ fn stored(id: &str) -> BTreeMap<i32, String> {
     .lines()
     .filter_map(|line| {
         let mut cells = line.split('\t');
-        let slot = slot_of(cells.next()?.parse().ok()?);
-        let what = format!("{} x{}", cells.next()?, cells.next()?);
-        Some((slot, what, cells.next()?.parse().unwrap_or(0)))
+        Some((
+            slot_of(cells.next()?.parse().ok()?),
+            cells.next()?.parse().ok()?,
+            cells.next()?.parse().ok()?,
+            cells.next()?.parse().unwrap_or(0),
+        ))
     })
     .collect();
-    let bags: BTreeMap<i32, i32> = rows.iter().map(|(slot, _, size)| (*slot, *size)).collect();
+    let bags: BTreeMap<i32, i32> = rows.iter().map(|(slot, .., size)| (*slot, *size)).collect();
     rows.into_iter()
         .filter(|(slot, ..)| {
             InventorySlot(*slot).parent().is_none_or(|(parent, cell)| {
@@ -101,7 +112,7 @@ fn stored(id: &str) -> BTreeMap<i32, String> {
                     .is_some_and(|size| *size > 0 && i32::from(cell) < 10)
             })
         })
-        .map(|(slot, what, _)| (slot, what))
+        .map(|(slot, item, charges, _)| (slot, item, charges))
         .collect()
 }
 
@@ -939,8 +950,10 @@ fn main() {
         }
         return;
     }
-    // Seven who travel and seven who camp, for a bad line.
-    if std::env::var_os("LAB_ROUGH").is_some() {
+    // Seven who travel and seven who camp, for a bad line; or fourteen game
+    // masters who camp again and again.
+    let camps = std::env::var_os("LAB_CAMPS").is_some();
+    if camps || std::env::var_os("LAB_ROUGH").is_some() {
         let all = Mutex::new(rough::Log::default());
         std::thread::scope(|scope| {
             let (table, cast, all) = (&table, &cast, &all);
@@ -948,10 +961,10 @@ fn main() {
                 scope.spawn(move || {
                     std::thread::sleep(Duration::from_millis(900 * at as u64));
                     let mut actor = cast(at, table.as_slice());
-                    let result = if at % 2 == 1 {
+                    let result = if at % 2 == 1 && !camps {
                         rough::travel(&mut actor, end)
                     } else {
-                        rough::camp(&mut actor, end)
+                        rough::camp(&mut actor, end, camps)
                     };
                     match result {
                         Ok(log) => all.lock().unwrap().add(log),

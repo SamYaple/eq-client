@@ -321,13 +321,18 @@ impl Actor<'_> {
     /// Presses one gem and disturbs it. False if something stayed behind.
     fn one_cast(&mut self, player: &mut Player, helper: &Sender<Ask>, prey: Option<u16>) -> bool {
         let Some(book) = BOOK.get() else { return false };
-        let gems: Vec<(u8, u32)> = player
-            .world
-            .gems()
-            .iter()
-            .enumerate()
-            .filter_map(|(gem, spell)| Some((gem as u8, (*spell)?)))
-            .collect();
+        let gems = |player: &Player| -> Vec<(u8, u32)> {
+            let gems = player.world.gems();
+            let known = gems.iter().enumerate();
+            known
+                .filter_map(|(gem, spell)| Some((gem as u8, (*spell)?)))
+                .collect()
+        };
+        if gems(player).is_empty() {
+            // A death that was over before anybody looked.
+            self.gems_again(player, helper);
+        }
+        let gems = gems(player);
         let Some((gem, spell)) = self.dice.pick(&gems).copied() else {
             self.fault(player, "NO GEMS LEFT");
             return false;

@@ -131,6 +131,7 @@ impl Actor<'_> {
                 in_liquid: false,
             })));
         };
+        chores::through(player, helper, Some(own), vec!["?sneaking".into()]);
         for tries in 1..=8 {
             press(player);
             if player

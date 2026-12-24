@@ -77,12 +77,24 @@ for when, source, target, wire in packets(recording):
     number += 1
     key = (min(source, target), max(source, target))
     flow = open_flows.get(key)
-    if flow is None or when - flow["end"] > 60:
-        flow = {"client": source, "server": target, "start": when, "seen": [], "names": set(), "id": None}
+    # A client that speaks again on a port whose connection has closed.
+    again = (
+        flow is not None
+        and source == flow["client"]
+        and flow["closed"]
+        and when - flow["end"] > 0.5
+        and len(wire) > 8
+        and wire[0] & SYN
+    )
+    if flow is None or when - flow["end"] > 60 or again:
+        before = flow["end"] if again else None
+        flow = {"client": source, "server": target, "start": when, "seen": [], "names": set(), "id": None, "closed": False, "before": before}
         open_flows[key] = flow
         flows[number] = flow
     flow["end"] = when
     mine = source == flow["client"]
+    if not mine and len(wire) > 8 and wire[0] & STOP:
+        flow["closed"] = True
     if mine and len(flow["seen"]) < 60:
         flow["names"].update(name for name in names if name.encode() in wire)
         if account := re.search(rb"#(\d+)\x00", wire):
@@ -96,6 +108,16 @@ for flow in flows.values():
     if not flow["names"]:
         flow["names"] = set(owners.get(flow["id"], ()))
 print(f"{number} datagrams in {len(flows)} flows; {len(broken)} sessions broke off")
+# The server may still know the port of a connection that has closed.
+for flow in flows.values():
+    if flow["before"]:
+        asked = [when for when, mine, _ in flow["seen"] if mine]
+        heard = [when for when, mine, _ in flow["seen"] if not mine]
+        print(
+            f"PORT AGAIN at {flow['start'] - zero:.3f}: {'/'.join(flow['names']) or '?'} speaks to {flow['server']} from port {flow['client']}, "
+            f"silent for {flow['start'] - flow['before']:.1f} s; "
+            + (f"first answer after {heard[0] - flow['start']:.1f} s, {sum(when < heard[0] for when in asked)} packets sent until then" if heard else f"no answer to {len(asked)} packets in {flow['end'] - flow['start']:.1f} s")
+        )
 
 for at, who, why in broken[:MOST]:
     moment = zero + at
@@ -112,6 +134,13 @@ for at, who, why in broken[:MOST]:
     for flow in sorted(of_them, key=lambda flow: flow["start"])[-5:]:
         shown = [packet for packet in flow["seen"] if moment - 34 <= packet[0] <= moment + 2]
         print(f"  -- port {flow['client']} to {flow['server']}, from {flow['start'] - zero:.3f} to {flow['end'] - zero:.3f}, {len(flow['seen'])} datagrams")
+        # A request that nobody answered, a minute and a half ago.
+        if "nothing came" in why:
+            print("     (around the request)")
+            for when, mine, wire in flow["seen"]:
+                if moment - 91.5 <= when <= moment - 80:
+                    print(f"     {when - zero:9.3f} {'client' if mine else 'SERVER'} {decode(wire)}")
+            print("     (and at the end)")
         # The way in is long and dull: its beginning and its end.
         if len(shown) > LINES:
             print(f"     ({len(shown) - LINES} left out)")

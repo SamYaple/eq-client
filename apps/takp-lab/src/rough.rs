@@ -135,9 +135,21 @@ pub fn travel(actor: &mut Actor, end: Instant) -> Result<Log> {
     Ok(log)
 }
 
-/// An ordinary player who camps and comes back.
-pub fn camp(actor: &mut Actor, end: Instant) -> Result<Log> {
+/// Somebody who camps and comes back: an ordinary player, or a game master
+/// `at_once`, whose camp the server ends without the 30 seconds. Their status
+/// is below the one that may log in twice.
+pub fn camp(actor: &mut Actor, end: Instant, at_once: bool) -> Result<Log> {
     actor.prepare()?;
+    if at_once {
+        sql(&format!(
+            "UPDATE account SET status=50 WHERE name='{}'",
+            actor.account
+        ));
+        sql(&format!(
+            "UPDATE character_data SET gm=1 WHERE id={}",
+            actor.id
+        ));
+    }
     let mut log = Log::default();
     let mut player = enter(actor, &mut log, false)?;
     while Instant::now() < end {
