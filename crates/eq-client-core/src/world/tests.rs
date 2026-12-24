@@ -1071,6 +1071,26 @@ fn a_corpse_seen_dying_is_named_as_one_first_seen_dead() {
     assert_eq!(world.spawn(5).unwrap().state.name, "a_rat");
 }
 
+fn transfer_offered() -> WorldEvent {
+    WorldEvent::ZoneTransfer(ZoneOffer {
+        zone_id: 2,
+        instance_id: 0,
+        position: WorldPosition::default(),
+        reason: 0,
+        to_bind: false,
+        solicited: true,
+    })
+}
+
+fn transfer_refused(session_id: u64) -> WorldEvent {
+    WorldEvent::ZoningAnswer(Admitted {
+        session_id,
+        event: ZoningAnswer::TransferRejected {
+            reason: ZoneRejection::Cancelled,
+        },
+    })
+}
+
 #[test]
 fn a_transfer_holds_the_player_and_a_refusal_lets_them_go() {
     let mut world = admitted();
@@ -1081,31 +1101,29 @@ fn a_transfer_holds_the_player_and_a_refusal_lets_them_go() {
             event: MotionAnswer::SpeedInputsRequired { revision: 7 },
         }),
     );
-    let offer = ZoneOffer {
-        zone_id: 2,
-        instance_id: 0,
-        position: WorldPosition::default(),
-        reason: 0,
-        to_bind: false,
-        solicited: true,
-    };
-    let changes = game(&mut world, WorldEvent::ZoneTransfer(offer));
+    let changes = game(&mut world, transfer_offered());
     assert_eq!(changes.reset, Some(Reset::Zoning { to_bind: false }));
     assert!(!world.in_world());
-    let refusal = |session_id| {
-        WorldEvent::ZoningAnswer(Admitted {
-            session_id,
-            event: ZoningAnswer::TransferRejected {
-                reason: ZoneRejection::Cancelled,
-            },
-        })
-    };
-    assert!(game(&mut world, refusal(7)).ignored());
+    assert!(game(&mut world, transfer_refused(7)).ignored());
     assert!(world.pending_transfer().is_some());
-    assert!(!game(&mut world, refusal(1)).ignored());
+    assert!(!game(&mut world, transfer_refused(1)).ignored());
     assert!(world.in_world());
     assert!(world.spawn(5).is_some());
     assert_eq!(world.speed_input_revision(), Some(7));
+}
+
+#[test]
+fn a_target_chosen_after_a_refused_transfer_can_be_used() {
+    let mut world = admitted();
+    game(&mut world, target_changed(1, 0, 1, Some(5), true));
+    game(&mut world, transfer_offered());
+    connection(&mut world, false, false);
+    game(&mut world, transfer_refused(1));
+    connection(&mut world, true, false);
+    assert_eq!(world.target().selected, None);
+    world.select_target(Some(5));
+    game(&mut world, target_changed(1, 1, 2, Some(5), true));
+    assert_eq!(world.target_intent().unwrap().spawn_id, Some(5));
 }
 
 #[test]
@@ -2537,17 +2555,7 @@ fn a_book_change_holds_until_confirmed_and_every_reply_counts() {
         &mut world,
         WorldEvent::BookAction(crate::BookActionStatus::AwaitingReply),
     );
-    game(
-        &mut world,
-        WorldEvent::ZoneTransfer(ZoneOffer {
-            zone_id: 2,
-            instance_id: 0,
-            position: WorldPosition::default(),
-            reason: 0,
-            to_bind: false,
-            solicited: true,
-        }),
-    );
+    game(&mut world, transfer_offered());
     assert!(world.book_action().is_none());
 }
 
@@ -2875,17 +2883,7 @@ fn the_inventory_lasts_until_the_admission_or_session_ends() {
     let mut world = admitted();
     game(&mut world, inventory(vec![chest()]));
     // Zoning, dying and a dropped connection that will come back keep it.
-    game(
-        &mut world,
-        WorldEvent::ZoneTransfer(ZoneOffer {
-            zone_id: 2,
-            instance_id: 0,
-            position: WorldPosition::default(),
-            reason: 0,
-            to_bind: false,
-            solicited: true,
-        }),
-    );
+    game(&mut world, transfer_offered());
     connection(&mut world, false, false);
     assert!(held(&world));
     // A new admission waits for the server to send it again.

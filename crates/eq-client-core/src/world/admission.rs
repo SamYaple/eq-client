@@ -181,6 +181,8 @@ impl ClientWorld {
     pub(super) fn transfer_refused(&mut self, reason: ZoneRejection, changes: &mut Changes) {
         self.transfers.withdraw_offer();
         self.connected = !self.dying.dead();
+        // The admission goes on, so the session's word on targets counts again.
+        self.target.accepts_updates = self.connected;
         changes.notices.push(Notice::TransferRefused(reason));
     }
 

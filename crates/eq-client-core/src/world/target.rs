@@ -17,6 +17,7 @@ pub struct Target {
     pub(super) request_id: u64,
     pub(super) reported_request: u64,
     pub(super) authority: Option<eq_network_game::targets::TargetState>,
-    /// Entered opens projection before Connected; every reset closes it.
+    /// Entered opens projection before Connected; every reset closes it, and
+    /// a refused transfer opens it again.
     pub(super) accepts_updates: bool,
 }
