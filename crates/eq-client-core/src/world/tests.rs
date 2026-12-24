@@ -2831,6 +2831,28 @@ fn a_report_at_the_threshold_with_the_items_added_says_the_player_bled_out() {
 }
 
 #[test]
+fn a_bleed_out_counts_the_gear_as_it_was_last_changed() {
+    use crate::inventory::{InventorySlot, InventoryUpdate::Prediction};
+    let mut world = bleeding(vec![crate::Capability::BleedingOut]);
+    game(&mut world, inventory(vec![chest()]));
+    // Taken off, and no word of it comes: the EQMac servers answer a move
+    // only when they refuse it.
+    let mut packed = chest();
+    packed.slot = InventorySlot(22);
+    game(&mut world, WorldEvent::Inventory(Prediction(vec![packed])));
+    game(&mut world, eqmac_hp(-10));
+    assert_eq!(world.bled_out(), None);
+    game(&mut world, eqmac_hp(-11));
+    assert_eq!(world.bled_out(), Some(-11));
+    // Put on again, it adds its 100.
+    game(&mut world, WorldEvent::Inventory(Prediction(vec![chest()])));
+    game(&mut world, eqmac_hp(-110));
+    assert_eq!(world.bled_out(), None);
+    game(&mut world, eqmac_hp(-111));
+    assert_eq!(world.bled_out(), Some(-11));
+}
+
+#[test]
 fn only_a_server_type_that_takes_the_clients_word_hears_of_a_bleed_out() {
     let mut world = bleeding(Vec::new());
     game(&mut world, inventory(Vec::new()));
