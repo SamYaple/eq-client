@@ -75,25 +75,33 @@ fn assembled_with(launch: Launch, mut config: ViewerConfig) -> (App, Option<Far>
             )
         }
     };
-    let (mut app, final_status) =
-        assemble(ui_replay::empty_zone(), None, config, source, |platform| {
-            platform
-                .set(RenderPlugin {
-                    render_creation: WgpuSettings {
-                        backends: None,
-                        ..default()
-                    }
-                    .into(),
-                    ..default()
-                })
-                .disable::<bevy::log::LogPlugin>()
-                .disable::<bevy::winit::WinitPlugin>()
-        })
-        .expect("no script control directory was asked for");
+    let (mut app, final_status) = assemble(
+        ui_replay::empty_zone(),
+        None,
+        config,
+        source,
+        without_a_screen,
+    )
+    .expect("no script control directory was asked for");
     assert!(final_status.is_none());
     app.finish();
     app.cleanup();
     (app, far)
+}
+
+/// The platform with no log, window or graphics card.
+fn without_a_screen(platform: PluginGroupBuilder) -> PluginGroupBuilder {
+    platform
+        .set(RenderPlugin {
+            render_creation: WgpuSettings {
+                backends: None,
+                ..default()
+            }
+            .into(),
+            ..default()
+        })
+        .disable::<bevy::log::LogPlugin>()
+        .disable::<bevy::winit::WinitPlugin>()
 }
 
 /// Why any of the app's schedules cannot be ordered. As a run does, this
@@ -187,4 +195,36 @@ fn a_characters_own_options_are_read_before_the_first_frame() {
         .of(Some(&example));
     assert_eq!(own.wheel_zoom, saved.wheel_zoom);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// The log starts with the app's plugins, so what the launch met before that
+/// has to wait for it.
+#[test]
+fn what_went_wrong_before_the_log_ran_reaches_it() {
+    use bevy::log::{tracing, tracing_subscriber};
+    let path = std::env::temp_dir().join(format!("eq-client-early-{}.log", std::process::id()));
+    let config = ViewerConfig {
+        early_warnings: vec!["Cannot read an example".into()],
+        ..ViewerConfig::default()
+    };
+    let mut log = None;
+    let _app = assemble(
+        ui_replay::empty_zone(),
+        None,
+        config,
+        Source::Offline(Preview::default()),
+        |platform| {
+            let started = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(std::fs::File::create(&path).unwrap())
+                .finish();
+            log = Some(tracing::subscriber::set_default(started));
+            without_a_screen(platform)
+        },
+    )
+    .expect("no script control directory was asked for");
+    drop(log);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(text.contains("Cannot read an example"), "{text}");
 }

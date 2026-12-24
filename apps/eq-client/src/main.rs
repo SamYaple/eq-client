@@ -890,6 +890,10 @@ fn main() {
         )
         .unwrap_or_else(|error| start_failure::end(2, error))
     });
+    let early_warnings = start
+        .iter()
+        .filter_map(|(presets, _)| presets.unread.clone())
+        .collect();
     let protocol = start
         .as_ref()
         .map(|(presets, launch)| presets.list[launch.preset].protocol);
@@ -948,6 +952,7 @@ fn main() {
         (eq_directory, zone_layout, settings),
         (script, script_follow),
         (local, display),
+        early_warnings,
     );
     let exit = run_reported(|| eq_client_render::run(zone, character, config, source));
     tracing::info!("The client ends with status {exit}");
@@ -1194,9 +1199,11 @@ fn viewer_config(
     ),
     (script, script_follow): ScriptInput,
     (local, display): (bool, DisplaySnapshot),
+    early_warnings: Vec<String>,
 ) -> ViewerConfig {
     ViewerConfig {
         build_identity: Some(BUILD_IDENTITY),
+        early_warnings,
         shader_compiler: SHADER_COMPILER.map(eq_client_render::PackedCompiler),
         estimate_titanium_resources: crate::generations::installed(client.unwrap_or_default())
             .estimates_resources,
