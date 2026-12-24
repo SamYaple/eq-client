@@ -3,7 +3,7 @@
 use super::*;
 use crate::{coins::CoinBox, online::OnlineState, windows::SlotButton};
 use eq_client_core::{
-    inventory::{InventoryItem, InventorySlot},
+    inventory::{InventoryCommand, InventoryItem, InventorySlot},
     money::{Coin, CoinPlace},
     world::ClientWorld,
 };
@@ -74,17 +74,46 @@ const fn slot_of(stored: i32) -> i32 {
     }
 }
 
+/// Rows in a bag's places where no bag is, or past its size, are left over:
+/// the server keeps them when a bag gives its slot to something else, and
+/// passes over them at the next login.
 fn stored(id: &str) -> BTreeMap<i32, String> {
-    sql(&format!(
-        "SELECT slotid,itemid,charges FROM character_inventory WHERE id={id} ORDER BY slotid"
+    let rows: Vec<(i32, String, i32)> = sql(&format!(
+        "SELECT ci.slotid,ci.itemid,ci.charges,IF(i.itemclass=1,i.bagslots,0) \
+         FROM character_inventory ci LEFT JOIN items i ON i.id=ci.itemid \
+         WHERE ci.id={id} ORDER BY ci.slotid"
     ))
     .lines()
     .filter_map(|line| {
         let mut cells = line.split('\t');
         let slot = slot_of(cells.next()?.parse().ok()?);
-        Some((slot, format!("{} x{}", cells.next()?, cells.next()?)))
+        let what = format!("{} x{}", cells.next()?, cells.next()?);
+        Some((slot, what, cells.next()?.parse().unwrap_or(0)))
     })
-    .collect()
+    .collect();
+    let bags: BTreeMap<i32, i32> = rows.iter().map(|(slot, _, size)| (*slot, *size)).collect();
+    rows.into_iter()
+        .filter(|(slot, ..)| {
+            InventorySlot(*slot).parent().is_none_or(|(parent, cell)| {
+                bags.get(&parent.0)
+                    .is_some_and(|size| *size > 0 && i32::from(cell) < 10)
+            })
+        })
+        .map(|(slot, what, _)| (slot, what))
+        .collect()
+}
+
+/// A command, a move in one line.
+fn told(command: &ClientCommand) -> String {
+    if let ClientCommand::Inventory(stamped) = command
+        && let InventoryCommand::Move(asked) = &stamped.command
+    {
+        return format!(
+            "Move({} to {}, {:?})",
+            asked.from.0, asked.to.0, asked.quantity
+        );
+    }
+    short(command, 220)
 }
 
 fn shown_items(world: &ClientWorld) -> BTreeMap<i32, String> {
@@ -206,6 +235,8 @@ struct Play {
     faults: usize,
     frames: usize,
     slowest: Duration,
+    /// Whether the inventory was usable a frame ago.
+    usable: bool,
 }
 
 impl Drop for Play {
@@ -288,6 +319,7 @@ impl Play {
             faults: 0,
             frames: 0,
             slowest: Duration::ZERO,
+            usable: false,
         }
     }
 
@@ -337,9 +369,19 @@ impl Play {
         self.stage.update(after);
         self.slowest = self.slowest.max(began.elapsed());
         self.frames += 1;
+        let (received, stale) = {
+            let inventory = self.world().inventory();
+            (inventory.received(), inventory.stale())
+        };
+        if self.usable && received && stale {
+            self.say("!! STALE from here on");
+            self.count("the inventory went stale");
+            self.history();
+        }
+        self.usable = received && !stale;
         let commands: Vec<ClientCommand> = self.stage.commands.try_iter().collect();
         for command in commands {
-            let text = short(&command, 220);
+            let text = told(&command);
             if !text.starts_with("Motion") && !text.starts_with("Step") {
                 self.note(format!("asked {text}"));
                 let kind: String = text
@@ -467,6 +509,22 @@ impl Play {
             }
             self.frame();
         }
+    }
+
+    /// Logs in again. The server keeps a character that left without camping
+    /// for up to a minute, and lets no other in before.
+    fn anew(&mut self) -> bool {
+        for _ in 0..8 {
+            self.cancel.cancel();
+            std::thread::sleep(Duration::from_secs(15));
+            self.again();
+            if self.enter() {
+                return true;
+            }
+        }
+        self.faults += 1;
+        self.say("!! no way in again");
+        false
     }
 
     /// Waits for the zone, then opens the inventory with the lab's skin.
@@ -815,9 +873,7 @@ impl Play {
                 self.say(&format!("!! out of the zone: {ended:?}"));
                 self.count("out of the zone");
                 self.history();
-                std::thread::sleep(Duration::from_secs(15));
-                self.again();
-                if !self.enter() {
+                if !self.anew() {
                     return;
                 }
                 self.agrees("after being thrown out");
@@ -826,10 +882,9 @@ impl Play {
             if self.dice.chance(60) {
                 self.settle();
             }
-            if !self.agrees("while playing") {
-                self.again();
-                std::thread::sleep(Duration::from_secs(12));
-                if !self.enter() {
+            let agrees = self.agrees("while playing");
+            if !agrees || self.world().inventory().stale() {
+                if !self.anew() {
                     return;
                 }
                 self.agrees("after a new login");
