@@ -390,6 +390,7 @@ mod tests {
                 ..WorldPosition::default()
             },
             source: PlacementSource::PositionUpdate,
+            entry_revision: None,
         };
         let session = WorldPosition {
             z: 3.0,

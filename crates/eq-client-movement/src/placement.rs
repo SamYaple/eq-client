@@ -2,7 +2,7 @@
 use super::PlayerBody;
 use eq_client_core::{
     WorldPosition,
-    movement::{CollisionWorld, LiquidContact},
+    movement::{ArrivalFloor, CollisionWorld, LiquidContact},
 };
 use glam::Vec3;
 use std::time::{Duration, Instant};
@@ -22,6 +22,9 @@ pub struct ServerPlacement {
     pub position: eq_client_core::WorldPosition,
     /// Which message put it there.
     pub source: PlacementSource,
+    /// The entry this placement continues. An echo of the current position
+    /// is still a position update, but does not put the player somewhere new.
+    pub entry_revision: Option<u64>,
 }
 
 /// The message a server placement came from.
@@ -40,6 +43,7 @@ pub enum PlacementSource {
 #[derive(Clone, Copy, Default)]
 pub struct Placements {
     last: Option<ServerPlacement>,
+    observed: Option<WorldPosition>,
     revision: u64,
 }
 
@@ -63,6 +67,15 @@ impl Placements {
         }
         if changes.reset.is_some() {
             self.last = None;
+            self.observed = None;
+        }
+        if (changes.local_pad.is_some() || changes.underworld_return.is_some())
+            && let Some(last) = &mut self.last
+        {
+            last.entry_revision = None;
+        }
+        if let Some(moved) = &changes.moved {
+            self.observed = Some(moved.position);
         }
         let received = if let Some(position) = changes.placed {
             let source = if changes.same_zone_relocation {
@@ -79,10 +92,27 @@ impl Placements {
             None
         };
         if let Some((admission_id, (position, source))) = world.session_id().zip(received) {
+            let entry_revision = if changes.entered {
+                Some(self.revision)
+            } else if source == PlacementSource::PositionUpdate
+                && let (Some(last), Some(old)) = (self.last, self.observed)
+                && last.admission_id == admission_id
+                && (same_xyz(old, position)
+                    || (last.source == PlacementSource::Admission
+                        && crate::generations::dialect(world.generation()).packed_entry
+                        && same_xyz(last.position, old)
+                        && packed_entry(old, position)))
+            {
+                last.entry_revision
+            } else {
+                None
+            };
+            self.observed = Some(position);
             self.last = Some(ServerPlacement {
                 admission_id,
                 position,
                 source,
+                entry_revision,
             });
         }
     }
@@ -120,6 +150,122 @@ enum Assessment {
 #[derive(Clone, Copy, Default)]
 pub struct Check {
     result: Option<(ServerPlacement, Assessment)>,
+    arrival: Option<Arrival>,
+}
+
+/// The decision and the climb still to make survive a new speed or a
+/// correction at the same place, even when the falling body is replaced.
+#[derive(Clone, Copy)]
+struct Arrival {
+    admission: u64,
+    revision: Option<u64>,
+    floor: ArrivalFloor,
+}
+
+pub(crate) fn arrive(
+    reads: &super::InputReads,
+    controls: &mut super::Controls,
+    entered: &super::enter::Entered,
+    swimming: bool,
+    underworld: bool,
+) {
+    if !crate::generations::installed(entered.client).underworld_read {
+        return;
+    }
+    let online = &reads.online;
+    let state = online.world();
+    let (Some(world), Some((body, _)), Some(player), Some(server)) = (
+        reads.collision,
+        reads.spawned.as_ref(),
+        state.player(),
+        online.server_placement(),
+    ) else {
+        return;
+    };
+    let check = &mut controls.sample.placement.arrival;
+    let skip = if underworld {
+        Some("underworld check")
+    } else if entered.flying
+        || player.appearance.fly_mode == eq_client_core::outfit::FlyMode::Flying
+    {
+        Some("flying")
+    } else if swimming {
+        Some("swimming")
+    } else if server.entry_revision.is_none() {
+        Some("moved inside the zone")
+    } else {
+        None
+    };
+
+    let air = controls.vertical.airborne.as_mut();
+    if let Some(arrival) = check
+        && arrival.admission == server.admission_id
+        && (arrival.revision == server.entry_revision || server.entry_revision.is_none())
+    {
+        if arrival.floor.target().is_some() {
+            if skip.is_some() {
+                arrival.floor = ArrivalFloor::default();
+            } else if let Some(air) = air {
+                arrival.floor.exchange(air);
+            }
+        }
+        return;
+    }
+
+    let limit = state.zone_heights().map(|zone| zone.underworld);
+    let feet = Vec3::from_array(eq_client_core::render_position(player.position))
+        - Vec3::Y * body.feet_offset;
+    let mut floor = ArrivalFloor::default();
+    if let Some(reason) = skip {
+        floor.reason = reason;
+    } else if !same_xyz(player.position, server.position) {
+        floor.reason = "left the entry";
+    } else {
+        // A zone may finish loading before the player's shape or the
+        // session's permission to fall arrives. Leave the choice open.
+        if air.is_none() {
+            return;
+        }
+        let Some(found) = ArrivalFloor::find(world, feet, limit) else {
+            return;
+        };
+        floor = found;
+    }
+    tracing::info!(
+        target: "eq_client_render::motion::placement",
+        admission = server.admission_id, source = ?server.source,
+        received_z = server.position.z, feet_z = feet.y, underworld = ?limit,
+        below = ?floor.below, above = ?floor.above,
+        rise_to = ?floor.target(), reason = floor.reason, "Zone entry ground"
+    );
+    if let Some(air) = air {
+        floor.exchange(air);
+    }
+    *check = Some(Arrival {
+        admission: server.admission_id,
+        revision: server.entry_revision,
+        floor,
+    });
+}
+
+/// Keep unfinished rises even when a movement gate ended the frame early.
+pub(crate) fn finish(controls: &mut super::Controls) {
+    if let Some(air) = controls.vertical.airborne.as_mut()
+        && air.arriving()
+        && let Some(arrival) = &mut controls.sample.placement.arrival
+    {
+        arrival.floor.exchange(air);
+    }
+}
+
+/// The first update can carry the full entry coordinates cut toward
+/// zero to signed eighths. Compare with that one representable point:
+/// even a nearer point in the next cell is a change of place.
+fn packed_entry(entry: WorldPosition, update: WorldPosition) -> bool {
+    [entry.x, entry.y, entry.z]
+        .map(|value| (value * 8.0).trunc() / 8.0)
+        .into_iter()
+        .eq([update.x, update.y, update.z])
 }
 
 fn same_xyz(first: WorldPosition, second: WorldPosition) -> bool {

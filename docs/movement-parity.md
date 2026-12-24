@@ -45,6 +45,34 @@ be. The session takes a rise only by the walk's reach in 50 ms, so the client
 climbs the rest in the frames after (`VerticalPhysics::most_rise`). It is the
 same wherever a floor is that far up, a server's placement included.
 
+[I] A crossing can keep the old zone's height and put the player under
+the new ground. The original searches down from the body on entry
+(`0x479e37`, `0x48a0fc`). We have yet to see the result in the original
+at the crossing into East Commonlands.
+
+Labelled departure `zone-entry-ground`. If the player arrives below the
+underworld limit, the usual check for a return to the safe point takes
+precedence. Otherwise, once the falling body and collision are ready,
+a Titanium zone entry takes a floor below
+even if an upper storey is nearer. A floor below the zone's underworld
+height would send the player to the safe point, so it does not count.
+Without that height, every floor below counts. Where none counts, try
+the first ground directly above, unless a ceiling blocks it. The usual
+body sweep, room check and rise per step still apply. A stopped rise ends
+the attempt. A change of speed or a server update that repeats the current
+position keeps the unfinished climb. On Titanium the first position
+update can give the entry in signed eighths. We also accept that one
+point if all three coordinates are the entry cut toward zero to eighths
+and the player is still there. A different point, however close, ends
+the entry. Later updates must repeat the current position exactly.
+Rest, swimming and flight spend the entry too. A later fall or a move
+inside the zone cannot start this search.
+
+When the first step after loading leads onto flat ground, the client has
+no previous send time for that step. It uses the longest interval the
+session counts (250 ms) to bound the speed carried into ground movement.
+The first step still covers at most 100 ms of input.
+
 Kept departure: where a door overhead leaves no room for that rise, the body
 would hang between the two. The program's ceiling probe skips doors (`0x42d123`,
 `0x42cf5c`), and its sweep doesn't, so by the read it takes such a step. [I]

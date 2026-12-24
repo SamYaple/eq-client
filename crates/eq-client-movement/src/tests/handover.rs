@@ -56,7 +56,7 @@ pub(super) struct Play {
     /// The postures the player asked for.
     pub(super) asked: Vec<Posture>,
     pub(super) jumps: usize,
-    falls: usize,
+    pub(super) falls: usize,
     /// The places the player asked to cross a zone line from.
     crossed: Vec<WorldPosition>,
     /// The swim samples told.
@@ -93,14 +93,22 @@ impl Play {
     }
 
     /// The same, facing this way: 0 is toward greater x.
-    fn facing(
-        heading: f32,
-        collision: CollisionWorld,
-        height: f32,
-        (frame, delay): (u64, u64),
-    ) -> Self {
-        let origin = Vec3::Y * height;
-        let mut bench = Bench::new(collision, origin, heading);
+    fn facing(heading: f32, collision: CollisionWorld, height: f32, timing: (u64, u64)) -> Self {
+        let bench = Bench::new(collision, Vec3::Y * height, heading);
+        Self::entering(bench, heading, timing)
+    }
+
+    /// A player who has just arrived where this bench has them.
+    pub(super) fn entering(bench: Bench, heading: f32, timing: (u64, u64)) -> Self {
+        let mut play = Self::before_input(bench, heading, timing);
+        play.lasting(350);
+        play.shown.clear();
+        play
+    }
+
+    /// The first grant has arrived but no frame has run yet.
+    pub(super) fn before_input(mut bench: Bench, heading: f32, (frame, delay): (u64, u64)) -> Self {
+        let origin = bench.origin();
         let position = world_position(origin.to_array(), heading);
         let start = bench.now.checked_sub(Duration::from_secs(2)).unwrap();
         let grant = swimmer_grant();
@@ -118,7 +126,7 @@ impl Play {
         bench
             .controls
             .swim_receipt(SESSION, position, None, session.swim_basis());
-        let mut play = Self {
+        let play = Self {
             bench,
             session,
             frame: Duration::from_millis(frame),
@@ -138,8 +146,6 @@ impl Play {
         };
         // The frame has work to do before it sends anything.
         play.bench.sent.late.set(Duration::from_micros(600));
-        play.lasting(350);
-        play.shown.clear();
         play
     }
 

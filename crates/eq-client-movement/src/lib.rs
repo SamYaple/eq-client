@@ -3089,6 +3089,7 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
         return;
     };
     travel(reads, writes, &entered, &settled);
+    placement::finish(writes.controls);
     stride::report(reads, writes, &entered, &settled);
 }
 
@@ -3099,7 +3100,15 @@ fn travel(
     entered: &enter::Entered,
     settled: &ready::Ready,
 ) {
-    if place::underworld(reads, writes, entered, settled) {
+    let underworld = place::underworld(reads, writes, entered, settled);
+    placement::arrive(
+        reads,
+        writes.controls,
+        entered,
+        settled.swimming,
+        underworld,
+    );
+    if underworld {
         return;
     }
     let steered = steer::steer(reads, writes, entered, settled);

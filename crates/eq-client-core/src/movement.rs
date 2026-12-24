@@ -47,7 +47,9 @@ mod sphere_contact;
 mod surface;
 mod swimming;
 mod terrain_cache;
-pub use airborne::{AirborneController, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics};
+pub use airborne::{
+    AirborneController, ArrivalFloor, Landing, MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics,
+};
 pub use choices::{offered_options, options};
 use eq_network_game::doors::titanium::Solidity;
 pub use eq_network_game::movement::{

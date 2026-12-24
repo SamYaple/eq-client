@@ -1,0 +1,5 @@
+---
+fixes:
+  - >-
+    Crossing into East Commonlands could drop you through the ground
+    and cost you health before the loading screen cleared.
