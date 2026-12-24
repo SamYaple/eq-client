@@ -1,0 +1,2 @@
+fixes:
+  - "Socials load again when two of them have one name. After a rename in the social editor, `/social set` could leave a file that the client refused, with all of the character's socials in it."

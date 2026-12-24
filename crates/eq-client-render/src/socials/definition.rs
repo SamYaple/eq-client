@@ -264,6 +264,7 @@ impl Catalog {
 
     /// A malformed file is rejected as a unit so a future save cannot silently
     /// drop an entry. Tab separators are reserved by the command validation.
+    /// Two entries may share a name, as the editor allows.
     pub(super) fn read(text: &str) -> Result<Self, String> {
         let mut lines = text.lines();
         let imports_allowed = match lines.next() {
@@ -280,7 +281,6 @@ impl Catalog {
             serial,
             ..Self::default()
         };
-        let mut command_names = std::collections::BTreeSet::new();
         for row in lines {
             let (id_text, value) = row.split_once('\t').ok_or("Incomplete saved social")?;
             let (kind, id_text) = id_text.split_once(':').unwrap_or(("", id_text));
@@ -312,7 +312,7 @@ impl Catalog {
             } else if kind == "placed" && imports_allowed {
                 let (slot, color, name, lines): (u8, Option<u8>, String, Vec<String>) =
                     serde_json::from_str(value).map_err(|_| "Invalid placed social")?;
-                if slot >= 120 || !command_names.insert(name.to_ascii_lowercase()) {
+                if slot >= 120 {
                     return Err("Invalid saved social place".into());
                 }
                 let mut entry = Definition::new(&name, lines.into_iter())?;
@@ -322,9 +322,6 @@ impl Catalog {
             } else if kind.is_empty() {
                 let mut fields = value.split('\t');
                 let name = fields.next().ok_or("A saved social has no name")?;
-                if !command_names.insert(name.to_ascii_lowercase()) {
-                    return Err("Duplicate social settings entry".into());
-                }
                 Definition::new(name, fields.map(str::to_owned))?
             } else {
                 return Err("Unrecognized saved social entry".into());
@@ -713,6 +710,39 @@ mod tests {
         set(&mut read, "/social set Hello | /sit");
         assert_ne!(read.named("hello"), Some(first));
         assert!(Catalog::read(&format!("{HEADER}\nserial 0\n2\tHello\t/sit")).is_err());
+    }
+
+    /// Two socials can share a name: the editor renames one, and
+    /// `/social set` then rewrites it.
+    #[test]
+    fn whatever_order_socials_are_made_and_renamed_in_their_file_reads_back() {
+        fn hot_button(catalog: &mut Catalog, name: &str) {
+            catalog.hot_button(&HotButton::new(name, "/stand")).unwrap();
+        }
+        fn rename(catalog: &mut Catalog, slot: u8, name: &str) {
+            let (_, mut fields) = catalog.fields(slot).unwrap_or_default();
+            fields.name = name.into();
+            catalog.edit(slot, fields).unwrap();
+        }
+        let changes: [fn(&mut Catalog); 7] = [
+            |catalog| set(catalog, "/social set Pull | /sit"),
+            |catalog| set(catalog, "/social set Rest | /sit"),
+            |catalog| hot_button(catalog, "Pull"),
+            |catalog| hot_button(catalog, "Rest"),
+            |catalog| rename(catalog, 0, "Rest"),
+            |catalog| rename(catalog, 1, "Pull"),
+            |catalog| rename(catalog, 0, ""),
+        ];
+        let count = changes.len();
+        for order in 0..count.pow(4) {
+            let mut catalog = Catalog::default();
+            for step in 0..4 {
+                changes[order / count.pow(step) % count](&mut catalog);
+            }
+            let text = catalog.text();
+            let read = Catalog::read(&text).map(|read| read.text());
+            assert_eq!(read.as_ref(), Ok(&text));
+        }
     }
 
     #[test]
