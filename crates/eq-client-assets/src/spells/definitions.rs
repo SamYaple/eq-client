@@ -287,6 +287,11 @@ impl Definitions {
     pub fn get(&self, id: u32) -> Option<&Definition> {
         self.spells.get(&id)
     }
+
+    /// Every spell's number, lowest first.
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.spells.keys().copied()
+    }
 }
 
 #[cfg(test)]

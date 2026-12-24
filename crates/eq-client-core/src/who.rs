@@ -11,6 +11,24 @@ pub struct WhoRequest {
     pub everywhere: bool,
     /// Which players.
     pub filter: WhoFilter,
+    /// The words ask for the player's own guild and they are in none, which
+    /// the program says before it lists (0x49c800, read of 2026-12-24).
+    pub guildless: bool,
+}
+
+/// What the word `guild`, in any case, stands for in a `/who`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GuildWord<'a> {
+    /// The start of a name, as any other word: a program not read for this.
+    #[default]
+    Name,
+    /// The player's own guild, by its number and name.
+    Own(u32, &'a str),
+    /// The player is in a guild whose name the world has not listed.
+    Unnamed,
+    /// The player is in no guild: the program says so and looks for the word
+    /// as the start of a name.
+    Guildless,
 }
 
 /// Class numbers by the words `/who` takes for them: each class's name and
@@ -55,12 +73,12 @@ const RACES: [(&str, &str, u32); 16] = [
     ("drakkin", "drk", 522),
 ];
 
-/// Reads the words after `/who`.
+/// Reads the words after `/who`, with what the word `guild` stands for.
 ///
 /// # Errors
 /// Says why when the levels are not levels or the name, guild or zone start
-/// is too long to ask about.
-pub fn parse(words: &str) -> Result<WhoRequest, String> {
+/// is too long to ask about, or that the player's guild has no name yet.
+pub fn parse(words: &str, guild: GuildWord<'_>) -> Result<WhoRequest, String> {
     let mut request = WhoRequest::default();
     let mut levels = Vec::new();
     let mut text = Vec::new();
@@ -88,6 +106,18 @@ pub fn parse(words: &str) -> Result<WhoRequest, String> {
             request.everywhere = true;
         } else if word == "gm" {
             request.filter.game_masters = true;
+        } else if word == "guild" && guild != GuildWord::Name {
+            match guild {
+                GuildWord::Own(number, name) => {
+                    request.filter.guild = Some(number);
+                    text.push(name.to_owned());
+                }
+                GuildWord::Unnamed => return Err("Your guild's name isn't known yet".into()),
+                GuildWord::Guildless | GuildWord::Name => {
+                    request.guildless = true;
+                    text.push(word);
+                }
+            }
         } else if let Some((_, _, class)) = CLASSES
             .iter()
             .find(|(name, short, _)| *name == word || *short == word)
@@ -127,6 +157,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_word_guild_asks_for_the_players_own_in_any_case() {
+        let own = GuildWord::Own(7, "Seekers of Example");
+        for words in ["all guild", "all GUILD", "All Guild"] {
+            let request = super::parse(words, own).unwrap();
+            assert!(request.everywhere && !request.guildless);
+            assert_eq!(request.filter.guild, Some(7));
+            assert_eq!(request.filter.text, "Seekers of Example");
+        }
+        // It narrows with the other words, and only as a whole word.
+        let request = super::parse("guild wiz 50", own).unwrap();
+        assert_eq!(request.filter.guild, Some(7));
+        assert_eq!(request.filter.class, Some(12));
+        assert_eq!(request.filter.levels, Some((50, 50)));
+        let request = super::parse("all guilds", own).unwrap();
+        assert_eq!(
+            (request.filter.guild, &*request.filter.text),
+            (None, "guilds")
+        );
+        // In no guild, or on a program not read for it, it starts a name.
+        for (guild, guildless) in [(GuildWord::Guildless, true), (GuildWord::Name, false)] {
+            let request = super::parse("all GUILD", guild).unwrap();
+            assert_eq!(request.guildless, guildless);
+            assert_eq!(
+                (request.filter.guild, &*request.filter.text),
+                (None, "guild")
+            );
+        }
+        assert!(super::parse("all guild", GuildWord::Unnamed).is_err());
+        assert!(super::parse("all wiz", GuildWord::Unnamed).is_ok());
+    }
+
+    fn parse(words: &str) -> Result<WhoRequest, String> {
+        super::parse(words, GuildWord::Name)
+    }
+
+    #[test]
     fn who_words_narrow_the_list() {
         assert_eq!(parse("").unwrap(), WhoRequest::default());
         let request = parse("all Dark Elf wiz 50 40 gm").unwrap();
@@ -139,6 +205,7 @@ mod tests {
                 class: Some(12),
                 levels: Some((40, 50)),
                 game_masters: true,
+                guild: None,
             }
         );
         let request = parse("all shadow knight 60 qeynos hills").unwrap();

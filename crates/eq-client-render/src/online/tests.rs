@@ -1695,7 +1695,7 @@ fn ping_times_come_with_the_news_and_a_new_session_starts_at_0() {
 }
 
 #[test]
-fn outdated_game_files_are_told_in_a_notice_and_in_chat() {
+fn outdated_game_files_are_told_in_a_notice_and_named_in_chat() {
     let (mut app, sender) = held_rules_receiver();
     app.init_resource::<crate::confirm::Asked>();
     let files: Vec<String> = (1..=10).map(|file| format!("file{file}.s3d")).collect();
@@ -1706,7 +1706,7 @@ fn outdated_game_files_are_told_in_a_notice_and_in_chat() {
                  file8.s3d and 2 more. Update them, or the server may turn you away later.";
     assert_eq!(
         app.world().resource::<crate::confirm::Asked>().notice(),
-        Some(words)
+        Some(FILES_OUTDATED)
     );
     let chat = app.world().resource::<crate::chat::ChatState>();
     assert!(

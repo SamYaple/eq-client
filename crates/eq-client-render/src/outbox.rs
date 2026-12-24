@@ -43,10 +43,17 @@ pub(crate) fn known_disciplines(world: &ClientWorld) -> impl Iterator<Item = u32
         .filter(|spell| *spell != 0)
 }
 
-/// Whether the player knows a discipline, which is what a button or hotkey
-/// holding it needs.
+/// Whether this server takes a discipline by its name.
+pub(crate) fn disciplines_go_by_name(world: &ClientWorld) -> bool {
+    world
+        .rules()
+        .is_some_and(|rules| rules.disciplines_by_name.value)
+}
+
+/// Whether a button or hotkey holding a discipline can use it: the player
+/// knows it, or the server takes any by name and judges it itself.
 pub(crate) fn knows_discipline(world: &ClientWorld, spell: u32) -> bool {
-    known_disciplines(world).any(|known| known == spell)
+    disciplines_go_by_name(world) || known_disciplines(world).any(|known| known == spell)
 }
 
 /// The classes `/discipline` serves (0x46fc1b): warrior, paladin, ranger,

@@ -13,8 +13,8 @@
 //! - Ctrl+1 to Ctrl+8 (204-211) use the ability in that Combat Abilities
 //!   slot, through the same path as `/discipline` (0x4f8aab to 0x4bb39d).
 //!   The program's slots are the window's saved choices, which are unread
-//!   here: this client's window lists the known disciplines in the known
-//!   list's order, and slot N is its Nth row.
+//!   here: slot N is the Nth row of this client's own window, whose rows are
+//!   [`crate::disciplines::listed`].
 use crate::chat::ChatState;
 use crate::keys::{Act, ChatKey, Keys};
 use crate::online::OnlineState;
@@ -48,7 +48,7 @@ pub(crate) fn chat_words(key: ChatKey, last_teller: Option<&str>) -> Option<Stri
 pub(crate) fn run(
     keys: Keys,
     (mut chat, mut asks): (ResMut<ChatState>, ResMut<Asks>),
-    online: Res<OnlineState>,
+    (online, names): (Res<OnlineState>, Res<crate::spellbook::SpellNames>),
     (mut shown, mut stack, mut tabs): (ResMut<Shown>, ResMut<Stack>, ResMut<crate::skinned::Tabs>),
     skin_tabs: Query<&crate::skinned::SkinTab>,
 ) {
@@ -80,7 +80,7 @@ pub(crate) fn run(
     }
     for slot in 0..8 {
         if keys.pressed(Act::CombatSlot(slot))
-            && let Some(spell) = crate::combat_abilities::listed(online.world())
+            && let Some(spell) = crate::disciplines::listed(online.world(), &names)
                 .get(usize::from(slot))
                 .copied()
         {

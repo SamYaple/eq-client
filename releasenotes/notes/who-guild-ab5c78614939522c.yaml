@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    `/who all guild` now lists your own guild, in any letter case, and
+    `/who guild` lists its members in your zone. Before, both looked for
+    names that start with "guild". If you aren't in a guild, the client
+    says so.

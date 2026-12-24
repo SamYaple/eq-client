@@ -550,8 +550,13 @@ pub(super) fn carry_as(settings: Res<ViewerSettings>, mut state: ResMut<OnlineSt
     }
 }
 
-/// What the player is told when the server warns about their game files. The
-/// dialog has room for a few names; the log has them all.
+/// What the dialog says when the server warns about the player's game files.
+/// Names could overrun its box, so [`outdated_files`] gives them in chat.
+const FILES_OUTDATED: &str = "Some of your game files are not the ones the server expects. \
+     You can play, but it may turn you away later. The chat names the files.";
+
+/// What the chat says of the game files the server warns about: the first few
+/// names; the log has them all.
 fn outdated_files(files: &[String]) -> String {
     const NAMED: usize = 8;
     let first = files
@@ -655,9 +660,9 @@ pub(super) fn receive(
             }
             if let WorldUpdate::FilesOutdated(files) = update {
                 let words = outdated_files(files);
-                chat.history.push(super::chat::system_line(words.clone()));
+                chat.history.push(super::chat::system_line(words));
                 if let Some(asked) = asked.as_deref_mut() {
-                    asked.notify(words);
+                    asked.notify(FILES_OUTDATED.into());
                 }
                 return false;
             }

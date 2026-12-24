@@ -184,23 +184,33 @@ fn zone_line(player: &ZonePlayer, messages: &Messages) -> Said {
     trimmed(messages.said(line, &arguments))
 }
 
-/// Prints the zone's own `/who` that chat asked for.
+/// The line for a player in no guild who asks for their guild.
+const NO_GUILD: u32 = 12336;
+/// Its colour (0x49c800).
+const NO_GUILD_COLOUR: u32 = 0x111;
+
+/// Prints what the chat asked for: that the player has no guild to list, then
+/// the zone's own `/who`.
 pub(super) fn zone_list(
     (mut chat, mut asks): (ResMut<super::chat::ChatState>, ResMut<Asks>),
     online: Res<super::online::OnlineState>,
     messages: Option<Res<Messages>>,
 ) {
+    let empty = Messages::default();
+    let messages = messages.as_deref().unwrap_or(&empty);
+    if asks.take::<Guildless>().is_some() {
+        let mut line = messages.said_text(
+            NO_GUILD,
+            "You aren't in a guild, so you can't list its members.",
+        );
+        line.message_type = Some(NO_GUILD_COLOUR);
+        chat.history.push(super::chat::system_line(line));
+    }
     let Some(Zone(filter)) = asks.take() else {
         return;
     };
     let world = online.world();
-    let zone = world.zone_long_name();
-    let empty = Messages::default();
-    for line in zone_lines(
-        &world.zone_who(&filter),
-        zone,
-        messages.as_deref().unwrap_or(&empty),
-    ) {
+    for line in zone_lines(&world.zone_who(&filter), world.zone_long_name(), messages) {
         chat.history.push(super::chat::system_line(line));
     }
 }
@@ -210,14 +220,25 @@ pub(super) fn zone_list(
 pub(crate) struct Zone(pub(crate) eq_client_core::who::WhoFilter);
 ask!(Zone, Replaces, SessionEnds, AnyWorld);
 
+/// A `/who` for the guild of a player who has none, waiting to say so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Guildless;
+ask!(Guildless, Replaces, SessionEnds, AnyWorld);
+
 /// A plain `/who`, which lists the zone's players; `/who all` goes to the
 /// session.
 pub(crate) fn command_line(line: &mut Line) -> Option<Handled> {
-    match eq_client_core::who::parse(line.words("who")?) {
-        Ok(request) if request.everywhere => None,
-        Ok(request) => Some(line.ask(Zone(request.filter))),
-        Err(error) => Some(Err(error.into())),
+    let words = line.words("who")?;
+    let request = match eq_client_core::who::parse(words, line.online.world().who_guild()) {
+        Ok(request) => request,
+        Err(error) => return Some(Err(error.into())),
+    };
+    if request.guildless
+        && let Err(refused) = line.ask(Guildless)
+    {
+        return Some(Err(refused));
     }
+    (!request.everywhere).then(|| line.ask(Zone(request.filter)))
 }
 
 /// Registers `/who`: the zone's own list, printed when the chat asks.

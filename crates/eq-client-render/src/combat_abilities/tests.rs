@@ -24,8 +24,9 @@ fn names() -> SpellNames {
 #[test]
 fn the_window_lists_the_known_disciplines_in_list_order() {
     let online = warrior(&[4503, 0, 4499, 0]);
-    assert_eq!(listed(online.world()), [4503, 4499]);
-    assert_eq!(listed(OnlineState::new(true).world()), Vec::<u32>::new());
+    let listed = |online: &OnlineState| crate::disciplines::listed(online.world(), &names());
+    assert_eq!(listed(&online), [4503, 4499]);
+    assert_eq!(listed(&OnlineState::new(true)), Vec::<u32>::new());
 }
 
 #[test]
@@ -62,6 +63,7 @@ fn a_row_shows_the_time_left_while_its_timer_runs() {
 fn a_clicked_row_uses_its_discipline_through_the_one_path() {
     let mut app = App::new();
     app.insert_resource(warrior(&[4499, 4503]))
+        .insert_resource(names())
         .init_resource::<crate::chat::ChatState>()
         .init_resource::<eq_client_state::asks::Asks>()
         .add_systems(Update, (fill, input).chain());

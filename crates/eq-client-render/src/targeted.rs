@@ -154,7 +154,7 @@ fn who(world: &ClientWorld) -> Targeted {
     let Some((name, _)) = target(world) else {
         return Targeted::Nothing;
     };
-    Targeted::Who(eq_client_core::who::parse(name).map(|request| request.filter))
+    Targeted::Who(eq_client_core::who::parse(name, world.who_guild()).map(|request| request.filter))
 }
 
 /// This client's own `/ttell` for the unread programs: only another

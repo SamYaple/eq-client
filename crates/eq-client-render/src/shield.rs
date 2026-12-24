@@ -18,6 +18,9 @@
 //! Elsewhere the handler is unread, and `/shield` keeps this client's
 //! earlier checks and words: the target alone, no words, and the class,
 //! level and self checks, stricter than the server, never looser.
+//!
+//! On a server that takes no shields, as P99, `/shield` says so to every
+//! player and sends nothing.
 use super::chat::{ChatState, Said};
 use super::hud::messages::Messages;
 use crate::chat::commands::{Handled, Line};
@@ -83,11 +86,17 @@ fn line(messages: &Messages, (id, ours): (u32, &str)) -> Said {
     messages.said_text(id, ours).typed(COLOUR)
 }
 
+/// The line on a server that takes no shields.
+const NOT_TAKEN: &str = "This server has no /shield, so nothing was sent.";
+
 /// What `/shield` with these words comes to in this world.
 pub(crate) fn decide(world: &ClientWorld, words: &str, messages: &Messages) -> Outcome {
     let Some(player) = world.player() else {
         return Outcome::Silent;
     };
+    if !outbox::offered(world, Capability::Shielding) {
+        return Outcome::Say(vec![Said::own(NOT_TAKEN)]);
+    }
     if !reads_r49_22d(world.generation()) {
         return earlier(world, words);
     }
@@ -169,9 +178,6 @@ pub(super) fn answer(
             for said in lines {
                 chat.history.push(super::chat::system_line(said));
             }
-        }
-        Outcome::Send(_) if !outbox::offered(world, Capability::Shielding) => {
-            chat.refuse(Said::own(outbox::UNAVAILABLE));
         }
         Outcome::Send(spawn_id) => {
             let _ = outbox.post(world, |stamp| {

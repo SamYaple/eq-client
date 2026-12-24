@@ -400,14 +400,16 @@ pub(crate) fn game_commands(
     }
     Some(match name.as_str() {
         "stopsong" => stop_song_command(words, online.world(), stamp).map(|command| vec![command]),
-        "who" => eq_client_core::who::parse(words).and_then(|request| {
-            if !request.everywhere {
-                return Err("The zone's /who is listed by chat, not sent".into());
-            }
-            Ok(vec![ClientCommand::Who(stamp()?.on(WhoCommand::All {
-                filter: request.filter,
-            }))])
-        }),
+        "who" => {
+            eq_client_core::who::parse(words, online.world().who_guild()).and_then(|request| {
+                if !request.everywhere {
+                    return Err("The zone's /who is listed by chat, not sent".into());
+                }
+                Ok(vec![ClientCommand::Who(stamp()?.on(WhoCommand::All {
+                    filter: request.filter,
+                }))])
+            })
+        }
         // Who may drag the player's corpses; the session refuses no name.
         "consent" | "deny" => stamp().map(|stamp| {
             vec![ClientCommand::Corpse(stamp.on(CorpseCommand::Consent {

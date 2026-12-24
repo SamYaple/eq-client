@@ -1,0 +1,19 @@
+---
+features:
+  - |
+    On P99, `/disc` and a name uses the first discipline of your class that
+    the name begins, on yourself, whether or not the server listed it. Every
+    word of the usage line works, "mightystrike" included. `/disc` alone
+    shows the usage line and asks the server when you can use one next. Not
+    checked on P99 yet.
+  - |
+    On P99, the Combat Abilities window and its hotkeys do what `/disc` and
+    the name does. If the server lists no disciplines, the window shows the
+    ones from your class's usage line that you have the level for.
+fixes:
+  - |
+    On P99, a discipline from `/disc`, the Combat Abilities window or a
+    hotkey did nothing at all, without a word.
+  - |
+    On P99, `/shield` says that the server has no such command, and sends
+    nothing.

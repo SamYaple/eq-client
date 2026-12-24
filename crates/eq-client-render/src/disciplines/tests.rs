@@ -327,7 +327,7 @@ fn the_installed_lines_take_the_name_and_the_parts_in_order() {
 }
 
 /// An app running the discipline system for this world, sending to `tx`.
-fn running(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+pub(super) fn running(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
     let mut app = App::new();
     app.insert_resource(online)
@@ -340,7 +340,7 @@ fn running(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand
     (app, rx)
 }
 
-fn ask(app: &mut App, asked: Asked) -> Vec<String> {
+pub(super) fn ask(app: &mut App, asked: Asked) -> Vec<String> {
     app.world_mut()
         .resource_mut::<eq_client_state::asks::Asks>()
         .ask(asked);

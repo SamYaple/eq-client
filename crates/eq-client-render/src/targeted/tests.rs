@@ -134,7 +134,8 @@ fn titanium_whotarget_lists_any_target_by_its_name_and_ignores_words() {
     // a typed `/who <name>` does.
     let who = |text: &str| {
         Some(Targeted::Who(
-            eq_client_core::who::parse(text).map(|request| request.filter),
+            eq_client_core::who::parse(text, eq_client_core::who::GuildWord::Guildless)
+                .map(|request| request.filter),
         ))
     };
     assert_eq!(

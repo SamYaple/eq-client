@@ -285,6 +285,29 @@ impl SpellNames {
         })
     }
 
+    /// A discipline's reuse timer slot. No replay changes it, so it can be
+    /// read on every server.
+    pub fn discipline_timer(&self, id: u32) -> Option<u32> {
+        self.0.text(id)?.discipline_timer
+    }
+
+    /// The spells that cost no mana and that this class gets, lowest number
+    /// first: each one's number, its name and the level the class gets it
+    /// at. A server that takes disciplines by name picks from these.
+    pub fn free_spells(&self, class: u32) -> impl Iterator<Item = (u32, &str, u8)> {
+        let class = class
+            .checked_sub(1)
+            .and_then(|class| usize::try_from(class).ok());
+        self.0.table().filter_map(move |(id, spell)| {
+            let level = (*spell.class_levels.get(class?)?)?;
+            (spell.mana == Some(0) && level != u8::MAX).then_some((
+                id,
+                spell.name.as_deref()?,
+                level,
+            ))
+        })
+    }
+
     /// What the cast start's target rules read of the spell; None where its
     /// table gives no target type. A field the table leaves out counts as
     /// clear, so it refuses nothing.

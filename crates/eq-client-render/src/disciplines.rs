@@ -14,20 +14,26 @@
 //! `/discipline` with no word lists the known disciplines whose timers run.
 //! With a word, it uses the first known discipline whose name the word
 //! begins.
+//!
+//! A server whose rules say `disciplines_by_name` works otherwise: all
+//! three go through [`by_name`] there.
 use crate::chat::commands::{Handled, Line};
-use crate::outbox::{DISCIPLINE_CLASSES as CLASSES, known_disciplines as known};
+use crate::outbox::{
+    DISCIPLINE_CLASSES as CLASSES, disciplines_go_by_name as go_by_name, known_disciplines as known,
+};
 use crate::{
     chat::{ChatState, Said, system_line},
     hud::messages::Messages,
     online::OnlineState,
     outbox::Outbox,
-    spellbook::{DisciplineSpell, SpellNames},
+    spellbook::SpellNames,
 };
 use bevy::prelude::*;
-use eq_client_core::{CastCommand, stamp::Stamp};
-use eq_client_core::{ClientCommand, disciplines::Active, world::ClientWorld};
+use eq_client_core::{CastCommand, ClientCommand, disciplines::Active, world::ClientWorld};
 use eq_client_state::{ask, asks::Asks};
 use std::time::{Duration, Instant};
+
+mod by_name;
 
 /// What asks for a discipline.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +83,23 @@ pub(crate) enum Outcome {
         target_id: u16,
         timed_self: bool,
     },
+    /// The cast to send where disciplines go by name: on the player, whom
+    /// this is, with nothing checked here.
+    ByName { spell_id: u32, own: u16 },
+    /// The class's usage lines, and with `ask` the question when a
+    /// discipline may next be used.
+    Usage { lines: Vec<Said>, ask: bool },
+}
+
+/// The disciplines the player can use: those the server lists, in its
+/// order. Where disciplines go by name, a server need not list any; then
+/// they are the ones the class's usage line names.
+pub(crate) fn listed(world: &ClientWorld, names: &SpellNames) -> Vec<u32> {
+    let known: Vec<u32> = known(world).collect();
+    if known.is_empty() && go_by_name(world) {
+        return by_name::usable(world, names);
+    }
+    known
 }
 
 /// What a request comes to for this world and spell table at `now`.
@@ -87,6 +110,9 @@ pub(crate) fn decide(
     asked: &Asked,
     now: Instant,
 ) -> Outcome {
+    if go_by_name(world) {
+        return by_name::decide(world, names, asked);
+    }
     match asked {
         Asked::Use(spell) => use_one(world, names, messages, *spell, now),
         Asked::Typed(words) => typed(world, names, messages, words, now),
@@ -117,7 +143,7 @@ fn typed(
         return Outcome::Lines(
             known
                 .filter_map(|(_, spell)| {
-                    let left = time_left(world, &spell, now)?;
+                    let left = time_left(world, spell.timer, now)?;
                     Some(time_line(messages, &spell.name, left))
                 })
                 .collect(),
@@ -168,7 +194,7 @@ fn use_one(
     // The program refuses on a running timer only when the seconds part of
     // the time left is below the spell's recast seconds (read R48b d). This
     // client always refuses, the safe reading the plan chose.
-    if let Some(left) = time_left(world, &spell, now) {
+    if let Some(left) = time_left(world, spell.timer, now) {
         return Outcome::Lines(vec![time_line(messages, &spell.name, left)]);
     }
     if spell.timed_self && slot_taken(world) {
@@ -185,10 +211,10 @@ fn use_one(
 }
 
 /// The time left on a discipline's own timer, while it runs.
-fn time_left(world: &ClientWorld, spell: &DisciplineSpell, now: Instant) -> Option<Duration> {
+fn time_left(world: &ClientWorld, timer: u32, now: Instant) -> Option<Duration> {
     world
         .casting()
-        .discipline_wait(spell.timer, now)
+        .discipline_wait(timer, now)
         .filter(|left| !left.is_zero())
 }
 
@@ -275,29 +301,54 @@ pub(crate) fn run(
                     chat.refuse(refusal);
                     continue;
                 }
-                let Some(request_id) = online.world().reserve_cast_producer_id() else {
-                    chat.refuse(Said::own("No more cast request identities are available"));
-                    continue;
+                let cast = |request_id| CastCommand::Discipline {
+                    request_id,
+                    spell_id,
+                    timer,
+                    target_id,
+                    timed_self,
                 };
-                // The outbox shows why a cast did not go.
-                let _ = outbox.post(online.world(), |stamp| {
-                    ClientCommand::Casting(
-                        Stamp {
-                            session_id: stamp.session_id,
-                            created: stamp.created,
-                        }
-                        .on(CastCommand::Discipline {
-                            request_id,
-                            spell_id,
-                            timer,
-                            target_id,
-                            timed_self,
-                        }),
-                    )
-                });
+                send(&mut chat, online.world(), &outbox, cast);
+            }
+            Outcome::ByName { spell_id, own } => {
+                let cast = |request_id| CastCommand::Discipline {
+                    request_id,
+                    spell_id,
+                    timer: names.discipline_timer(spell_id).unwrap_or(0),
+                    target_id: own,
+                    timed_self: false,
+                };
+                send(&mut chat, online.world(), &outbox, cast);
+            }
+            Outcome::Usage { lines, ask } => {
+                for line in lines {
+                    chat.history.push(system_line(line));
+                }
+                if ask {
+                    let _ = outbox.post(online.world(), |stamp| {
+                        ClientCommand::Casting(stamp.on(CastCommand::AskDisciplineReuse))
+                    });
+                }
             }
         }
     }
+}
+
+/// Sends a discipline's cast under a request number of its own. The outbox
+/// shows why one did not go.
+fn send(
+    chat: &mut ChatState,
+    world: &ClientWorld,
+    outbox: &Outbox,
+    cast: impl FnOnce(u64) -> CastCommand,
+) {
+    let Some(request_id) = world.reserve_cast_producer_id() else {
+        chat.refuse(Said::own("No more cast request identities are available"));
+        return;
+    };
+    let _ = outbox.post(world, |stamp| {
+        ClientCommand::Casting(stamp.on(cast(request_id)))
+    });
 }
 
 /// The name a discipline shows on a button or hotkey: its spell's name, or
@@ -313,29 +364,35 @@ pub(crate) fn time_left_of(
     spell: u32,
     now: Instant,
 ) -> Option<Duration> {
-    time_left(world, &names.discipline(spell)?, now)
+    time_left(world, names.discipline_timer(spell)?, now)
 }
 
 /// Whether a discipline waits: its timer runs, or a timed self one finds
 /// the discipline slot taken. A button or hotkey dims while it waits.
 pub(crate) fn waits(world: &ClientWorld, names: &SpellNames, spell: u32, now: Instant) -> bool {
-    names.discipline(spell).is_some_and(|discipline| {
-        time_left(world, &discipline, now).is_some() || (discipline.timed_self && slot_taken(world))
-    })
+    time_left_of(world, names, spell, now).is_some() || waits_for_slot(world, names, spell)
+}
+
+/// Whether a timed self discipline finds the discipline slot taken.
+fn waits_for_slot(world: &ClientWorld, names: &SpellNames, spell: u32) -> bool {
+    names
+        .discipline(spell)
+        .is_some_and(|discipline| discipline.timed_self)
+        && slot_taken(world)
 }
 
 /// What a hotkey or button holding a discipline says on hover: its name and
 /// whether it waits.
 pub(crate) fn detail(world: &ClientWorld, names: &SpellNames, spell: u32, now: Instant) -> String {
     let name = name(names, spell);
-    let Some(discipline) = names.discipline(spell) else {
+    if names.discipline_timer(spell).is_none() {
         return format!("{name}\nNot in the installed spell file");
-    };
+    }
     let status = match world.casting().active_discipline() {
         Active::Titanium(active) if active == spell => "Active".to_owned(),
-        _ => match time_left(world, &discipline, now) {
+        _ => match time_left_of(world, names, spell, now) {
             Some(left) => format!("Ready in {:.0}s", left.as_secs_f32().ceil()),
-            None if discipline.timed_self && slot_taken(world) => {
+            None if waits_for_slot(world, names, spell) => {
                 "Another discipline is running".to_owned()
             }
             None => "Ready".to_owned(),

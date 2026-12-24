@@ -6,7 +6,7 @@ use crate::{
     SpawnKind,
     listing::{Anonymity, GuildRank, Listing, ListingChange},
     names::{NameParts, TitleChange},
-    who::WhoFilter,
+    who::{GuildWord, WhoFilter},
 };
 
 /// One player the zone's own `/who` lists.
@@ -29,17 +29,24 @@ pub struct ZonePlayer {
 impl ZonePlayer {
     /// Whether a `/who` filter takes the player. Anonymous players hide
     /// their level, class and race, so a filter on those passes them by; a
-    /// name, guild or zone start matches any player.
+    /// name, guild or zone start matches any player. A guild's number is
+    /// matched alone, without the name beside it, and takes its anonymous
+    /// members too, as the program's own list does (0x49c800).
     fn matches(&self, filter: &WhoFilter, zone: &str) -> bool {
         let starts = |text: &str| {
             text.get(..filter.text.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(&filter.text))
         };
         let open = self.listing.anonymity == Anonymity::Open;
-        (filter.text.is_empty()
-            || starts(&self.name)
-            || starts(zone)
-            || self.guild.as_deref().is_some_and(starts))
+        let named = || {
+            filter.text.is_empty()
+                || starts(&self.name)
+                || starts(zone)
+                || self.guild.as_deref().is_some_and(starts)
+        };
+        filter
+            .guild
+            .map_or_else(named, |guild| self.listing.guild == Some(guild))
             && filter.race.is_none_or(|race| open && race == self.race)
             && filter
                 .class
@@ -198,6 +205,19 @@ impl ClientWorld {
     #[must_use]
     pub fn guild_name(&self, number: u32) -> Option<&str> {
         self.guild.name(number)
+    }
+
+    /// What the word `guild` stands for in the player's `/who`.
+    #[must_use]
+    pub fn who_guild(&self) -> GuildWord<'_> {
+        if !super::prints_r49_6_lines(self.generation) {
+            return GuildWord::Name;
+        }
+        let Some(number) = self.player.as_ref().and_then(|player| player.listing.guild) else {
+            return GuildWord::Guildless;
+        };
+        self.guild_name(number)
+            .map_or(GuildWord::Unnamed, |name| GuildWord::Own(number, name))
     }
 
     /// Whether a living player of this name, in any case, is in the zone:

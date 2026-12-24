@@ -719,6 +719,44 @@ fn plain_who_lists_the_zone_and_who_all_asks_the_world() {
 }
 
 #[test]
+fn asking_for_the_members_of_no_guild_says_so_and_still_looks() {
+    let (mut app, receiver) = slash_app(true);
+    app.add_plugins(crate::who::WhoPlugin);
+    let told = |app: &mut App| {
+        app.update();
+        let mut chat = app.world_mut().resource_mut::<ChatState>();
+        let told = chat
+            .history
+            .lines(ChatTab::All)
+            .iter()
+            .filter(|(_, line)| line.message_type == Some(0x111))
+            .map(|(_, line)| line.message.text.clone())
+            .collect::<Vec<_>>();
+        chat.history = ChatHistory::default();
+        told
+    };
+    let line = "You aren't in a guild, so you can't list its members.";
+    send_typed(&mut app, "/who all GUILD");
+    assert_eq!(told(&mut app), [line]);
+    let sent = receiver.try_recv().unwrap();
+    let ClientCommand::Who(Stamped {
+        command: WhoCommand::All { filter },
+        ..
+    }) = sent
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!((filter.guild, &*filter.text), (None, "guild"));
+    // The zone's own list says it too, and asks the world nothing.
+    send_typed(&mut app, "/who guild");
+    assert_eq!(told(&mut app), [line]);
+    // Any other word says nothing of guilds.
+    send_typed(&mut app, "/who guilds");
+    assert_eq!(told(&mut app), [""; 0]);
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
 fn departure_requires_an_exact_alias_without_arguments() {
     use crate::login::Departure;
 

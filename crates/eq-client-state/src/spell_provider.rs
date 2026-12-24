@@ -208,6 +208,15 @@ impl Provider {
         self.ready() && self.base.has_readable_id_index() && self.current(id).is_none()
     }
 
+    /// Every spell by its number, lowest first, as a search of the client's
+    /// own table finds them: with what a replay changed so far, whether or
+    /// not mechanics can be read now.
+    pub fn table(&self) -> impl Iterator<Item = (u32, &Definition)> {
+        self.base
+            .ids()
+            .filter_map(|id| Some((id, self.current(id)?)))
+    }
+
     fn current(&self, id: u32) -> Option<&Definition> {
         self.effective.get(&id).or_else(|| self.base.get(id))
     }
@@ -285,12 +294,12 @@ impl Provider {
                     self.wait();
                 }
             }
-            Fact::Table(event) => self.table(event),
+            Fact::Table(event) => self.take_table(event),
             Fact::ZonePending { .. } | Fact::ZoneEntered { .. } => (),
         }
     }
 
-    fn table(&mut self, event: &Event) {
+    fn take_table(&mut self, event: &Event) {
         let context = event.context;
         // Only a real producer start may establish or change the accepted run.
         if self.run_id != Some(context.run_id) {

@@ -5001,6 +5001,22 @@ fn the_zone_who_lists_the_zone_players_as_they_are_listed() {
         };
         assert_eq!(names(&filter), expected, "{text}");
     }
+    // A guild takes its members alone, anonymous ones too, whatever its name.
+    assert_eq!(world.who_guild(), crate::who::GuildWord::Guildless);
+    for (spawn_id, change) in [
+        (6, ListingChange::Anonymity(Anonymity::Anonymous)),
+        (9, ListingChange::Guild(Some(3))),
+    ] {
+        game(&mut world, WorldEvent::Listing { spawn_id, change });
+    }
+    assert_eq!(world.who_guild(), crate::who::GuildWord::Own(3, "Seekers"));
+    let request = crate::who::parse("GUILD", world.who_guild()).unwrap();
+    let listed: Vec<_> = world
+        .zone_who(&request.filter)
+        .into_iter()
+        .map(|player| player.name)
+        .collect();
+    assert_eq!(listed, ["Example", "Zed"]);
 }
 
 #[test]

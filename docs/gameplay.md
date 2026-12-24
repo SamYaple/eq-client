@@ -1342,6 +1342,17 @@ Combat page. Titanium dispatches the class ability at `eqgame.exe`
 [EQEmu discipline timer](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/effects.cpp#L856-L885)
 [Titanium buff slot limits](https://github.com/EQEmu/EQEmu/blob/master/common/patches/titanium_limits.h)
 
+P99 takes disciplines by name instead (not yet checked there). `/discipline`
+and a word uses the first spell in the spell file whose name the word begins,
+that costs no mana and that your class gets, always on yourself. Quote marks
+hold several words, and every word of the usage line works. The Combat
+Abilities window and its hotkeys do the same with their discipline's name.
+Your level is checked here and the rest by the server, so a row dimmed by its
+timer can still be pressed. If the server lists no disciplines, the window
+shows the ones from your class's usage line that you have the level for.
+`/discipline` alone shows that line and asks the server when you can use one
+next. P99 has no `/shield`: the chat says so, and nothing is sent.
+
 For a single Titanium ranged attack, equip a bow and arrows or a throwing
 weapon and select a target. Click Ranged Attack in Actions or type `/ranged`.
 The Actions control can be bound to the hotbar. The request checks the current

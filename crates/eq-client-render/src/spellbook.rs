@@ -140,7 +140,7 @@ impl BookSelection {
 }
 
 use eq_client_core::world::ClientWorld;
-pub(crate) use eq_client_state::spell_names::{DisciplineSpell, SpellNames};
+pub(crate) use eq_client_state::spell_names::SpellNames;
 
 /// Builds a compact movable book; empty and unavailable books remain distinct.
 pub(super) fn spawn(commands: &mut Commands) {

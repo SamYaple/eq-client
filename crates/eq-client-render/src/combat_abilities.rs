@@ -7,7 +7,8 @@
 //! This client draws the window itself. The skin's own window, the order it
 //! lists disciplines in and what its saved `[CombatAbilities]` entries mean
 //! are not read, so it lists the known disciplines in the known list's order
-//! (recording checklist 6.488).
+//! (recording checklist 6.488). Where a server takes disciplines by name and
+//! lists none, it lists those the class's usage line names.
 use crate::controls_base::Button;
 use crate::{
     hud::hotbar,
@@ -43,18 +44,6 @@ pub(crate) struct Entry(pub(crate) u32);
 /// A row's words.
 #[derive(Component, Clone, Copy)]
 pub(crate) struct EntryLabel(u32);
-
-/// The known disciplines, in the known list's order.
-pub(crate) fn listed(world: &ClientWorld) -> Vec<u32> {
-    world
-        .player()
-        .and_then(|player| player.disciplines.as_deref())
-        .unwrap_or_default()
-        .iter()
-        .copied()
-        .filter(|spell| *spell != 0)
-        .collect()
-}
 
 /// What a row says: the discipline's name, and the time left while its
 /// timer runs.
@@ -116,21 +105,42 @@ pub(crate) fn window(
         });
 }
 
-/// Draws the rows again when the known disciplines change.
+/// What the listed disciplines follow from, besides the spell table: the
+/// session, and the player's class, level and known disciplines.
+type Follows = (Option<u64>, Option<(Option<u32>, u8, Option<Vec<u32>>)>);
+
+/// Draws the rows again when the disciplines the player can use change.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,
+    names: Res<SpellNames>,
     mut lists: Query<(Entity, &mut Rows, Option<&Children>)>,
+    mut last: Local<Option<(Follows, Vec<u32>)>>,
 ) {
-    let wanted = listed(online.world());
+    if lists.is_empty() {
+        return;
+    }
+    let world = online.world();
+    let follows = (
+        world.session_id(),
+        world
+            .player()
+            .map(|player| (player.class, player.level, player.disciplines.clone())),
+    );
+    // Finding them can take a look through the whole spell file.
+    let last = match &mut *last {
+        Some(last) if last.0 == follows && !names.is_changed() => last,
+        last => last.insert((follows, crate::disciplines::listed(world, &names))),
+    };
+    let wanted = &last.1;
     for (entity, mut rows, children) in &mut lists {
-        if rows.drawn.as_ref() == Some(&wanted) {
+        if rows.drawn.as_ref() == Some(wanted) {
             continue;
         }
         for child in children.into_iter().flatten() {
             commands.entity(*child).despawn();
         }
-        for spell in &wanted {
+        for spell in wanted {
             let binding = Binding::Discipline(*spell);
             commands
                 .spawn((
