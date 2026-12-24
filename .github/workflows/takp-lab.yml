@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tour, rough-before, rough-after]
+        part: [rough-before, rough-after]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm

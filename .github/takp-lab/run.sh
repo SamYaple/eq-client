@@ -17,8 +17,9 @@ sleep 12
 pgrep -a 'loginserver|world|zone|ucs|queryserv'
 if [ -n "$LAB_ROUGH" ]; then
   # Every datagram takes 35 ms and three in a hundred get lost; the database
-  # and the servers' own connections, all TCP, stay as they are.
-  tc qdisc add dev lo root handle 1: prio &&
+  # and the servers' own connections, all TCP, stay as they are. MariaDB marks
+  # its packets as bulk, which the usual map puts into the third band.
+  tc qdisc add dev lo root handle 1: prio priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 &&
     tc qdisc add dev lo parent 1:3 handle 30: netem limit 100000 delay 35ms loss 3% &&
     tc filter add dev lo protocol ip parent 1:0 prio 3 u32 match ip protocol 17 0xff flowid 1:3
   if [ $? != 0 ]; then
@@ -28,6 +29,9 @@ if [ -n "$LAB_ROUGH" ]; then
     nft add rule inet rough input meta l4proto udp numgen random mod 1000 '<' 30 counter drop
   fi
   tc qdisc show dev lo; nft list ruleset
+  before=$(date +%s%N)
+  mariadb -h127.0.0.1 -upeq -ppeqpass peq -N -e "$(for _ in $(seq 100); do echo 'select 1;'; done)" > /dev/null
+  echo "a hundred questions to the database: $(( ($(date +%s%N) - before) / 1000000 )) ms"
 fi
 echo "== the driver"
 if [ "$PART" = whole ]; then
