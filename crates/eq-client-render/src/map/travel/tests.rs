@@ -143,6 +143,16 @@ fn open(app: &mut App) -> bool {
     frames.single(world).unwrap().display == Display::Flex
 }
 
+/// What the picker says below its list.
+fn says(app: &mut App) -> String {
+    let world = app.world_mut();
+    let mut labels = world.query::<(&Label, &Text)>();
+    let mut said = labels
+        .iter(world)
+        .filter(|(label, _)| matches!(label, Label::Status));
+    said.next().unwrap().1.0.clone()
+}
+
 #[test]
 fn a_picked_zone_is_asked_for_as_a_walk() {
     let mut app = app(true);
@@ -157,9 +167,21 @@ fn a_picked_zone_is_asked_for_as_a_walk() {
         app.world_mut().resource_mut::<MapWalk>().asked(),
         Some(Goal::Zone(number("qeytoqrg")))
     );
-    app.world_mut().resource_mut::<Travel>().query = "erudin".into();
-    app.update();
-    app.update();
+    // Words that still fit the zone keep it, and others let go of it.
+    for (typed, kept) in [("hills", true), ("erudin", false)] {
+        app.world_mut().resource_mut::<Travel>().query = typed.into();
+        app.update();
+        app.update();
+        let said = if kept {
+            "To The Qeynos Hills, through North Qeynos."
+        } else {
+            "Pick a zone. You stop just inside it."
+        };
+        assert_eq!(says(&mut app), said, "{typed}");
+        click(&mut app, Action::Start);
+        let asked = app.world_mut().resource_mut::<MapWalk>().asked();
+        assert_eq!(asked.is_some(), kept, "{typed}");
+    }
     assert_eq!(find(&mut app, Action::Zone(number("qeytoqrg"))), None);
     assert!(find(&mut app, Action::Zone(number("erudnext"))).is_some());
 }
