@@ -3106,6 +3106,226 @@ fn test_gauge(look: eq_client_assets::sidl::GaugeLook, bar_left: f32, bar_offset
     }
 }
 
+// Local client coordinates from the two skins. Use the same strict edge
+// test as pointer focus, including the integer row where the controls meet.
+fn health_hit(app: &mut App, y: f32) -> Option<Entity> {
+    use bevy::{math::Affine2, ui::UiGlobalTransform};
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &Node, &Visibility), With<crate::target::health::Health>>()
+        .iter(world)
+        .find_map(|(entity, node, visibility)| {
+            let [Val::Px(x), Val::Px(top), Val::Px(w), Val::Px(h)] =
+                [node.left, node.top, node.width, node.height]
+            else {
+                panic!("fixed gauge")
+            };
+            let size = Vec2::new(w, h);
+            let transform =
+                UiGlobalTransform::from(Affine2::from_translation(Vec2::new(x, top) + size * 0.5));
+            (*visibility != Visibility::Hidden
+                && ComputedNode { size, ..default() }.contains_point(transform, Vec2::new(55., y)))
+            .then_some(entity)
+        })
+}
+
+fn health_art(kind: u32, area: [f32; 4], offset: (f32, f32), art: (u32, u32)) -> (String, Element) {
+    let [x, y, width, h] = area;
+    let look = eq_client_assets::sidl::GaugeLook {
+        background: Some(gauge_piece(art.0, art.1)),
+        ..default()
+    };
+    (
+        String::new(),
+        Element::Gauge(Gauge {
+            area: Area {
+                x,
+                y,
+                width,
+                height: h,
+            },
+            eq_type: Some(kind),
+            text_offset: (0., -50.),
+            ..test_gauge(look, offset.0, offset.1)
+        }),
+    )
+}
+
+fn edge_window(
+    window: WindowId,
+    class: u32,
+    pieces: Vec<(String, Element)>,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(7);
+    player.class = Some(class);
+    testing::admit(&mut online, 1, player);
+    let mut friend = testing::pet(9, 7);
+    friend.name = "Friend".into();
+    friend.kind = eq_client_core::SpawnKind::Player;
+    friend.pet_owner = None;
+    testing::spawn_entry(&mut online, 9, friend);
+    testing::news(
+        &mut online,
+        [WorldEvent::Group(
+            eq_client_core::group::GroupUpdate::Joined {
+                member: "Friend".into(),
+            },
+        )],
+    );
+    let (sender, commands) = std::sync::mpsc::sync_channel(2);
+    app.insert_resource(online)
+        .insert_resource(crate::outbox::Outbox::new(Some(sender)))
+        .add_systems(Update, (show, crate::target::input).chain());
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands| {
+            commands.spawn(Node::default()).with_children(|parent| {
+                crate::window_skins::owner(window).skin.client_controls(
+                    parent.target_entity(),
+                    parent,
+                    &pieces,
+                );
+            });
+        })
+        .unwrap();
+    app.update();
+    (app, commands)
+}
+
+fn select_at_edge(
+    app: &mut App,
+    control: Entity,
+    commands: &std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+    spawn: u16,
+) {
+    use eq_client_core::{ClientCommand, targets::TargetCommand};
+    crate::clicks::testing::click(app, control);
+    let ClientCommand::Target(target) = commands.try_recv().unwrap() else {
+        panic!("expected selection")
+    };
+    assert!(
+        matches!(target.command, TargetCommand::Select { spawn_id: Some(id), .. } if id == spawn)
+    );
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn health_clicks_reach_the_last_row_until_the_pet_bar_is_shown() {
+    use eq_client_core::options::Toggle;
+    for (window, health, pet, bottom, limit) in [
+        (
+            WindowId::Group,
+            health_art(11, [4., 8., 108., 26.], (0., 16.), (100, 10)),
+            health_art(17, [8., 30., 108., 2.], (0., -2.), (100, 10)),
+            34.,
+            30.,
+        ),
+        (
+            WindowId::Player,
+            health_art(1, [4., 3., 108., 41.], (0., 31.), (100, 10)),
+            health_art(16, [8., 41., 108., 2.], (0., -2.), (100, 10)),
+            44.,
+            41.,
+        ),
+        (
+            WindowId::Group,
+            health_art(11, [-2., 1., 124., 30.], (20., 10.), (104, 20)),
+            health_art(17, [18., 28., 104., 10.], (0., 0.), (104, 10)),
+            31.,
+            28.,
+        ),
+    ] {
+        let (mut app, commands) = edge_window(window, 1, vec![health, pet]);
+        let (spawn, option) = if window == WindowId::Group {
+            (9, Toggle::GroupPetBars)
+        } else {
+            (7, Toggle::PlayerPetBars)
+        };
+        assert_eq!(health_hit(&mut app, bottom), None);
+        let control = health_hit(&mut app, bottom - 1.).expect("last health row without a pet");
+        select_at_edge(&mut app, control, &commands, spawn);
+        testing::spawn_entry(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            10,
+            testing::pet(10, spawn),
+        );
+        for enabled in [true, false, true] {
+            app.world_mut()
+                .resource_mut::<crate::options::OptionsState>()
+                .options
+                .set(option, enabled);
+            app.update();
+            let edge = if enabled { limit } else { bottom };
+            assert_eq!(health_hit(&mut app, edge - 1.), Some(control));
+            assert_eq!(health_hit(&mut app, edge), None);
+            assert_eq!(health_hit(&mut app, edge + 0.5), None);
+        }
+    }
+}
+
+#[test]
+fn health_clicks_stop_at_visible_mana_or_the_end_of_the_artwork() {
+    for (class, bottom) in [(1, 41.), (2, 38.)] {
+        let (mut app, commands) = edge_window(
+            WindowId::Player,
+            class,
+            vec![
+                health_art(1, [0., 0., 280., 57.], (20., 21.), (240, 20)),
+                health_art(2, [20., 38., 240., 11.], (0., 0.), (240, 11)),
+            ],
+        );
+        let control = health_hit(&mut app, bottom - 1.).expect("last health row");
+        select_at_edge(&mut app, control, &commands, 7);
+        assert_eq!(health_hit(&mut app, bottom), None);
+        assert_eq!(health_hit(&mut app, bottom + 0.5), None);
+    }
+}
+
+#[test]
+fn health_clicks_have_no_gap_at_the_group_name_and_stop_at_the_next_painted_row() {
+    let (mut app, _) = edge_window(
+        WindowId::Group,
+        2,
+        vec![
+            health_art(11, [-2., 1., 124., 30.], (20., 10.), (104, 20)),
+            health_art(2, [18., 22., 104., 12.], (0., 6.), (104, 6)),
+        ],
+    );
+    for row in 10_u8..28 {
+        assert!(health_hit(&mut app, f32::from(row)).is_some(), "row {row}");
+    }
+    assert_eq!(health_hit(&mut app, 28.), None);
+}
+
+#[test]
+fn health_clicks_respect_an_earlier_name_and_buttons_below_the_bar() {
+    let mut next = health_art(1, [18., 22., 104., 18.], (0., 9.), (104, 6));
+    let Element::Gauge(ref mut gauge) = next.1 else {
+        unreachable!()
+    };
+    gauge.text_offset = (0., 3.);
+    let mut button = buff_button(40.);
+    button.area.x = 30.;
+    button.area.y = 24.;
+    for (piece, end) in [(next, 25.), ((String::new(), Element::Button(button)), 24.)] {
+        let (mut app, _) = edge_window(
+            WindowId::Group,
+            2,
+            vec![
+                health_art(11, [-2., 1., 124., 30.], (20., 10.), (104, 20)),
+                piece,
+            ],
+        );
+        assert!(health_hit(&mut app, end - 1.).is_some());
+        assert_eq!(health_hit(&mut app, end), None);
+    }
+}
+
 #[test]
 fn health_clicks_reach_the_authored_name_and_bar_without_covering_the_next_gauge() {
     use crate::windows::WindowId::{Group, Player};
@@ -3151,7 +3371,7 @@ fn health_clicks_reach_the_authored_name_and_bar_without_covering_the_next_gauge
         let mut controls =
             world.query::<(&crate::script::Named, &Node, &Visibility, &Interaction)>();
         assert_eq!(controls.iter(world).count(), 2);
-        for (name, top, bottom) in [(true, y, y + offset), (false, y + offset, next)] {
+        for (name, top, bottom) in [(true, y, y + offset), (false, y + offset - 1., next)] {
             let target = crate::script::ClickTarget::Health { member, name };
             let (_, node, visible, state) = controls
                 .iter(world)

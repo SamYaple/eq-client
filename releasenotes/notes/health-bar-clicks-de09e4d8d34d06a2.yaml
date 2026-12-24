@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    You can now click the bottom edge of a health bar in **Group** or
+    **Player** to select that person.

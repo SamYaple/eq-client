@@ -1954,6 +1954,34 @@ fn bar_parts(gauge: &Gauge) -> BarParts {
     BarParts { left, bar, right }
 }
 
+/// First and last edges of the artwork inside the gauge's clip. An
+/// unspecified look keeps the box as its conservative hit boundary.
+pub(crate) fn gauge_rows(gauge: &Gauge) -> (f32, f32) {
+    let area = gauge.area;
+    let parts = bar_parts(gauge);
+    let height = [parts.left, Some(parts.bar), parts.right]
+        .into_iter()
+        .flatten()
+        .map(|piece| piece.height)
+        .fold(0., f32::max);
+    if height == 0. {
+        return (area.y, area.y + area.height);
+    }
+    let mut start = gauge.bar_offset.max(0.);
+    let (x, y) = gauge.text_offset;
+    if matches!(gauge.eq_type, Some(1 | 6 | 11..=16))
+        && x.abs() < area.width
+        && y + 12. > 0.
+        && y < area.height
+    {
+        start = start.min(y.max(0.));
+    }
+    (
+        area.y + start,
+        area.y + area.height.min(gauge.bar_offset + height),
+    )
+}
+
 /// A step of a bar the skin builds from gauges stacked over one another,
 /// each its own colour: one whose fill starts left of its box and is wider
 /// than the box, as each part of the Velious skin's hit point bars past its
@@ -1985,6 +2013,16 @@ impl Step {
     }
 }
 
+/// Conditional visibility shared by a gauge and the controls next to it.
+pub(crate) fn gauge_visibility(window: WindowId, kind: u32) -> Option<Shows> {
+    if matches!(kind, 16..=21)
+        && let Some(option) = window.describe().pet_bars
+    {
+        return Some(Shows::PetBar(kind, option));
+    }
+    gauge_varies(kind).then_some(Shows::Gauge(kind))
+}
+
 /// A gauge, in the original's order (0x5049fe): its bar, filled as far as its
 /// fraction, then its text over it. The gauge cuts off whatever lies outside
 /// it, as the skins expect: both skins move the pet gauge's text out of its
@@ -1997,16 +2035,17 @@ fn gauge(
     inside: &Area,
     owner: Owner,
 ) {
-    let pets = gauge.eq_type.filter(|kind| matches!(kind, 16..=21));
-    let bar = pets.zip(owner.id.describe().pet_bars);
+    let bar = gauge
+        .eq_type
+        .and_then(|kind| gauge_visibility(owner.id, kind));
     gauge_showing(
         window,
         art,
         gauge,
         inside,
         (gauge.eq_type.map_or(Shows::Fill(0), Shows::Fill), |frame| {
-            if let Some((kind, option)) = bar {
-                frame.insert(Shows::PetBar(kind, option));
+            if let Some(pet @ Shows::PetBar(..)) = bar {
+                frame.insert(pet);
             }
         }),
     );

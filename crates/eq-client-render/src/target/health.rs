@@ -106,6 +106,27 @@ impl crate::skinned::SkinWindow for Player {
     }
 }
 
+/// A pet or mana gauge can overlap the bottom of a health bar. Only a
+/// visible gauge takes those rows away from the health control.
+#[derive(Component)]
+pub(crate) struct BarLimit {
+    top: f32,
+    bottom: f32,
+    guards: Vec<(crate::skinned::Shows, f32)>,
+}
+
+impl BarLimit {
+    pub(crate) fn height(&self, shown: impl Fn(crate::skinned::Shows) -> bool) -> Val {
+        let end = self
+            .guards
+            .iter()
+            .filter(|(binding, _)| shown(*binding))
+            .map(|(_, y)| *y)
+            .fold(self.bottom, f32::min);
+        Val::Px((end - self.top).max(0.))
+    }
+}
+
 /// The visible name and the bar are on the same gauge. A separate name
 /// label also passes clicks to that gauge. Velious stacks multiple fills
 /// over one backing gauge, so only the outer gauge owns the two hit areas.
@@ -131,16 +152,37 @@ pub(crate) fn draw(
         return;
     };
     let a = gauge.area;
-    // Do not put a target control over the pet or mana gauge below it.
-    let mut bottom = a.y + a.height;
+    let window = if member.is_some() {
+        crate::windows::WindowId::Group
+    } else {
+        crate::windows::WindowId::Player
+    };
+    let (_, mut bottom) = crate::skinned::gauge_rows(gauge);
+    let mut guards = Vec::new();
     for (_, element) in pieces {
-        let next = match element {
-            Element::Gauge(other) if other.eq_type != Some(kind) => other.area,
-            Element::Button(button) => button.area,
+        let (next, start, binding) = match element {
+            Element::Gauge(other) if other.eq_type != Some(kind) => {
+                let (start, end) = crate::skinned::gauge_rows(other);
+                if start >= end {
+                    continue;
+                }
+                (
+                    other.area,
+                    start,
+                    other
+                        .eq_type
+                        .and_then(|id| crate::skinned::gauge_visibility(window, id)),
+                )
+            }
+            Element::Button(button) => (button.area, button.area.y, None),
             _ => continue,
         };
-        if next.x < a.x + a.width && next.x + next.width > a.x && next.y >= a.y {
-            bottom = bottom.min(next.y);
+        if next.x < a.x + a.width && next.x + next.width > a.x && next.y >= a.y && start < bottom {
+            if let Some(binding) = binding {
+                guards.push((binding, start));
+            } else {
+                bottom = start;
+            }
         }
     }
     let split = a.y
@@ -149,10 +191,22 @@ pub(crate) fn draw(
         } else {
             12.0
         };
-    for (name, top, end) in [(true, a.y, split.min(bottom)), (false, split, bottom)] {
+    // Bevy excludes points exactly on either edge. Overlap the two
+    // controls for the same seat by one pixel so the seam takes clicks.
+    for (name, top, end) in [
+        (true, a.y, split.min(bottom)),
+        (false, (split - 1.).max(a.y), bottom),
+    ] {
         if end <= top || a.width <= 0.0 {
             continue;
         }
+        let limit = BarLimit {
+            top,
+            bottom: end,
+            guards: guards.iter().copied().filter(|(_, y)| *y < end).collect(),
+        };
+        let mut node = crate::skinned::at(a.x, top, a.width, end - top);
+        node.height = limit.height(|_| true);
         let mut control = parent.spawn((
             Health(member),
             crate::windows::DragHandle(frame),
@@ -160,8 +214,11 @@ pub(crate) fn draw(
             crate::script::Named(crate::script::ClickTarget::Health { member, name }),
             Interaction::None,
             bevy::ui::FocusPolicy::Block,
-            crate::skinned::at(a.x, top, a.width, end - top),
+            node,
         ));
+        if !limit.guards.is_empty() {
+            control.insert(limit);
+        }
         if member.is_some() {
             control.insert((Shows::Gauge(kind), Visibility::Hidden));
         }

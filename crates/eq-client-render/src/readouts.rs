@@ -1,5 +1,6 @@
 //! Reads authoritative world state into skin gauges, labels and conditional visibility.
 use crate::skinned::{HpFillTint, LinesFillTint, Shows, Step};
+use crate::target::health::BarLimit;
 use crate::{
     resources::{
         self,
@@ -93,6 +94,13 @@ type LabelResources<'w> = (
     Option<Res<'w, crate::options::OptionsState>>,
 );
 
+type GaugeFills<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Shows, &'static mut Node, Option<&'static Step>),
+    (Without<Text>, Without<BarLimit>),
+>;
+
 type GaugeContentQueries<'w, 's> = (
     Query<'w, 's, (&'static Shows, &'static mut Text, &'static mut TextColor)>,
     Query<'w, 's, (&'static LinesFillTint, &'static mut ImageNode), Without<HpFillTint>>,
@@ -109,7 +117,7 @@ pub(crate) fn show(
         Res<crate::spellbook::BookView>,
         Res<crate::hud::action_bar::ActionRequests>,
     ),
-    mut fills: Query<(&Shows, &mut Node, Option<&Step>), Without<Text>>,
+    (mut fills, mut limits): (GaugeFills<'_, '_>, Query<(&BarLimit, &mut Node)>),
     (mut texts, mut lines, mut hp_images): GaugeContentQueries<'_, '_>,
     mut boxes: Query<(&Shows, &mut Visibility)>,
 ) {
@@ -130,7 +138,7 @@ pub(crate) fn show(
             image.color = color;
         }
     }
-    show_boxes(&mut boxes, world, &trade, (options, reads));
+    show_boxes(&mut boxes, &mut limits, world, &trade, (options, reads));
     fill_gauges(&mut fills, world, (estimate, &requests), &breath, now);
     for (tint, mut image) in &mut lines {
         let ratio = lines_source(world, (estimate, &requests), tint.0, now);
@@ -392,7 +400,7 @@ fn gem_name(
 }
 
 fn fill_gauges(
-    fills: &mut Query<(&Shows, &mut Node, Option<&Step>), Without<Text>>,
+    fills: &mut GaugeFills<'_, '_>,
     world: &eq_client_core::world::ClientWorld,
     estimate_and_requests: (Option<(u32, u32)>, &crate::hud::action_bar::ActionRequests),
     breath: &crate::breath::State,
@@ -466,9 +474,10 @@ fn lines_fraction(fraction: f32) -> f32 {
     ((value - 1).max(0) % 200) as f32 / 200.0
 }
 
-/// Applies conditional visibility without changing controls or world state.
+/// Keep health hit areas in step with the gauges that share their rows.
 fn show_boxes(
     boxes: &mut Query<(&Shows, &mut Visibility)>,
+    limits: &mut Query<(&BarLimit, &mut Node)>,
     world: &eq_client_core::world::ClientWorld,
     trade: &crate::trade::TradeState,
     (options, reads): (
@@ -476,16 +485,22 @@ fn show_boxes(
         impl Fn(u32) -> Reading,
     ),
 ) {
+    let showing = |binding| match binding {
+        Shows::Gauge(kind) => Some(reads(kind) != Reading::Nothing),
+        Shows::PetBar(kind, bars) => {
+            Some(options.is_none_or(|options| options.get(bars)) && reads(kind) == Reading::Level)
+        }
+        Shows::GaugeLines(kind) => Some(matches!(reads(kind), Reading::Level | Reading::Away)),
+        shows => shown_now(shows, world, trade),
+    };
+    for (limit, mut node) in limits {
+        let height = limit.height(|binding| showing(binding).unwrap_or(true));
+        if node.height != height {
+            node.height = height;
+        }
+    }
     for (shows, mut visibility) in boxes {
-        let shown = match *shows {
-            Shows::Gauge(kind) => Some(reads(kind) != Reading::Nothing),
-            Shows::PetBar(kind, bars) => Some(
-                options.is_none_or(|options| options.get(bars)) && reads(kind) == Reading::Level,
-            ),
-            Shows::GaugeLines(kind) => Some(matches!(reads(kind), Reading::Level | Reading::Away)),
-            shows => shown_now(shows, world, trade),
-        };
-        let Some(shown) = shown else {
+        let Some(shown) = showing(*shows) else {
             continue;
         };
         visibility.set_if_neq(if shown {
