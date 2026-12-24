@@ -579,7 +579,6 @@ type Gear = (u16, [u32; 9], Option<[u8; 3]>, bool, bool);
 /// A nearby spawn's model: its id, race, gender and the model they draw.
 type NearbyModel = (u16, u32, u32, Option<&'static str>);
 
-/// Spawn id, shown name, kind, class, distance and rounded EQ x, y, z.
 /// Door id, open type, latest action, distance and EQ position.
 type NearbyDoor = (u8, u8, Option<u8>, i32, [i32; 3]);
 /// A door within [`DOOR_DETAIL_REACH`]: id, model, open type, incline,
@@ -600,6 +599,7 @@ type DoorDetail = (
 );
 /// How near a door must stand for the report to give its mechanism.
 const DOOR_DETAIL_REACH: f32 = 60.0;
+/// Spawn id, shown name, kind, class, distance and rounded EQ x, y, z.
 type NearbySpawn = (u16, String, String, Option<u8>, i32, [i32; 3]);
 
 /// A guildmaster in view: spawn, name, class, distance and position.

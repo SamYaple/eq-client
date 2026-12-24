@@ -436,10 +436,7 @@ impl Raids {
         notice
     }
 
-    /// The player is in a raid: one they formed by inviting, one they
-    /// joined, or theirs again as they enter a zone or move, whose members
-    /// follow. A raid listed again as the player moves stays as locked as it
-    /// was.
+    /// A member left the player's raid, or the player did, which ends it.
     fn removed(&mut self, member: &str, player: Option<&PlayerState>) -> RaidNotice {
         let party = party(player, member);
         if party == Party::Player {
@@ -458,6 +455,10 @@ impl Raids {
         RaidNotice::Left(party)
     }
 
+    /// The player is in a raid: one they formed by inviting, one they
+    /// joined, or theirs again as they enter a zone or move, whose members
+    /// follow. A raid listed again as the player moves stays as locked as it
+    /// was.
     fn created(&mut self, leader: &str, player: Option<&PlayerState>) -> Option<RaidNotice> {
         self.revision = self.revision.wrapping_add(1);
         let locked = self.raid.as_ref().is_some_and(|raid| raid.locked);

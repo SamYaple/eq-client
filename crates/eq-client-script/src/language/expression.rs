@@ -371,7 +371,6 @@ pub(super) fn limited_condition(
 }
 
 impl Expr {
-    /// `variable op= value`, typed and checked as the long form would be.
     /// The variables this expression reads, in order.
     pub(super) fn reads(&self, into: &mut Vec<usize>) {
         match &self.node {
@@ -386,6 +385,7 @@ impl Expr {
         }
     }
 
+    /// `variable op= value`, typed and checked as the long form would be.
     pub(super) fn compound(
         variable: usize,
         kind: Kind,
@@ -577,7 +577,6 @@ impl<'source, Lookup: Fn(&str) -> Option<(usize, Kind)>> Parser<'_, 'source, Loo
         })
     }
 
-    /// The rest of a group whose opening parenthesis is at `open`.
     /// Whether a parenthesis follows: the word before it is called.
     fn calls(&self) -> bool {
         matches!(
@@ -610,6 +609,7 @@ impl<'source, Lookup: Fn(&str) -> Option<(usize, Kind)>> Parser<'_, 'source, Loo
         }
     }
 
+    /// The rest of a group whose opening parenthesis is at `open`.
     fn group(&mut self, open: Range<usize>) -> Result<Expr, Fault> {
         let value = self.binary(1)?;
         match self.take() {

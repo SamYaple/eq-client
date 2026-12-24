@@ -396,7 +396,6 @@ impl ChatState {
         self.recall.demote_links();
     }
 
-    /// Shift+Up or Shift+Down in the line (read R34 (d), (g)).
     /// A Cycle Reply key while typing (0x461f9e): a line whose words after
     /// its first character start with `rtarget` or `tell` becomes that
     /// command for the next older (or newer) sender of a tell, replacing
@@ -430,6 +429,7 @@ impl ChatState {
         self.draft.replace(&line);
     }
 
+    /// Shift+Up or Shift+Down in the line (read R34 (d), (g)).
     fn step_recall(&mut self, older: bool) {
         let window = self.groups.owner();
         let step = if older {

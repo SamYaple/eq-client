@@ -434,7 +434,6 @@ fn frame_images(
 }
 
 impl TerrainAnimation {
-    /// The sequence's clock at its first frame, with no frames yet.
     /// What keeps two animated surfaces in step: their frames' materials,
     /// how long each frame shows and whether frames are skipped; never 0,
     /// which is a still surface's.
@@ -449,6 +448,7 @@ impl TerrainAnimation {
         hasher.finish().max(1)
     }
 
+    /// The sequence's clock at its first frame, with no frames yet.
     fn starting(source: &TextureAnimation) -> Self {
         Self {
             frames: Vec::new(),

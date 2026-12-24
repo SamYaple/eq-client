@@ -927,11 +927,11 @@ impl Builder {
         parameters(code, &after[1..close])
     }
 
-    /// A function's `def` line.
     pub(crate) const fn function_count(&self) -> usize {
         self.functions.len()
     }
 
+    /// A function's `def` line.
     pub(crate) fn function_line(&self, function: usize) -> usize {
         self.functions[function].line
     }

@@ -1272,10 +1272,6 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
     })
 }
 
-/// `slash <words>`: any line the player could type after a `/`, run as
-/// typing it would, since a script may do whatever the player can (Adam,
-/// 11-23). The typed-line handlers refuse what they would refuse from the
-/// keyboard; only the chat line's own limits apply here.
 /// A Filters page row by its kind's stable name; a kind with no row is none.
 fn filter_row(name: &str) -> Result<eq_client_core::filters::FilterCategory, &'static str> {
     eq_client_core::filters::FilterCategory::from_key(name)
@@ -1283,6 +1279,10 @@ fn filter_row(name: &str) -> Result<eq_client_core::filters::FilterCategory, &'s
         .ok_or("expected a filter row, by its kind's name, such as ooc")
 }
 
+/// `slash <words>`: any line the player could type after a `/`, run as
+/// typing it would, since a script may do whatever the player can (Adam,
+/// 11-23). The typed-line handlers refuse what they would refuse from the
+/// keyboard; only the chat line's own limits apply here.
 fn parse_slash(words: &[&str]) -> Result<Step, String> {
     let Some(first) = words.first() else {
         return Err("slash takes a command".into());
@@ -1355,7 +1355,6 @@ fn slash_click(window: &str, words: &[&str]) -> Result<ClickTarget, String> {
     })
 }
 
-/// A numeric click argument, with the existing target-specific parse error.
 /// A task's id, which is never 0.
 fn task_id(text: &str) -> Result<u32, &'static str> {
     text.parse()
@@ -1364,12 +1363,11 @@ fn task_id(text: &str) -> Result<u32, &'static str> {
         .ok_or("expected a task id from 1")
 }
 
+/// A numeric click argument, with the existing target-specific parse error.
 fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, String> {
     text.parse().map_err(|_| format!("expected {what}"))
 }
 
-/// `click <target>` or `right_click <target>`: a slot, spellbook, trade or
-/// bag tint button.
 /// A target a right click takes: a door or a ground object is only left
 /// clicked, as the scene acts on nothing else for them (checklist 6.587).
 fn right_clicked(target: ClickTarget) -> Result<ClickTarget, String> {
@@ -1464,6 +1462,8 @@ fn health_click(words: &[&str]) -> Result<ClickTarget, String> {
     })
 }
 
+/// `click <target>` or `right_click <target>`: a slot, spellbook, trade or
+/// bag tint button.
 fn parse_click(words: &[&str]) -> Result<ClickTarget, String> {
     if let Some(training) = training_click(words)? {
         return Ok(ClickTarget::Training(training));
@@ -1794,8 +1794,6 @@ fn map_spot(x: &str, y: &str) -> Result<ClickTarget, String> {
     Ok(ClickTarget::MapSpot(at(x)?, at(y)?))
 }
 
-/// A place counted from one, as a script names it, from zero.
-/// The map toolbar's button a script names.
 fn map_layer(layer: &str, state: &str) -> Result<ClickTarget, String> {
     let number = match layer {
         "1" => 1,
@@ -1810,6 +1808,7 @@ fn map_layer(layer: &str, state: &str) -> Result<ClickTarget, String> {
     }
 }
 
+/// The map toolbar's button a script names.
 fn map_button(action: &str) -> Result<MapButton, String> {
     Ok(match action {
         "toolbar" => MapButton::Toolbar,
@@ -1836,6 +1835,7 @@ fn map_button(action: &str) -> Result<MapButton, String> {
     })
 }
 
+/// A place counted from one, as a script names it, from zero.
 fn ordinal(word: &str, what: &str) -> Result<usize, String> {
     word.parse::<usize>()
         .ok()

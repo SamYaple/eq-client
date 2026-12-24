@@ -3606,9 +3606,6 @@ fn post_posture(
     })
 }
 
-/// Whether a jump now comes no later after the last take-off than the
-/// installed client's spacing, which the programs refuse (they take a jump
-/// only when more than the spacing has passed).
 /// The official line for a jump refused as too tired, by `eqstr_us.txt`
 /// number.
 const TOO_TIRED_TO_JUMP: u32 = 12362;

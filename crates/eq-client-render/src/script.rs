@@ -2360,9 +2360,6 @@ fn run<'w, 's>(
     }
 }
 
-/// Whether the world answered a `create` step's request since it was sent:
-/// done once it created the character, and the step's failure when it
-/// refused it.
 /// The value this selection's generation sends for the script's starting
 /// city. Scripts name the city by its Titanium choice number; a generation
 /// that sends its own value for the same city (the Mac-era start-zone IDs)
@@ -2390,6 +2387,9 @@ fn start_zone_for(
         .map_or(character.start_zone, |city| city.start_zone)
 }
 
+/// Whether the world answered a `create` step's request since it was sent:
+/// done once it created the character, and the step's failure when it
+/// refused it.
 fn answered(
     world: &eq_client_core::world::ClientWorld,
     before: Option<u64>,

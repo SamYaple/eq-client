@@ -721,8 +721,6 @@ fn eq_directory(
     (directory, started_in)
 }
 
-/// Startup problems print to stderr before the viewer exists; once it
-/// runs, the session logs through `tracing` like the viewer.
 /// Stops a session whose installation is clearly another client
 /// generation's than its server needs, since it would read the wrong files;
 /// one it can't tell gets a warning and runs. A viewer with no server only
@@ -856,6 +854,8 @@ fn restore_packs(arguments: &mut Arguments, directory: &Path, settings: Option<&
     }
 }
 
+/// Startup problems print to stderr before the viewer exists; once it
+/// runs, the session logs through `tracing` like the viewer.
 fn main() {
     // Before anything prints or opens a file.
     #[cfg(windows)]

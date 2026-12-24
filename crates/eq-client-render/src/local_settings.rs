@@ -111,9 +111,6 @@ const TINTING_USAGE: [(u32, &str); 2] = [
 const TINTING_ON: (u32, &str) = (6773, "Proper tinting is on.");
 const TINTING_OFF: (u32, &str) = (6774, "Proper tinting is off.");
 
-/// Opens an address in the system's browser, off the frame thread, as the
-/// program's `ShellExecuteA` "open" does; a failure is only logged, as
-/// the program says nothing of it.
 /// Whether `/url` opens an address: only a web address, `http://` or
 /// `https://`, whatever its case. The program hands any string to the
 /// system's shell (`ShellExecuteA`, 0x42e25e), which would also run a
@@ -124,6 +121,9 @@ pub(crate) fn opens(address: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// Opens an address in the system's browser, off the frame thread, as the
+/// program's `ShellExecuteA` "open" does; a failure is only logged, as
+/// the program says nothing of it.
 fn browse(address: String) {
     use bevy::tasks::{IoTaskPool, TaskPool};
     if !opens(&address) {

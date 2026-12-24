@@ -1712,8 +1712,6 @@ impl ClientWorld {
         changes
     }
 
-    /// Who a spawn ID names in a death: the player, a spawn by the name
-    /// players see, or no one the player can name.
     /// News of a duel: a challenge with no question to answer, a duel the
     /// player is part of beginning, or a TAKP client turning the player's
     /// down. A challenge the session asks about comes as its question
@@ -1856,6 +1854,8 @@ impl ClientWorld {
         Some(YellBearing::between(own, yeller))
     }
 
+    /// Who a spawn ID names in a death: the player, a spawn by the name
+    /// players see, or no one the player can name.
     fn party(&self, spawn_id: u32) -> Party {
         if self
             .player

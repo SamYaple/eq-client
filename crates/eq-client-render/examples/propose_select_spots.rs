@@ -135,8 +135,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Checks each listed zone the installation has (or those named), printing
-/// one line each; whether any was flagged or unknown.
 /// The generation `--client` names, given once.
 fn client_named(already: Option<InstalledClient>, name: Option<String>) -> Result<InstalledClient> {
     if already.is_some() {
@@ -166,6 +164,8 @@ fn installed_client(
     }
 }
 
+/// Checks each listed zone the installation has (or those named), printing
+/// one line each; whether any was flagged or unknown.
 fn check_spots(
     directory: &std::path::Path,
     settings: Option<&std::path::Path>,

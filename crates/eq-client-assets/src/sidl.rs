@@ -1105,8 +1105,6 @@ impl Library {
             .clone()
     }
 
-    /// What a screen or page lists as its pieces, in drawing order. A piece
-    /// may name its kind first, as `Page:IW_InvPage` does.
     /// A spell gem, with the skin's gem icons (`A_SpellGems`).
     fn spell_gem(&self, node: roxmltree::Node<'_, '_>, area: Area) -> SpellGem {
         let look = child(node, "SpellGemDrawTemplate");
@@ -1129,6 +1127,8 @@ impl Library {
         }
     }
 
+    /// What a screen or page lists as its pieces, in drawing order. A piece
+    /// may name its kind first, as `Page:IW_InvPage` does.
     fn pieces(
         &self,
         node: roxmltree::Node<'_, '_>,

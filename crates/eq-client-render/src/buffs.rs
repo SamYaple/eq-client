@@ -410,7 +410,6 @@ pub(super) fn update(
     content(&mut commands, body, buffs, online.world().buffs());
 }
 
-/// Builds icons from occupied server slots without renumbering holes.
 /// The own list's order: received and modelled buffs together in slot
 /// order, as the program holds them, a modelled one by its spell; then
 /// those without a slot, as they landed.
@@ -434,6 +433,7 @@ pub(crate) fn drawn_order(
     (slotted, unslotted)
 }
 
+/// Builds icons from occupied server slots without renumbering holes.
 fn content(
     commands: &mut Commands,
     body: Entity,

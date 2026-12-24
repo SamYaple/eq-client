@@ -1409,7 +1409,6 @@ pub(super) fn accept_now(app: &mut App, request: &Stamped<MovementRequest>) {
     controls.resolve_water_entry(false);
 }
 
-/// A deep pool of one Titanium region kind, its surface at 0.
 /// The way an EQ heading faces, level, in render axes.
 fn heading_ahead(heading: f32) -> Vec3 {
     let radians = eq_client_core::render_heading(heading);
@@ -1435,6 +1434,7 @@ fn kind_world(
         .with_swim_origin(3.75)
 }
 
+/// A deep pool of one Titanium region kind, its surface at 0.
 fn kind_pool(kind: eq_client_assets::regions::RegionKind) -> CollisionWorld {
     kind_world(flat_surface(-60.0), kind)
 }

@@ -219,8 +219,6 @@ fn movement_liquid(liquid: eq_client_assets::regions::Liquid) -> eq_client_core:
     }
 }
 
-/// Includes solid terrain and transformed object geometry, including hidden boundaries,
-/// and the zone's water and lava.
 /// A zone's solid geometry as movement and the camera meet it: its own
 /// collision with its placed objects', and its water and lava; None where
 /// it has none that can be built. For tools that weigh a zone's shape, such

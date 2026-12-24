@@ -668,7 +668,6 @@ impl CollisionWorld {
             )
     }
 
-    /// The zone and the obstacles that stop the player walking.
     /// This world without the walls of each door the body at `feet`
     /// overlaps, if any, so the player can walk out rather than be held in
     /// every direction. Its floor still holds them up: the capsule rides
@@ -723,6 +722,7 @@ impl CollisionWorld {
         })
     }
 
+    /// The zone and the obstacles that stop the player walking.
     fn wall_meshes(&self) -> impl Iterator<Item = Surface<'_>> {
         self.labelled_wall_meshes().map(|(_, surface)| surface)
     }
