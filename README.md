@@ -235,8 +235,10 @@ lists every crate and what it owns. Wire formats and server policies live in
 dependency by Git revision in the committed lockfile, so no sibling checkout is
 needed.
 
-See the [architecture contracts](ARCHITECTURE.md) for module ownership and the
-[development guide](docs/development.md) for local Windows validation commands.
+Before you send a change, read [AGENTS.md](AGENTS.md), also if a coding agent
+writes it for you. See the [architecture contracts](ARCHITECTURE.md) for module
+ownership and the [development guide](docs/development.md) for local Windows
+validation commands.
 Pull requests run Format and Docs automatically. The manual CI workflow runs
 strict Clippy and workspace tests on the selected platform.
 
