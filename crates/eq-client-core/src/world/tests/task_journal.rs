@@ -167,3 +167,16 @@ fn a_finished_tasks_steps_belong_to_the_list_they_were_asked_about() {
     assert!(world.task_journal().history(0).is_none());
     assert_eq!(world.task_journal().listed(), 2);
 }
+
+#[test]
+fn the_journal_lasts_through_a_refused_transfer_and_not_into_another_zone() {
+    let mut world = admitted();
+    game(&mut world, answer(1, describe(1, SLOT, 7)));
+    game(&mut world, transfer_offered());
+    connection(&mut world, false, false);
+    game(&mut world, transfer_refused(1));
+    connection(&mut world, true, false);
+    assert_eq!(held(&world), [(1, 7, 0)]);
+    game(&mut world, entered(2));
+    assert_eq!(held(&world), []);
+}
