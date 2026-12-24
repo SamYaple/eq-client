@@ -1,0 +1,2 @@
+fixes:
+  - A scripted walk can now step aside to board a lift if it stopped behind a post.

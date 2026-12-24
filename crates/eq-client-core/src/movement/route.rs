@@ -1312,6 +1312,16 @@ impl Route {
         if self.unreachable {
             return RouteStep::Unreachable;
         }
+        self.follow_waypoints(world, (feet, falling), goal)
+    }
+
+    /// With the path chosen, check the next crossing against the current scene.
+    fn follow_waypoints(
+        &mut self,
+        world: &CollisionWorld,
+        (feet, falling): (Vec3, bool),
+        goal: Vec3,
+    ) -> RouteStep {
         self.advance_waypoints(world, feet, falling);
         if let Some(beside) = self.way_off(world, feet, falling) {
             return RouteStep::Toward(beside);
@@ -1334,15 +1344,15 @@ impl Route {
             {
                 return RouteStep::Lift(*end);
             }
-            // A step onto a lift that doesn't stand there yet, whose floor can
-            // lie near enough the ground's that a walk passes without it, or
-            // off one that isn't level with where it is left.
-            (Some(next), Some(Some(passage @ (Passage::Board(end) | Passage::Alight(end)))))
+            (Some(next), Some(Some(Passage::Board(end)))) if !falling => {
+                let Some(approach) = self.board_from(world, feet, *next, *end) else {
+                    return RouteStep::Lift(*end);
+                };
+                approach
+            }
+            (Some(next), Some(Some(Passage::Alight(end))))
                 if !falling
-                    && (matches!(passage, Passage::Board(_))
-                        && world.ground_door(*next, ABOARD, ABOARD) != Some(end.id)
-                        || walk(*next)
-                            .is_none_or(|at| (at.y - next.y).abs() > MAX_GROUNDED_STEP)) =>
+                    && walk(*next).is_none_or(|at| (at.y - next.y).abs() > MAX_GROUNDED_STEP) =>
             {
                 return RouteStep::Lift(*end);
             }
@@ -1367,6 +1377,49 @@ impl Route {
             (None, _) => return RouteStep::Arrived,
         };
         self.onward(world, (feet, falling), toward)
+    }
+
+    /// A stride can end near the planned waiting spot but behind a post.
+    /// Once the deck is here, try the original approach if it is still clear.
+    fn board_from(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        board: Vec3,
+        end: LiftEnd,
+    ) -> Option<Vec3> {
+        let on_lift = |at| world.ground_door(at, ABOARD, ABOARD) == Some(end.id);
+        if !on_lift(board) {
+            return None;
+        }
+        let walks = |from: Vec3, to: Vec3| {
+            path::walk(world, from, to.xz(), self.low_height())
+                .is_some_and(|at| (at.y - to.y).abs() <= MAX_GROUNDED_STEP)
+        };
+        let fits = |from: Vec3, to: Vec3| self.fits(world, from, (to - from).with_y(0.0));
+        let direct = walks(feet, board);
+        if on_lift(feet) || direct && fits(feet, board) {
+            return direct.then_some(board);
+        }
+        self.lifts
+            .rides()
+            .filter(|ride| ride.from == end && ride.board == board)
+            .map(|ride| ride.wait)
+            .find(|&wait| {
+                let aside = flat(wait - feet);
+                aside > path::LANDING
+                    && aside <= STRIDE_PROBE
+                    && walks(feet, wait)
+                    && fits(feet, wait)
+                    && walks(wait, board)
+                    // Prefer a detour over a walkable line only if both legs fit.
+                    // With no direct walk, return to the clear waiting spot and
+                    // let ordinary boarding handle a slide from there.
+                    && (!direct || fits(wait, board))
+            })
+            // Without a better approach, retain the ordinary walk and its
+            // collision response. A level sphere sweep cannot predict a step up.
+            .or(direct.then_some(board))
     }
 
     /// On toward this place, or first through the door or over the drawbridge
@@ -1826,8 +1879,13 @@ impl Route {
         /// the route still holds to is above or below them.
         const AT: f32 = 0.25;
         let on_foot = |passage: &Option<Passage>| passage.is_none();
-        // Off a ladder as well: the way up it ended with the waypoint before.
         let first = self.crossings.front();
+        // A step back to the lift's approach must stop there to turn onto the deck.
+        if matches!(first, Some(Some(Passage::Board(_)))) && self.waypoints.front() != Some(&toward)
+        {
+            return Some(toward);
+        }
+        // Off a ladder as well: the way up it ended with the waypoint before.
         let off = first == Some(&Some(Passage::Ladder)) && self.crossings.get(1) != first;
         let turns = match self.crossings.get(1) {
             // Into the water a stride goes on past the edge, where that is

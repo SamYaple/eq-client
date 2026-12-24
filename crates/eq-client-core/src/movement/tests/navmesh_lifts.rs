@@ -111,6 +111,76 @@ const GROUND: Vec3 = Vec3::new(20.0, 0.0, 40.0);
 const PLATFORM: Vec3 = Vec3::new(90.0, TRAVEL, 5.0);
 
 #[test]
+fn a_post_between_the_walker_and_the_lift_calls_for_a_step_aside() {
+    let scene = Scene::new();
+    let links = scene.lifts();
+    let ride = links.rides().find(|ride| !ride.from.open).unwrap();
+    let (wait, board) = (ride.wait, ride.board);
+    let across = (board - wait).cross(Vec3::Y).normalize();
+    let feet = wait + across * 1.4;
+    let away = scene.at(TRAVEL);
+    let mut route = scene.route(wait, PLATFORM);
+    let step = |route: &mut Route, world: &CollisionWorld, at| {
+        route.next(world, at, PLATFORM, 4096, Duration::ZERO)
+    };
+    for _ in 0..100 {
+        if step(&mut route, &away, wait) != RouteStep::Searching {
+            break;
+        }
+    }
+    assert_eq!(step(&mut route, &away, feet), RouteStep::Lift(ride.from));
+    let with_posts = |posts: &[Vec3]| {
+        let mut triangles = lift_triangles(DECK, 0.0);
+        for post in posts {
+            triangles.extend(block(
+                [post.x - 0.15, 0.0, post.z - 0.15],
+                [post.x + 0.15, 10.0, post.z + 0.15],
+            ));
+        }
+        let mut world = scene.world.clone();
+        world.set_door_obstacles(vec![(ID, Arc::new(CollisionMesh::new(triangles).unwrap()))]);
+        world
+    };
+    // The narrow walk can clear a post where the walker's own body cannot.
+    let body = crate::movement::BodySphere::new(1.8, 3.0, 1.9).unwrap();
+    let beside = wait + (board - wait).with_y(0.0).normalize() * 2.3 + across * 2.15;
+    let wide = with_posts(&[beside]);
+    assert!(path::walk(&wide, feet, board.xz(), HEIGHT).is_some());
+    let sphere = wide.clone().with_body_sphere(Some(body));
+    let fits = |from: Vec3, to: Vec3| {
+        sphere
+            .body_segment(from, (to - from).with_y(0.0), HEIGHT)
+            .is_some_and(|at| at.xz().distance(to.xz()) <= 0.5)
+    };
+    assert!(!fits(feet, board), "{feet} {wait} {board} {beside}");
+    assert!(fits(feet, wait) && fits(wait, board));
+    assert_eq!(step(&mut route, &wide, feet), RouteStep::Toward(board));
+    route.walks_as(Some(body), Vec::new());
+    assert_eq!(step(&mut route, &wide, feet), RouteStep::Toward(wait));
+    route.walks_as(None, Vec::new());
+
+    // A post across each line leaves no way onto the deck.
+    let post = feet.lerp(board, 0.3);
+    let blocked = with_posts(&[post, wait.lerp(board, 0.3)]);
+    assert!(path::walk(&blocked, wait, board.xz(), HEIGHT).is_none());
+    assert_eq!(step(&mut route, &blocked, feet), RouteStep::Lift(ride.from));
+
+    // With just the nearer post the planned approach is still clear.
+    let here = with_posts(&[post]);
+    assert!(
+        path::walk(&here, feet, board.xz(), HEIGHT).is_none(),
+        "{feet} {wait} {board}"
+    );
+    assert!(path::walk(&here, feet, wait.xz(), HEIGHT).is_some());
+    assert!(path::walk(&here, wait, board.xz(), HEIGHT).is_some());
+    assert_eq!(step(&mut route, &here, feet), RouteStep::Toward(wait));
+    assert!(route.can_advance_facing(&here, feet, wait, (-across.x).atan2(-across.z)));
+    assert_eq!(route.stride_end(&here, feet, wait, None), Some(wait));
+    assert_eq!(step(&mut route, &here, wait), RouteStep::Toward(board));
+    assert_eq!(step(&mut route, &here, board), RouteStep::Lift(ride.to()));
+}
+
+#[test]
 fn a_lift_is_got_on_and_off_where_its_deck_really_stands() {
     let scene = Scene::new();
     let links = scene.links(&[]);
@@ -693,4 +763,56 @@ fn a_step_down_off_a_lift_is_no_deeper_than_the_walker_takes() {
         panic!("{way:?}")
     };
     assert_ne!(stands, landing);
+}
+
+#[test]
+fn a_clear_step_back_remains_possible_when_the_body_will_slide_on_board() {
+    let scene = Scene::new();
+    let links = scene.lifts();
+    let ride = links.rides().find(|ride| !ride.from.open).unwrap();
+    let (wait, board) = (ride.wait, ride.board);
+    let ahead = (board - wait).with_y(0.0).normalize();
+    let across = ahead.cross(Vec3::Y);
+    let feet = wait + ahead * 0.86 + across * 0.75;
+    let post = feet.lerp(board, 0.26) + across * 0.35;
+    let mut triangles = zone_triangles();
+    triangles.extend(block(
+        [post.x - 0.15, 0.0, post.z - 0.15],
+        [post.x + 0.15, 10.0, post.z + 0.15],
+    ));
+    let mut world = CollisionWorld::new(triangles).unwrap();
+    let deck = CollisionMesh::new(lift_triangles(DECK, 0.0)).unwrap();
+    world.set_door_obstacles(vec![(ID, Arc::new(deck))]);
+    let body = crate::movement::BodySphere::new(1.78, 3.75, 1.9).unwrap();
+    let sphere = world.clone().with_body_sphere(Some(body));
+    let fits = |from: Vec3, to: Vec3| {
+        sphere
+            .body_segment(from, (to - from).with_y(0.0), HEIGHT)
+            .is_some_and(|at| at.xz().distance(to.xz()) <= 0.5)
+    };
+    assert!(
+        path::walk(&world, feet, board.xz(), HEIGHT).is_none(),
+        "{feet} {board} {post}"
+    );
+    assert!(path::walk(&world, feet, wait.xz(), HEIGHT).is_some());
+    assert!(fits(feet, wait));
+    assert!(path::walk(&world, wait, board.xz(), HEIGHT).is_some());
+    assert!(!fits(wait, board));
+
+    let away = scene.at(TRAVEL);
+    let mut route = scene.route(wait, PLATFORM);
+    route.walks_as(Some(body), Vec::new());
+    let step = |route: &mut Route, world: &CollisionWorld, at| {
+        route.next(world, at, PLATFORM, 4096, Duration::ZERO)
+    };
+    for _ in 0..100 {
+        if step(&mut route, &away, wait) != RouteStep::Searching {
+            break;
+        }
+    }
+    assert_eq!(step(&mut route, &away, feet), RouteStep::Lift(ride.from));
+    assert_eq!(step(&mut route, &world, feet), RouteStep::Toward(wait));
+    assert_eq!(route.stride_end(&world, feet, wait, None), Some(wait));
+    assert_eq!(step(&mut route, &world, wait), RouteStep::Toward(board));
+    assert_eq!(step(&mut route, &world, board), RouteStep::Lift(ride.to()));
 }
