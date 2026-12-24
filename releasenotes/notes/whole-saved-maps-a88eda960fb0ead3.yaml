@@ -1,0 +1,2 @@
+fixes:
+  - "A crash or a full disk while a map is being saved no longer cuts off your map files."
