@@ -47,7 +47,7 @@ pub struct SlotPlacement {
 }
 
 /// A rectangle in a window's pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
     /// Left edge.
     pub x: f32,

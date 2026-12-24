@@ -10,7 +10,7 @@ use eq_client_core::{
     world::{ClientWorld, Reset},
 };
 use eq_client_state::ask;
-use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
+use std::{collections::BTreeMap, time::Instant};
 
 type Gems = [Option<u32>; 8];
 pub(crate) type AdmissionGems = (u64, Gems);
@@ -76,8 +76,8 @@ impl Sets {
         self.store.profile.as_ref().map(|profile| {
             format!(
                 "spell-sets-v1-{}-{}.txt",
-                byte_hex(&profile.world),
-                byte_hex(&profile.character)
+                profile_files::hex(&profile.world),
+                profile_files::hex(&profile.character)
             )
         })
     }
@@ -110,15 +110,6 @@ impl Sets {
         }
         Ok(name.to_owned())
     }
-}
-
-/// Use exact, separately delimited components on case-insensitive filesystems.
-fn byte_hex(text: &str) -> String {
-    let mut hex = String::with_capacity(text.len() * 2);
-    for byte in text.bytes() {
-        write!(hex, "{byte:02x}").expect("writing to a String succeeds");
-    }
-    hex
 }
 
 /// Keep the last layout visible in the old admission, even when the next

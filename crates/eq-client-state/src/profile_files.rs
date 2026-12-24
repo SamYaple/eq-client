@@ -111,20 +111,22 @@ pub fn name(prefix: &str, shared: &str, profile: Option<&CharacterProfile>) -> S
 /// Collision-free profile names for files containing profile-scoped identities.
 /// A dot separates this namespace from the older sanitizer's filenames.
 pub fn exact_name(prefix: &str, profile: &CharacterProfile) -> String {
+    format!(
+        "{prefix}.v2-{}-{}.txt",
+        hex(&profile.world),
+        hex(&profile.character)
+    )
+}
+
+/// The text's bytes in hexadecimal: a part of a file name that differs for
+/// any two texts, also where names differing only in case are the same.
+pub fn hex(text: &str) -> String {
     use std::fmt::Write as _;
-
-    fn append_hex(out: &mut String, text: &str) {
-        for byte in text.bytes() {
-            let _ = write!(out, "{byte:02x}");
-        }
+    let mut hex = String::with_capacity(text.len() * 2);
+    for byte in text.bytes() {
+        let _ = write!(hex, "{byte:02x}");
     }
-
-    let mut name = format!("{prefix}.v2-");
-    append_hex(&mut name, &profile.world);
-    name.push('-');
-    append_hex(&mut name, &profile.character);
-    name.push_str(".txt");
-    name
+    hex
 }
 
 /// How an owner names its files, and how it tells its format's versions

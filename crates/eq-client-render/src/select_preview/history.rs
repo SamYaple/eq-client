@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use eq_client_core::{PlayerState, WorldPosition, outfit::Appearance};
 use std::{
     collections::BTreeMap,
-    fmt::Write as _,
     time::{Duration, Instant},
 };
 
@@ -204,10 +203,7 @@ impl History {
                 let mut directory = root.join(FOLDER);
                 // Exact bytes, split into ordinary path components. No sanitizer
                 // collisions, process-dependent hashes, or account-wide fallback.
-                let mut hex = String::new();
-                for byte in key.0.bytes() {
-                    let _ = write!(hex, "{byte:02x}");
-                }
+                let hex = profile_files::hex(&key.0);
                 for part in hex.as_bytes().chunks(96) {
                     directory.push(std::str::from_utf8(part).expect("hex is ASCII"));
                 }

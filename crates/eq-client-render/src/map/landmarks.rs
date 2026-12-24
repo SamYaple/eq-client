@@ -90,11 +90,7 @@ fn map_at([x, y, _]: [f32; 3]) -> Vec2 {
 }
 
 fn file_name(profile: &CharacterProfile, zone: &str) -> String {
-    use std::fmt::Write as _;
-    let mut prefix = String::from("map-landmarks-");
-    for byte in zone.bytes() {
-        let _ = write!(prefix, "{byte:02x}");
-    }
+    let prefix = format!("map-landmarks-{}", profile_files::hex(zone));
     profile_files::exact_name(&prefix, profile)
 }
 

@@ -917,14 +917,8 @@ impl Library {
             title: text_of(screen, "Text").map(str::to_owned),
             title_color: color(screen, "TextColor"),
             font: number(screen, "Font"),
-            area: area(screen).unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            }),
-            template: text_of(screen, "DrawTemplate")
-                .and_then(|template| local.templates.get(template).cloned()),
+            area: area(screen).unwrap_or_default(),
+            template: local.template_of(screen),
             title_bar: flag(screen, "Style_Titlebar").then(|| TitleBar {
                 close_box: flag(screen, "Style_Closebox"),
                 minimize_box: flag(screen, "Style_Minimizebox"),
@@ -1186,14 +1180,7 @@ impl Library {
     }
 
     fn button(&self, node: roxmltree::Node<'_, '_>) -> Element {
-        let at = || {
-            area(node).unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            })
-        };
+        let at = || area(node).unwrap_or_default();
         let look = child(node, "ButtonDrawTemplate");
         Element::Button(Button {
             id: text_of(node, "ScreenID").map(str::to_owned),
@@ -1240,8 +1227,7 @@ impl Library {
                     name: name.to_owned(),
                     title: text_of(*page, "TabText").map(str::to_owned),
                     area: area(*page),
-                    template: text_of(*page, "DrawTemplate")
-                        .and_then(|template| self.templates.get(template).cloned()),
+                    template: self.template_of(*page),
                     pieces: self.pieces(*page, elements, depth + 1),
                     icon: [
                         self.piece(text_of(*page, "TabIcon")),
@@ -1257,16 +1243,14 @@ impl Library {
             .collect()
     }
 
+    /// The window chrome an element names, if the skin has it.
+    fn template_of(&self, node: roxmltree::Node<'_, '_>) -> Option<WindowTemplate> {
+        self.templates.get(text_of(node, "DrawTemplate")?).cloned()
+    }
+
     /// A gauge: a bar showing a fraction, with its text.
     fn gauge(&self, node: roxmltree::Node<'_, '_>) -> Element {
-        let at = || {
-            area(node).unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            })
-        };
+        let at = || area(node).unwrap_or_default();
         let look = child(node, "GaugeDrawTemplate");
         let part = |name: &str| self.piece(look.and_then(|look| text_of(look, name)));
         Element::Gauge(Gauge {
@@ -1297,18 +1281,8 @@ impl Library {
 
     /// A slider, a drop-down or a list.
     fn control(&self, node: roxmltree::Node<'_, '_>) -> Element {
-        let at = || {
-            area(node).unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            })
-        };
+        let at = || area(node).unwrap_or_default();
         let id = || text_of(node, "ScreenID").map(str::to_owned);
-        let template = || {
-            text_of(node, "DrawTemplate").and_then(|template| self.templates.get(template).cloned())
-        };
         match node.tag_name().name() {
             "Slider" => Element::Slider(Slider {
                 id: id(),
@@ -1321,7 +1295,7 @@ impl Library {
                 id: id(),
                 area: at(),
                 anchors: flag(node, "AutoStretch").then(|| anchors(node)),
-                template: template(),
+                template: self.template_of(node),
                 button: text_of(node, "Button")
                     .and_then(|button| self.buttons.get(button).cloned())
                     .unwrap_or_default(),
@@ -1337,7 +1311,7 @@ impl Library {
                 id: id(),
                 area: area(node),
                 anchors: flag(node, "AutoStretch").then(|| anchors(node)),
-                template: template(),
+                template: self.template_of(node),
                 columns: node
                     .children()
                     .filter(|child| child.has_tag_name("Columns"))
@@ -1386,14 +1360,7 @@ impl Library {
         elements: &HashMap<&str, roxmltree::Node<'_, '_>>,
         depth: u8,
     ) -> Element {
-        let at = || {
-            area(node).unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            })
-        };
+        let at = || area(node).unwrap_or_default();
         match node.tag_name().name() {
             "Gauge" => self.gauge(node),
             // Words the skin writes, or the client fills: StaticText is how
@@ -1440,8 +1407,7 @@ impl Library {
                 name: node.attribute("item").unwrap_or_default().to_owned(),
                 area: at(),
                 anchors: flag(node, "AutoStretch").then(|| anchors(node)),
-                template: text_of(node, "DrawTemplate")
-                    .and_then(|template| self.templates.get(template).cloned()),
+                template: self.template_of(node),
                 border: flag(node, "Style_Border"),
                 tooltip: text_of(node, "TooltipReference").map(str::to_owned),
                 pieces: if depth < 4 {
@@ -1455,8 +1421,7 @@ impl Library {
                 name: node.attribute("item").unwrap_or_default().to_owned(),
                 area: at(),
                 anchors: flag(node, "AutoStretch").then(|| anchors(node)),
-                template: text_of(node, "DrawTemplate")
-                    .and_then(|template| self.templates.get(template).cloned()),
+                template: self.template_of(node),
                 border: flag(node, "Style_Border"),
                 tooltip: text_of(node, "TooltipReference").map(str::to_owned),
                 pieces: stacked(

@@ -1494,13 +1494,16 @@ pub fn model_key(name: &str) -> String {
 /// Reads the WLD solid-face flags independently of visible material batches,
 /// in the renderer's frame with the same winding as the drawn triangles.
 fn mesh_collision(mesh: &libeq::wld::Mesh<'_>) -> Vec<[[f32; 3]; 3]> {
+    solid_triangles(&placed_positions(mesh), &mesh.collision_indices())
+}
+
+/// A mesh's vertices, moved from its own centre to where the model has them.
+fn placed_positions(mesh: &libeq::wld::Mesh<'_>) -> Vec<[f32; 3]> {
     let center = mesh.center();
-    let positions: Vec<[f32; 3]> = mesh
-        .positions()
+    mesh.positions()
         .into_iter()
         .map(|p| [p[0] + center.0, p[1] + center.1, p[2] + center.2])
-        .collect();
-    solid_triangles(&positions, &mesh.collision_indices())
+        .collect()
 }
 
 /// A one-mesh model's solid triangles, as (where the zone places it, kept
@@ -1516,13 +1519,7 @@ fn placed_collision(mesh: &libeq::wld::Mesh<'_>, no_hit: bool) -> (Triangles, Tr
 
 /// A placed object's or door's solid triangles, by [`object_solid_faces`].
 fn object_collision(mesh: &libeq::wld::Mesh<'_>) -> Vec<[[f32; 3]; 3]> {
-    let center = mesh.center();
-    let positions: Vec<[f32; 3]> = mesh
-        .positions()
-        .into_iter()
-        .map(|p| [p[0] + center.0, p[1] + center.1, p[2] + center.2])
-        .collect();
-    solid_triangles(&positions, &object_solid_faces(mesh))
+    solid_triangles(&placed_positions(mesh), &object_solid_faces(mesh))
 }
 
 /// The vertices of the faces a placed actor (a door or an object) collides
