@@ -73,6 +73,8 @@ pub(crate) struct OutputPlugin;
 
 impl Plugin for OutputPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(test)]
+        tests::keep_the_devices();
         app.init_asset::<AudioSource>()
             .init_asset::<super::SpatialSound>()
             .init_asset::<crate::zone_audio::MidiMusic>();
