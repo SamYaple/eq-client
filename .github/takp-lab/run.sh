@@ -16,7 +16,12 @@ for i in 1 2 3 4 5 6; do ./zone > logs/out-zone$i.txt 2>&1 & done
 sleep 12
 pgrep -a 'loginserver|world|zone|ucs|queryserv'
 echo "== the driver"
-timeout 1500 ./takp-lab > logs/driver.txt 2>&1; echo "driver: $?"
+if [ "$PART" = whole ]; then
+  LAB_PREPARE=1 ./takp-lab > logs/prepare.txt 2>&1; echo "prepared: $?"; cut -c1-300 logs/prepare.txt
+  timeout 1500 ./live plays_a_private_server --ignored --nocapture --test-threads=1 > logs/driver.txt 2>&1; echo "whole client: $?"
+else
+  timeout 1500 ./takp-lab > logs/driver.txt 2>&1; echo "driver: $?"
+fi
 cut -c1-420 logs/driver.txt
 sleep 2
 pgrep -a 'loginserver|world|zone|ucs|queryserv'

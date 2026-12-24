@@ -10,6 +10,10 @@ jobs:
   lab:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [driver, whole]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -21,6 +25,7 @@ jobs:
       SERVER: c905527b09e5681e77b209fadaf12531e13e7cde
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -29,6 +34,14 @@ jobs:
         run: |
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
           test -x target/release/takp-lab
+      - name: The whole client
+        if: matrix.part == 'whole'
+        run: |
+          apt-get update -q > /dev/null; apt-get install -y -q --no-install-recommends pkg-config libasound2-dev python3 > /dev/null 2>&1
+          args="--config profile.dev.opt-level=1 --config profile.dev.debug=0 --config profile.test.debug=0 -p eq-client-render --lib"
+          cargo test -q $args --no-run 2>&1 | tail -60; echo "build: ${PIPESTATUS[0]}"
+          cargo test $args --no-run --message-format=json 2>/dev/null | grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 > /tmp/live-path
+          cat /tmp/live-path; test -s /tmp/live-path && cp "$(cat /tmp/live-path)" target/live
       - name: The server's sources
         uses: actions/checkout@v7.0.1
         with:
@@ -97,7 +110,13 @@ jobs:
           git -C Maps sparse-checkout set --no-cone '/qeynos*' '/qcat*' '/freport*' '/ecommons*' '/nro*' '/arena*' '/bazaar*' '/poknowledge*' '/nexus*'
           ls Maps | wc -l
           cp "$GITHUB_WORKSPACE"/.github/takp-lab/run.sh .
-          LAB_SECONDS=420 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          if [ "$PART" = whole ]; then
+            cp "$GITHUB_WORKSPACE"/target/live .
+            python3 "$GITHUB_WORKSPACE"/.github/takp-lab/skin.py /srv/lab/skin
+            LAB_ALONE=4 LIVE_SKIN=/srv/lab/skin LIVE_NAMES=Labwara,Labcleri,Labpala,Labrange LIVE_SECONDS=420 LIVE_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          else
+            LAB_SECONDS=420 LAB_SEED=2 unshare --net bash ./run.sh /srv/lab 2>&1
+          fi
           exit 0
       - name: What the server said
         if: always()

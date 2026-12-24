@@ -727,6 +727,8 @@ fn main() {
     println!("[{:8.3}] playing {seconds} s with seed {seed}", clock());
     let table = Arc::new(goods::table());
     println!("{} items to choose from", table.len());
+    // Only makes the characters, for the whole client to play.
+    let prepare = std::env::var_os("LAB_PREPARE").is_some();
     let end = Instant::now() + Duration::from_secs(seconds);
     let report = Arc::new(Mutex::new(Vec::new()));
     let cast = |at: usize, table| {
@@ -759,6 +761,13 @@ fn main() {
         );
         report.lock().unwrap().push(lines.join("\n"));
     };
+    if prepare {
+        for at in 1..=alone.min(CAST.len() - 1) {
+            let mut actor = cast(at, table.as_slice());
+            println!("{} prepared: {:?}", actor.name, actor.prepare());
+        }
+        return;
+    }
     std::thread::scope(|scope| {
         let (table, cast, told) = (&table, &cast, &told);
         let (helper, asks) = channel();
