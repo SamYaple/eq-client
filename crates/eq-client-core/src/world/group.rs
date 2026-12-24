@@ -259,8 +259,10 @@ impl Groups {
                 id: Some(id),
                 ..
             } => {
-                // The session holds one back while an accepted one may
-                // still come to something.
+                // The session holds others back for 10 seconds after an
+                // accepted one, or until it comes to something. The Titanium
+                // program seems to have no limit there (labelled departure
+                // `group-join-limit`).
                 if !named(player, invited) || self.group.is_some() || self.invitation.is_some() {
                     None
                 } else {
