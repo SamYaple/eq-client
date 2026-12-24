@@ -1819,6 +1819,69 @@ fn a_ladder_gives_a_climber_longer_than_a_floor_gives_a_walker() {
 }
 
 #[test]
+fn a_walk_keeps_a_corner_when_turning_early_would_clip_a_post() {
+    let mut ground = quad(
+        [-100.0, 0.0, -100.0],
+        [-100.0, 0.0, 100.0],
+        [100.0, 0.0, 100.0],
+        [100.0, 0.0, -100.0],
+    )
+    .to_vec();
+    let (centre_x, centre_z, radius) = (0.4, 0.5, 0.3);
+    let sides = [
+        (centre_x - radius, centre_z - radius),
+        (centre_x - radius, centre_z + radius),
+        (centre_x + radius, centre_z + radius),
+        (centre_x + radius, centre_z - radius),
+        (centre_x - radius, centre_z - radius),
+    ];
+    for pair in sides.windows(2) {
+        let ((a, b), (c, d)) = (pair[0], pair[1]);
+        ground.extend(quad([a, 0.0, b], [a, 10.0, b], [c, 10.0, d], [c, 0.0, d]));
+    }
+    let world = CollisionWorld::new(ground).unwrap();
+    let body = crate::movement::BodySphere::new(1.8, 3.0, 1.9).unwrap();
+    let measured = world.clone().with_body_sphere(Some(body));
+    let walk = |from: Vec3, to: Vec3| {
+        measured
+            .body_segment(from, (to - from).with_y(0.0), 6.0)
+            .unwrap()
+    };
+    // Two ordinary legs from the grid search. Both have room for the walker.
+    let prev = Vec3::X * -2.0;
+    let corner = Vec3::Z * -2.0;
+    let next = corner + Vec3::X * 6.0;
+    let goal = Vec3::X * 12.0;
+    for short in [0.6, 1.4] {
+        let mut route = planned(goal, &[(corner, None), (next, None), (goal, None)]);
+        route.walks_as(Some(body), Vec::new());
+        let step = |route: &mut Route, at: Vec3, ms| {
+            route.next(&world, at, goal, 100, Duration::from_millis(ms))
+        };
+        assert_eq!(step(&mut route, prev, 100), RouteStep::Toward(corner));
+        let feet = walk(prev, corner + (prev - corner).normalize() * short);
+        assert!(flat(feet - corner) < FINAL_REACH, "{short} {feet} {corner}");
+        // The path fits the body via the corner, even when a direct turn does not.
+        let turn = walk(feet, corner);
+        assert!(flat(turn - corner) < 0.01);
+        assert!(flat(walk(turn, next) - next) < 0.01);
+        if short < 1.0 {
+            assert!(flat(walk(feet, next) - next) < 0.01);
+            assert_eq!(step(&mut route, feet, 200), RouteStep::Toward(next));
+        } else {
+            assert!(flat(walk(feet, next) - next) > 1.0);
+            assert_eq!(step(&mut route, feet, 200), RouteStep::Toward(corner));
+            assert_eq!(route.stride_end(&world, feet, corner, None), Some(corner));
+            assert_eq!(
+                route.stride_end(&world, feet, corner, Some(4.0)),
+                Some(corner)
+            );
+            assert_eq!(step(&mut route, turn, 300), RouteStep::Toward(next));
+        }
+    }
+}
+
+#[test]
 fn a_walker_leaves_a_ladder_s_side_before_the_way_turns_past_it() {
     // The ladder stands to the east, and the way goes on to the south-east.
     let mut ground = solid([-30.0, -1.0, -30.0], [30.0, 0.0, 30.0]);

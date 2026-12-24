@@ -1547,7 +1547,8 @@ impl Route {
                     flat(waypoint - feet) <= WAYPOINT_REACH
                         && waypoint.y - feet.y <= MAX_GROUNDED_STEP
                 } else {
-                    near(FINAL_REACH) || crossed()
+                    (near(FINAL_REACH) || crossed())
+                        && (passage.is_some() || !self.needs_corner(world, from, feet, waypoint))
                 };
                 at && self.boarded(world, feet)
                     && (passage != Some(Passage::Ladder) || self.off_ladder(world, feet))
@@ -1662,6 +1663,27 @@ impl Route {
                     .is_some_and(|end| (end.y - next.y).abs() <= MAX_GROUNDED_STEP)
         });
         there || on
+    }
+
+    /// Reaching the neighbourhood of a corner need not clear the turn.
+    /// Keep it only when the planned two legs work and the shortcut does not.
+    fn needs_corner(&self, world: &CollisionWorld, from: Vec3, feet: Vec3, corner: Vec3) -> bool {
+        let (Some(&next), Some(None)) = (self.waypoints.get(1), self.crossings.get(1)) else {
+            return false;
+        };
+        // A stride through the corner must not be sent back to it.
+        if flat_to_segment(corner, from, feet) <= path::LANDING || flat(corner - feet) > FINAL_REACH
+        {
+            return false;
+        }
+        let clear = |at: Vec3, to: Vec3| {
+            let end = ahead(at, to);
+            self.fits(world, at, end - at)
+                && path::walk(world, at, end.xz(), self.low_height()).is_some_and(|hit| {
+                    flat(to - at) > STRIDE_PROBE || (hit.y - to.y).abs() <= MAX_GROUNDED_STEP
+                })
+        };
+        !clear(feet, next) && clear(feet, corner) && clear(corner, next)
     }
 
     /// Whether the walker's own body, as far as it is known, goes `along` from
@@ -1843,6 +1865,7 @@ impl Route {
             passed
                 .iter()
                 .all(|&corner| flat_to_segment(corner, feet, end) <= PAST)
+                && self.fits(world, feet, (end - feet).with_y(0.0))
                 && path::walk(world, feet, end.xz(), self.low_height()).is_some()
                 && self.bridge_rising(world, feet, end).is_none()
         });
