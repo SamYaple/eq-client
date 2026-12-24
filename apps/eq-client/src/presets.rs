@@ -67,9 +67,10 @@ pub struct Presets {
     pub last: Option<String>,
     /// The presets, in the file's order.
     pub list: Vec<Preset>,
-    /// Whether the file is there and could not be read, so that these
-    /// presets, for this run only, are never saved over the player's own.
-    unread: bool,
+    /// Why the file is there and could not be read, for the log, where that
+    /// is so: these presets, for this run only, are never saved over the
+    /// player's own.
+    pub unread: Option<String>,
 }
 
 impl Presets {
@@ -98,7 +99,7 @@ impl Presets {
         Self {
             last,
             list: seeds,
-            unread: false,
+            unread: None,
         }
     }
 
@@ -109,7 +110,7 @@ impl Presets {
         let mut presets = Self {
             last: None,
             list: Vec::new(),
-            unread: false,
+            unread: None,
         };
         let mut current: Option<Section> = None;
         for line in text.lines().map(str::trim) {
@@ -194,7 +195,7 @@ impl Presets {
     /// the seeded presets, which are written there for the player to edit.
     /// Without a settings folder, or where the file there cannot be read, is
     /// not UTF-8 text or is a newer client's, the seeded presets, kept
-    /// nowhere.
+    /// nowhere; `unread` then says why, as the log is not running yet.
     pub fn load(directory: Option<&Path>, environment: &Endpoint) -> Self {
         let Some(directory) = directory else {
             return Self::seeded(environment);
@@ -209,10 +210,9 @@ impl Presets {
         if error.kind() == io::ErrorKind::NotFound {
             presets.save(Some(directory));
         } else {
-            tracing::warn!(
+            presets.unread = Some(format!(
                 "Cannot read the login servers' file, so nothing is saved to it: {error}"
-            );
-            presets.unread = true;
+            ));
         }
         presets
     }
@@ -221,7 +221,7 @@ impl Presets {
     /// never leaves half a file. A failure is logged, and the presets live
     /// on for this run.
     pub fn save(&self, directory: Option<&Path>) {
-        let Some(directory) = directory.filter(|_| !self.unread) else {
+        let Some(directory) = directory.filter(|_| self.unread.is_none()) else {
             return;
         };
         let text = self.text();
@@ -607,7 +607,7 @@ mod tests {
         std::fs::write(&kept, "mine").unwrap();
         let mut presets = Presets::load(Some(&directory), &Endpoint::default());
         assert_eq!(presets.list.len(), 4, "this run still offers the seeds");
-        assert!(presets.unread);
+        assert!(presets.unread.is_some());
         presets.name_installation(0, Path::new("C:/EverQuest"));
         presets.save(Some(&directory));
         let names: Vec<_> = std::fs::read_dir(&directory)
@@ -625,14 +625,22 @@ mod tests {
             std::env::temp_dir().join(format!("eq-client-presets-format-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join(FILE);
-        for theirs in [
-            &b"[P99]\ntype = p99\ninstallation = C:\\Spiele\\f\xfcr P99\n"[..],
-            &b"\xff\xfe[\0P\x009\x009\0]\0"[..],
-            &b"# eq-client login servers v2\n[P99]\ntype = p99\n"[..],
+        for (theirs, reason) in [
+            (
+                &b"[P99]\ntype = p99\ninstallation = C:\\Spiele\\f\xfcr P99\n"[..],
+                "UTF-8",
+            ),
+            (&b"\xff\xfe[\0P\x009\x009\0]\0"[..], "UTF-8"),
+            (
+                &b"# eq-client login servers v2\n[P99]\ntype = p99\n"[..],
+                "a newer version of this client wrote it",
+            ),
         ] {
             std::fs::write(&file, theirs).unwrap();
             let mut presets = Presets::load(Some(&directory), &Endpoint::default());
             assert_eq!(presets.list.len(), 4, "this run still offers the seeds");
+            let unread = presets.unread.clone().unwrap();
+            assert!(unread.contains(reason), "{unread}");
             presets.name_installation(0, Path::new("C:/EverQuest"));
             presets.save(Some(&directory));
             assert_eq!(std::fs::read(&file).unwrap(), theirs);

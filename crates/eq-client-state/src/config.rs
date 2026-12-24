@@ -31,6 +31,9 @@ impl std::fmt::Debug for PackedCompiler {
 pub struct ViewerConfig {
     /// Application-supplied compile-time provenance for the startup log.
     pub build_identity: Option<&'static str>,
+    /// What went wrong at the launch before the log was running, for the
+    /// startup log.
+    pub early_warnings: Vec<String>,
     /// The shader compiler for Direct3D 12 this build carries; None in a build
     /// made without one.
     pub shader_compiler: Option<PackedCompiler>,
