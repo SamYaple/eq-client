@@ -252,10 +252,11 @@ fn titanium_refuses_the_body_types_its_target_setter_does_and_a_click_still_meet
 }
 
 #[test]
-fn eqmac_and_an_unknown_body_type_target_as_before() {
+fn eqmac_refuses_what_its_servers_do_and_an_unknown_body_type_targets_as_before() {
     let world = body_type_zone(GameDialect::EqMac);
-    assert_eq!(targetable(&world, false, 2..=8), [2, 3, 4, 5, 6, 7, 8]);
-    assert!((2..=8).all(|id| interacts(&world, id) && !refused_by_body(&world, id)));
+    assert_eq!(targetable(&world, false, 2..=8), [2, 3, 6, 8]);
+    assert_eq!(clickable(&world, false, 2..=8), [2, 3, 4, 5, 6, 7, 8]);
+    assert!((2..=8).all(|id| interacts(&world, id)));
     let titanium = body_type_zone(GameDialect::Titanium);
     assert_eq!(unavailable(&titanium, false, 2), None);
 }

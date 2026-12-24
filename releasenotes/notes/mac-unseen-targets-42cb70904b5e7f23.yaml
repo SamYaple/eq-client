@@ -1,0 +1,2 @@
+fixes:
+  - "On Quarm and TAKP, **Target Nearest NPC** and the other target keys no longer pick a zone's unseen triggers. These servers refuse such a target and note it as a possible hack."

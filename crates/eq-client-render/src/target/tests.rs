@@ -685,6 +685,47 @@ fn titanium_nearest_and_category_cycle_keep_independent_distance_ranked_lists() 
 }
 
 #[test]
+fn the_target_keys_pass_over_a_mac_servers_unseen_triggers() {
+    for key in [KeyCode::F8, KeyCode::KeyJ, KeyCode::KeyK] {
+        let (mut app, receiver, _, _) = target_app();
+        for (act, chord) in [
+            (Act::CycleNpcs, KeyCode::KeyJ),
+            (Act::TargetNext, KeyCode::KeyK),
+        ] {
+            crate::keys::testing::bind(&mut app, act, crate::keys::Chord::key(chord));
+        }
+        // The trigger, an invisible man, stands nearer than the guard.
+        for (id, race, body_type, distance) in [(8, 127, 67, 5.0), (9, 1, 1, 20.0)] {
+            let entity = app.world_mut().spawn(Transform::default()).id();
+            app.world_mut()
+                .resource_mut::<NearbyEntities>()
+                .rendered
+                .insert(id, entity);
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            crate::online::testing::generation(&mut online, eq_client_core::GameDialect::EqMac);
+            let mut npc = crate::online::testing::pet(id, 7);
+            npc.pet_owner = None;
+            npc.race = race;
+            npc.body_type = Some(body_type);
+            npc.position.x = distance;
+            crate::online::testing::spawn_entry(&mut online, id, npc);
+        }
+        assert_eq!(target_key(&mut app, key), Some(9), "{key:?}");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(ClientCommand::Target(Stamped {
+                command: TargetCommand::Select {
+                    spawn_id: Some(9),
+                    ..
+                },
+                ..
+            }))
+        ));
+        assert!(receiver.try_recv().is_err());
+    }
+}
+
+#[test]
 fn recall_swaps_two_targets_but_rejects_recycled_ids_and_new_admissions() {
     let (mut app, receiver, _, _) = target_app();
     crate::keys::testing::bind(
