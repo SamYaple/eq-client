@@ -1172,3 +1172,129 @@ fn crossing_589_drops_an_active_exit_walk_at_transfer_and_never_replays_it() {
     assert!(!script.acts.contains(&FORWARD));
     assert!(matches!(script.current, Some((Step::Wait(_), _))));
 }
+
+/// Repeat the lookup with the same ready mesh and admission. Keep just the
+/// worker's answer pending so the clock can advance by exact amounts.
+fn pending_exit(destination: PlaceDestination) -> (App, Arc<AtomicBool>, u64) {
+    let mut app = exit_app(destination, true);
+    // Anchor Time<Real> at startup before advancing to the exact deadline.
+    frame_at(&mut app, 0);
+    finish_lookup(&mut app, false);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let start = {
+        let mut script = app.world_mut().resource_mut::<Script>();
+        script.place = None;
+        script.route = None;
+        script.place_lookup = Some(FindingExit {
+            cancelled: Arc::clone(&cancelled),
+            task: AsyncComputeTaskPool::get().spawn(std::future::pending()),
+        });
+        script.current.as_ref().unwrap().1
+    };
+    let ms = u64::try_from(start.as_millis()).unwrap();
+    frame_at(&mut app, ms + 5_000);
+    assert_eq!(
+        app.world().resource::<Time<Real>>().elapsed(),
+        start + Duration::from_secs(5)
+    );
+    let script = app.world().resource::<Script>();
+    assert_eq!(script.status().phase(), Phase::Running);
+    assert_eq!(
+        script.walk_waiting,
+        Some("finding a reachable authored zone line")
+    );
+    assert!(!script.acts.contains(&FORWARD));
+    assert!(!cancelled.load(Ordering::Relaxed));
+    (app, cancelled, ms)
+}
+
+#[test]
+fn a_zone_line_search_stops_and_cancels_at_the_walk_deadline() {
+    for exit in [
+        PlaceDestination::ExitZone(54),
+        PlaceDestination::ExitReference(3),
+    ] {
+        let (mut app, cancelled, ms) = pending_exit(exit);
+        frame_at(&mut app, ms + 19_999);
+        assert!(!cancelled.load(Ordering::Relaxed));
+        frame_at(&mut app, ms + 20_000);
+        let script = app.world().resource::<Script>();
+        assert_eq!(script.status().phase(), Phase::Failed);
+        assert!(cancelled.load(Ordering::Relaxed));
+        assert!(script.place_lookup.is_none() && script.route.is_none() && script.place.is_none());
+        assert!(!script.acts.contains(&FORWARD));
+        let end = script.status().events().back().unwrap();
+        assert!(
+            end.message.contains("ran out of time") && end.message.contains("zone line"),
+            "{end:?}"
+        );
+    }
+}
+
+#[test]
+fn finding_the_line_spends_part_of_the_same_walk_time() {
+    let (mut app, _, ms) = pending_exit(PlaceDestination::ExitZone(54));
+    frame_at(&mut app, ms + 10_000);
+    // Let the normal lookup supply the answer, still well within the limit.
+    app.world_mut().resource_mut::<Script>().place_lookup = None;
+    finish_lookup(&mut app, false);
+    let script = app.world().resource::<Script>();
+    assert_eq!(
+        script.current.as_ref().unwrap().1,
+        Duration::from_millis(ms)
+    );
+    assert!(script.walk_held.is_none());
+}
+
+#[test]
+fn waiting_for_the_mesh_still_has_its_own_five_minutes() {
+    let mut app = pending_walk();
+    frame_at(&mut app, 0);
+    frame_at(&mut app, 1);
+    let since = app.world().resource::<Script>().walk_held.unwrap();
+    let until = u64::try_from(since.as_millis()).unwrap() + 300_000;
+    frame_at(&mut app, until - 1);
+    assert_eq!(
+        app.world().resource::<Script>().status().phase(),
+        Phase::Running
+    );
+    frame_at(&mut app, until);
+    let script = app.world().resource::<Script>();
+    assert_eq!(script.status().phase(), Phase::Failed);
+    assert!(
+        script
+            .status()
+            .events()
+            .back()
+            .unwrap()
+            .message
+            .contains("mesh")
+    );
+}
+
+#[test]
+fn a_zone_line_answer_first_seen_at_the_deadline_cannot_start_the_walk() {
+    let (mut app, _, ms) = pending_exit(PlaceDestination::ExitZone(54));
+    let answer = AsyncComputeTaskPool::get().spawn(async { Ok(Vec3::new(10.0, 0.0, 0.0)) });
+    let start = Instant::now();
+    while !answer.is_finished() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::yield_now();
+    }
+    app.world_mut()
+        .resource_mut::<Script>()
+        .place_lookup
+        .as_mut()
+        .unwrap()
+        .task = answer;
+    frame_at(&mut app, ms + 20_000);
+    let script = app.world().resource::<Script>();
+    assert_eq!(script.status().phase(), Phase::Failed);
+    assert!(script.route.is_none() && script.place.is_none());
+    assert!(!script.acts.contains(&FORWARD));
+    let end = script.status().events().back().unwrap();
+    assert!(
+        end.message.contains("ran out of time") && end.message.contains("zone line"),
+        "{end:?}"
+    );
+}

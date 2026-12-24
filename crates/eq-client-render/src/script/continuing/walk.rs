@@ -128,7 +128,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             };
             let shape = observed.14.9.single().ok();
             let shape = shape.and_then(|shape| body_sphere(*shape, client, &*online));
-            match walking::prepare(
+            let was_finding = script.place_lookup.is_some();
+            let prepared = walking::prepare(
                 script,
                 step,
                 &*online,
@@ -141,30 +142,45 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 observed.3.leap(client, online.world(), &body, shape),
                 walking::swims(&*online, &observed.3, observed.7.as_deref()),
                 range,
-            ) {
-                Ok(true) => {
-                    // The wait took none of the time the walk was given.
-                    if let Some(since) = script.walk_held.take()
-                        && let Some((_, began)) = &mut script.current
-                    {
-                        *began += now.saturating_sub(since);
-                    }
+            );
+            // The zone's geometry, mesh, pads and lifts can be built before
+            // the walk starts. Searching that map for an exit spends walk time.
+            let finding = script.place_lookup.is_some();
+            if matches!(prepared, Ok(false)) && !finding {
+                script.release_step(&mut *keys, &mut *mouse);
+                if held(script, now) {
+                    script.walk_failed(
+                        &mut *keys,
+                        &mut *mouse,
+                        "walk ran out of time waiting for its destination or current-zone mesh",
+                    );
                 }
-                Ok(false) => {
-                    script.release_step(&mut *keys, &mut *mouse);
-                    if held(script, now) {
-                        script.walk_failed(
-                            &mut *keys,
-                            &mut *mouse,
-                            "walk ran out of time waiting for its destination or current-zone mesh",
-                        );
-                    }
-                    return false;
-                }
-                Err(reason) => {
-                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
-                    return false;
-                }
+                return false;
+            }
+            let elapsed = if let Some(since) = script.walk_held.take()
+                && let Some((_, began)) = &mut script.current
+            {
+                let waited = now.saturating_sub(since);
+                *began += waited;
+                elapsed.saturating_sub(waited)
+            } else {
+                elapsed
+            };
+            if (was_finding || finding) && elapsed >= *duration {
+                script.walk_failed(
+                    &mut *keys,
+                    &mut *mouse,
+                    "walk ran out of time finding a reachable zone line",
+                );
+                return false;
+            }
+            if let Err(reason) = prepared {
+                script.walk_failed(&mut *keys, &mut *mouse, &reason);
+                return false;
+            }
+            if finding {
+                script.release_step(&mut *keys, &mut *mouse);
+                return false;
             }
             let place_range = place_range.map(|range| {
                 let place = script.place.as_ref();

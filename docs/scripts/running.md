@@ -103,7 +103,7 @@ Running without focus does not enable `gm` or `chat`, change the selected server
 - Run: at most 15 minutes under the default run length, excluding explicit pauses.
 - Key holds and traces: at most 10 seconds each.
 - Ordinary waits and pointer waits: at most 2 minutes each.
-- Walks: at most 30 minutes each. Time spent waiting for the zone's floors and mesh is not counted; that wait ends after 5 minutes. A walk that gets no nearer ends within seconds, however long it was given.
+- Walks: at most 30 minutes each. Time spent waiting for the zone's floors and mesh is not counted; that wait ends after 5 minutes. Searching for a reachable zone line counts toward the time limit for the walk. A walk that gets no nearer ends within seconds, however long it was given.
 - World-entry waits: at most 3 minutes.
 
 ### Run length
