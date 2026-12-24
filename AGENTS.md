@@ -9,11 +9,8 @@ test that catches the change being undone.
 
 ## Before you start
 
-- Look through the open pull requests and issues for the same work.
-- A fix with a clear cause can go straight to a pull request. Open an issue
-  first for a new option, a new way to differ from the original, a new
-  dependency or crate, or a change across many modules, unless a maintainer
-  asked for it.
+- Look through the open pull requests for the same work. You need no issue: open a pull
+  request.
 - Find the cause before you write the fix. Many reports have a cause in another
   layer than the one that shows it.
 
@@ -39,9 +36,10 @@ pull request that you have not seen the change on screen. With one, use
 development build is too slow to judge looks or frame times. Look at a changed
 window in the default and the Velious skin, and at more than one interface scale.
 
-Do not connect an agent-driven or scripted client to a public server to test a
-change. Use a server you run yourself, such as a local EQEmu, and otherwise say that
-the change was not tried live.
+Never connect a client to a public server on your own, not even to test a change. It is
+done at the user's own risk: ask first, and only with their yes and while they are there.
+Otherwise use a server you run yourself, such as a local EQEmu, or say that the change
+was not tried live.
 
 ## Where a change goes
 
@@ -246,8 +244,9 @@ change to the same branch, and correct the description if it no longer fits.
 
 - Files, text, art, maps or extracted data of the game. Its numbers and rules may
   be written down with their source; its files may not.
-- Code copied from an EverQuest server, or decompiled code. EQEmu and its relatives
-  are GPL and this client is MIT: read how they behave, then write your own.
+- Code copied from any other project, whatever its license, or decompiled code. Read how
+  it behaves, then write your own. Using a project as a dependency, as we do with `libeq`,
+  is fine.
 - Account, character and other players' names, chat, passwords, addresses, packet
   captures, logs, crash dumps, or files from a settings directory.
 - Details of a server's login protection or cheat detection, or ways round them.
