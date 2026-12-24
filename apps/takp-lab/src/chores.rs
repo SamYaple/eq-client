@@ -12,15 +12,15 @@ use std::{
     time::Duration,
 };
 
-/// What the game master is asked to do: a spawn to target and a line to say.
-pub type Ask = (Option<u16>, String, Sender<()>);
+/// What the game master is asked to do: a spawn to target, the lines to say,
+/// and where the answer goes, which names the last target.
+pub type Ask = (Option<u16>, Vec<String>, Sender<Option<u16>>);
 
 /// Sends the game master a request and waits until it is said.
-pub fn ask(helper: &Sender<Ask>, target: Option<u16>, line: &str) {
+pub fn ask(helper: &Sender<Ask>, target: Option<u16>, lines: Vec<String>) -> Option<u16> {
     let (done, wait) = channel();
-    if helper.send((target, line.to_owned(), done)).is_ok() {
-        let _ = wait.recv_timeout(Duration::from_secs(20));
-    }
+    helper.send((target, lines, done)).ok()?;
+    wait.recv_timeout(Duration::from_secs(90)).ok()?
 }
 
 /// The game master, who does what the others ask until they are gone.
@@ -31,7 +31,7 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
         actor.account
     ));
     sql(&format!(
-        "UPDATE character_data SET x=-231,y=-61 WHERE id={}",
+        "UPDATE character_data SET x=-237,y=-49 WHERE id={}",
         actor.id
     ));
     let mut player = actor.enter()?;
@@ -39,22 +39,44 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
     let mut request_id = 0;
     loop {
         match asks.recv_timeout(Duration::from_millis(20)) {
-            Ok((target, line, done)) => {
-                if let Some(id) = target {
-                    request_id = player.world.next_target_request().max(request_id + 1);
-                    player.world.select_target(Some(id));
-                    let stamp = player.stamp();
-                    player.send(ClientCommand::Target(stamp.on(TargetCommand::Select {
-                        request_id,
-                        spawn_id: Some(id),
-                        expected_pet: None,
-                    })));
-                    player.rest(0.4);
+            Ok((mut target, lines, done)) => {
+                for line in lines {
+                    if let Some(id) = target.filter(|_| !line.contains("spawn")) {
+                        request_id = player.world.next_target_request().max(request_id + 1);
+                        player.world.select_target(Some(id));
+                        let stamp = player.stamp();
+                        player.send(ClientCommand::Target(stamp.on(TargetCommand::Select {
+                            request_id,
+                            spawn_id: Some(id),
+                            expected_pet: None,
+                        })));
+                        player.rest(0.3);
+                    }
+                    player.say(&format!("game master says {line} at {target:?}"));
+                    let seen: Vec<u16> = player
+                        .world
+                        .spawns()
+                        .values()
+                        .map(|spawn| spawn.state.spawn_id)
+                        .collect();
+                    player.speak(&line);
+                    if line.starts_with("#npctypespawn") {
+                        target = player.until("the new NPC", 6.0, |player| {
+                            player
+                                .world
+                                .spawns()
+                                .values()
+                                .map(|spawn| &spawn.state)
+                                .find(|state| {
+                                    state.kind == eq_client_core::SpawnKind::Npc
+                                        && !seen.contains(&state.spawn_id)
+                                })
+                                .map(|state| state.spawn_id)
+                        });
+                    }
+                    player.rest(0.55);
                 }
-                player.say(&format!("game master says {line}"));
-                player.speak(&line);
-                player.rest(0.3);
-                let _ = done.send(());
+                let _ = done.send(target);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => player.pump(),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -230,7 +252,7 @@ impl Actor<'_> {
         let admissions = player.admissions;
         self.tally.count("died");
         player.say("dies now");
-        ask(helper, Some(player.own()), "#kill");
+        ask(helper, Some(player.own()), vec!["#kill".into()]);
         if player
             .until("death", 15.0, |player| {
                 (player.world.is_dead() || player.admissions > admissions).then_some(())
@@ -289,98 +311,141 @@ impl Actor<'_> {
             self.tally.count("no corpse");
         }
         for corpse_id in corpses {
-            for _ in 0..90 {
-                if !player.alive() || !self.free_hand(player) {
-                    return;
-                }
-                if player
-                    .world
-                    .loot()
-                    .is_none_or(|loot| loot.corpse_id != corpse_id)
-                {
-                    if player.world.spawn(corpse_id).is_none() {
-                        break;
-                    }
-                    let stamp = player.stamp();
-                    player.send(ClientCommand::Looting(
-                        stamp.on(LootCommand::Open { corpse_id }),
-                    ));
-                    player.world.asked(stamp, Request::OpenCorpse { corpse_id });
-                    if player
-                        .until("", 6.0, |player| {
-                            player
-                                .world
-                                .loot()
-                                .is_some_and(|loot| loot.listed || !loot.items.is_empty())
-                                .then_some(())
-                        })
-                        .is_none()
-                    {
-                        self.tally.count("the corpse did not open");
-                        player.world.close_loot();
-                        player.rest(1.0);
-                        break;
-                    }
-                    player.rest(0.4);
-                }
-                let places: Vec<u16> = player
-                    .world
-                    .loot()
-                    .map(|loot| loot.items.keys().copied().collect())
-                    .unwrap_or_default();
-                let Some(place) = self.dice.pick(&places).copied() else {
-                    let stamp = player.stamp();
-                    player.send(ClientCommand::Looting(
-                        stamp.on(LootCommand::End { corpse_id }),
-                    ));
-                    player.world.close_loot();
-                    player.rest(0.8);
-                    // More than one window's worth stays for the next look.
-                    if self.dice.chance(100) && player.world.spawn(corpse_id).is_some() {
-                        let left = sql(&format!(
-                            "SELECT COUNT(*) FROM character_corpse_items JOIN character_corpses \
-                             ON character_corpses.id=corpse_id WHERE charid={}",
-                            self.id
-                        ));
-                        if left != "0" {
-                            continue;
-                        }
-                    }
+            self.loot(player, corpse_id);
+        }
+    }
+
+    /// Loots an NPC that the game master made, filled and killed.
+    pub fn plunder(&mut self, player: &mut Player, helper: &Sender<Ask>) {
+        if !self.free_hand(player) {
+            return;
+        }
+        let kind = sql(
+            "SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 AND loottable_id=0 AND race=60 \
+             AND bodytype NOT IN (10,11,33,60,65,66,67) ORDER BY id LIMIT 1",
+        );
+        let mut lines = vec![format!("#npctypespawn {kind}")];
+        for _ in 0..1 + self.dice.below(4) {
+            let Some(item) = self.dice.pick(self.table) else {
+                return;
+            };
+            lines.push(format!("#npcloot add {}", item.id));
+        }
+        lines.push("#kill".into());
+        let what = lines.join(", ");
+        let Some(corpse_id) = ask(helper, None, lines) else {
+            self.tally.count("no NPC to loot");
+            return;
+        };
+        self.tally.count("an NPC to loot");
+        player.note(format!("loots {corpse_id} after {what}"));
+        let there = player.until("", 8.0, |player| {
+            player
+                .world
+                .spawn(corpse_id)
+                .is_some_and(|spawn| spawn.state.kind == eq_client_core::SpawnKind::NpcCorpse)
+                .then_some(())
+        });
+        if there.is_none() {
+            self.tally.count("the NPC left no corpse");
+            return;
+        }
+        self.loot(player, corpse_id);
+    }
+
+    /// Takes what this corpse holds, item by item.
+    fn loot(&mut self, player: &mut Player, corpse_id: u16) {
+        for _ in 0..90 {
+            if !player.alive() || !self.free_hand(player) {
+                return;
+            }
+            if player
+                .world
+                .loot()
+                .is_none_or(|loot| loot.corpse_id != corpse_id)
+            {
+                if player.world.spawn(corpse_id).is_none() {
                     break;
-                };
-                let auto = self.dice.chance(50);
-                let own_id = player.own();
+                }
                 let stamp = player.stamp();
-                player.send(ClientCommand::Looting(stamp.on(LootCommand::Take {
+                player.send(ClientCommand::Looting(
+                    stamp.on(LootCommand::Open { corpse_id }),
+                ));
+                player.world.asked(stamp, Request::OpenCorpse { corpse_id });
+                if player
+                    .until("", 6.0, |player| {
+                        player
+                            .world
+                            .loot()
+                            .is_some_and(|loot| loot.listed || !loot.items.is_empty())
+                            .then_some(())
+                    })
+                    .is_none()
+                {
+                    self.tally.count("the corpse did not open");
+                    player.world.close_loot();
+                    player.rest(1.0);
+                    break;
+                }
+                player.rest(0.4);
+            }
+            let places: Vec<u16> = player
+                .world
+                .loot()
+                .map(|loot| loot.items.keys().copied().collect())
+                .unwrap_or_default();
+            let Some(place) = self.dice.pick(&places).copied() else {
+                let stamp = player.stamp();
+                player.send(ClientCommand::Looting(
+                    stamp.on(LootCommand::End { corpse_id }),
+                ));
+                player.world.close_loot();
+                player.rest(0.8);
+                // More than one window's worth stays for the next look.
+                if self.dice.chance(100) && player.world.spawn(corpse_id).is_some() {
+                    let left = sql(&format!(
+                        "SELECT COUNT(*) FROM character_corpse_items JOIN character_corpses \
+                         ON character_corpses.id=corpse_id WHERE charid={}",
+                        self.id
+                    ));
+                    if left != "0" {
+                        continue;
+                    }
+                }
+                break;
+            };
+            let auto = self.dice.chance(50);
+            let own_id = player.own();
+            let stamp = player.stamp();
+            player.send(ClientCommand::Looting(stamp.on(LootCommand::Take {
+                corpse_id,
+                own_id,
+                place,
+                auto,
+            })));
+            player.world.asked(
+                stamp,
+                Request::TakeLoot {
                     corpse_id,
                     own_id,
                     place,
                     auto,
-                })));
-                player.world.asked(
-                    stamp,
-                    Request::TakeLoot {
-                        corpse_id,
-                        own_id,
-                        place,
-                        auto,
-                    },
-                );
-                self.tally.count(if auto {
-                    "looted into the bags"
-                } else {
-                    "looted to the cursor"
-                });
-                player.until("", 4.0, |player| {
-                    (player
-                        .world
-                        .requests()
-                        .get(eq_client_core::world::Asked::Loot)
-                        .is_none())
-                    .then_some(())
-                });
-                player.rest(0.25);
-            }
+                },
+            );
+            self.tally.count(if auto {
+                "looted into the bags"
+            } else {
+                "looted to the cursor"
+            });
+            player.until("", 4.0, |player| {
+                (player
+                    .world
+                    .requests()
+                    .get(eq_client_core::world::Asked::Loot)
+                    .is_none())
+                .then_some(())
+            });
+            player.rest(0.25);
         }
     }
 }

@@ -640,7 +640,8 @@ impl Actor<'_> {
                     4..=5 => self.eat(&mut player),
                     6 => self.destroy(&mut player),
                     7..=8 => self.drop_and_take(&mut player),
-                    9..=17 => {
+                    9 => self.plunder(&mut player, helper),
+                    10..=17 => {
                         if self.free_hand(&mut player) {
                             self.coins(&mut player);
                             if self.dice.chance(70) {
@@ -764,7 +765,8 @@ fn main() {
     if prepare {
         for at in 1..=alone.min(CAST.len() - 1) {
             let mut actor = cast(at, table.as_slice());
-            println!("{} prepared: {:?}", actor.name, actor.prepare());
+            let result = actor.prepare();
+            println!("{} prepared: {result:?}", actor.name);
         }
         return;
     }
