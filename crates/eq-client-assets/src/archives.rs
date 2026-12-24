@@ -107,6 +107,12 @@ pub(crate) fn zone_file(
     }
 }
 
+/// Whether the installation has this zone's own archive, in either format.
+#[must_use]
+pub fn has_zone(directory: &Path, short_name: &str) -> bool {
+    zone_file(directory, short_name, ZoneLayout::Classic).is_ok_and(|file| file.path.is_file())
+}
+
 /// Whether an EQG can be read and has no zone descriptor, inside or beside
 /// it: models only, with nothing that places them. The original would show
 /// those models alone (`EQGraphicsDX9.dll` 0x10054d10). An installed classic
@@ -250,6 +256,19 @@ mod tests {
                 (classic, Format::Classic, false)
             );
         }
+    }
+
+    #[test]
+    fn a_zone_is_installed_with_its_own_archive_in_either_format() {
+        let install =
+            std::env::temp_dir().join(format!("eq-client-has-zone-{}", std::process::id()));
+        std::fs::create_dir_all(&install).unwrap();
+        for file in ["first.s3d", "second.eqg", "third_obj.s3d"] {
+            std::fs::write(install.join(file), b"").unwrap();
+        }
+        let has = ["first", "second", "third"].map(|zone| has_zone(&install, zone));
+        std::fs::remove_dir_all(&install).unwrap();
+        assert_eq!(has, [true, true, false]);
     }
 
     #[test]

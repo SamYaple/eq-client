@@ -587,6 +587,8 @@ pub enum ClickTarget {
     /// The map's button that walks to the pinned character, or to the
     /// selected landmark when true.
     MapWalk(bool),
+    /// One of the controls of the map's zone picker.
+    MapTravel(MapTravel),
     /// One of the map's search, watch, inspector, landmark or presentation
     /// controls (checklist 6.589).
     MapControl(MapControl),
@@ -659,6 +661,19 @@ pub enum MapButton {
     RemoveLabel,
     /// Writes the map's layers to their files.
     SaveMap,
+}
+
+/// One of the controls that pick a zone on the map to walk to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapTravel {
+    /// Opens or closes the picker.
+    Toggle,
+    /// The box that searches its zones: a click focuses it.
+    Search,
+    /// The row of the zone with this number, which it selects.
+    Zone(u16),
+    /// Starts the walk to the selected zone.
+    Start,
 }
 
 /// One of the map's own controls, as a script names it (checklist 6.589):
@@ -1517,6 +1532,7 @@ fn control_click(words: &[&str]) -> Result<ClickTarget, String> {
         ["map", "end_find"] => ClickTarget::MapEndFind,
         ["map", action] => ClickTarget::Map(map_button(action)?),
         ["map_walk", to @ ("selected" | "landmark")] => ClickTarget::MapWalk(*to == "landmark"),
+        ["map_search", "zones"] | ["map_travel", ..] => ClickTarget::MapTravel(map_travel(words)?),
         [kind, ..] if kind.starts_with("map_") => ClickTarget::MapControl(map_control(words)?),
         ["slider", name, percent] => ClickTarget::Slider(
             slider(name)?,
@@ -1973,6 +1989,20 @@ fn window_key(key: &str) -> Result<&'static str, String> {
         .ok_or_else(|| "expected a window, by its key such as skills".into())
 }
 
+/// A control of the map's zone picker.
+fn map_travel(words: &[&str]) -> Result<MapTravel, String> {
+    Ok(match words {
+        ["map_search", "zones"] => MapTravel::Search,
+        ["map_travel", "toggle"] => MapTravel::Toggle,
+        ["map_travel", "start"] => MapTravel::Start,
+        ["map_travel", "zone", zone] => MapTravel::Zone(
+            eq_client_core::zones::number(&zone_name(zone)?)
+                .ok_or_else(|| format!("no zone is named {zone}"))?,
+        ),
+        _ => return Err("expected map_travel toggle|start|zone SHORTNAME".into()),
+    })
+}
+
 /// One of the map's own controls by its words (checklist 6.589).
 fn map_control(words: &[&str]) -> Result<MapControl, String> {
     Ok(match words {
@@ -2003,7 +2033,7 @@ fn map_control(words: &[&str]) -> Result<MapControl, String> {
         ["map_style", "lock"] => MapControl::Lock,
         ["map_style", "outlines"] => MapControl::Outlines,
         _ => return Err(concat!(
-            "expected map_search names|landmark, map_watch clear|track|track_selected|list|remove NAME, ",
+            "expected map_search names|landmark|zones, map_watch clear|track|track_selected|list|remove NAME, ",
             "map_pack ID, map_marker ADMISSION ID REVISION, map_inspector clear, map_target, ",
             "map_walk selected|landmark, ",
             "map_landmarks toggle|save|remove|locate NAME, or map_style less|more|style|lock|outlines"

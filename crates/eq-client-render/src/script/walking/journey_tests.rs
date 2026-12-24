@@ -45,13 +45,13 @@ fn until(app: &mut App, done: impl Fn(&App) -> bool) {
 }
 
 /// The server takes the player into `zone`, whose line 3 leads to `leads`.
-fn enter(app: &mut App, admission: u64, zone: &str, leads: &str) {
+pub(in crate::script) fn enter(app: &mut App, admission: u64, zone: &str, leads: &str) {
     let mut online = app.world_mut().resource_mut::<OnlineState>();
     testing::news(
         &mut online,
         [
             WorldEvent::Entered {
-                capabilities: Vec::new(),
+                capabilities: eq_client_core::Capability::ALL.to_vec(),
                 choices: Vec::new(),
                 session_id: admission,
                 zone: zone.into(),
@@ -141,8 +141,14 @@ fn a_journey_that_ends_in_its_zone_goes_on_to_the_next_statement() {
 fn a_journey_whose_crossing_cannot_be_walked_says_so_once_no_other_is_left() {
     // The line lies where there is no floor.
     for (zone, said) in [
-        ("butcher", "that can be walked from qeytoqrg to butcher"),
-        ("neriaka", "no way is known from qeytoqrg to neriaka"),
+        (
+            "butcher",
+            "that can be walked from The Qeynos Hills to Butcherblock Mountains",
+        ),
+        (
+            "neriaka",
+            "no way is known from The Qeynos Hills to Neriak - Foreign Quarter",
+        ),
         ("nosuchzone", "no zone is named nosuchzone"),
     ] {
         let mut app = journey(&format!("travel_to(\"{zone}\", 600000)\n"), [500.0, 510.0]);
@@ -175,7 +181,7 @@ fn a_crossing_that_comes_out_elsewhere_twice_is_left_out() {
     let script = app.world().resource::<Script>();
     let end = &script.status().events().back().unwrap().message;
     assert!(
-        end.contains("that can be walked from qeytoqrg to butcher"),
+        end.contains("that can be walked from The Qeynos Hills to Butcherblock Mountains"),
         "{end}"
     );
 }

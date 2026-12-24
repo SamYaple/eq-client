@@ -496,7 +496,7 @@ impl Fix {
                 "Pass through placed trees, rocks, structures and closed doors. Placed objects also stop supporting your feet. Zone terrain, lifts and ships stay solid."
             }
             Self::WalkFromMap => {
-                "Right-click the map, or a character on it, to walk there by yourself: around walls, through doors, and by lifts and teleporter pads. Your own movement keys or Stop Walking end it. Nothing fights, casts or avoids enemies for you."
+                "Right-click the map, or a character on it, to walk there by yourself: around walls, through doors, and by lifts and teleporter pads. Travel to... on the map walks to another zone. Your own movement keys or Stop Walking end it. Nothing fights, casts or avoids enemies for you."
             }
             Self::EfficientPathing => {
                 "When your character walks by itself, turn to each new direction at once and run round corners without stopping, for when something is chasing you. Off turns at the pace of the turn keys and stops to do it. Doors, lifts and your own keys work the same. Other players see the sudden turns."

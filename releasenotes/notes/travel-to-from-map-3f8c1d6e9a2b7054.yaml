@@ -1,0 +1,10 @@
+features:
+  - |-
+    Pick a zone in **Travel to...** on the map and your character walks there, through the zones between, and stops just inside it. The panel shows the way first, and says so when no way is known. Any movement key or **Stop Walking** ends the trip. It comes with **Options → QoL → Dangerous → Walk From the Map**, which starts off.
+  - |-
+    Scripts can use the zone picker too: `click("map_travel", "toggle")` opens it, `click("map_travel", "zone", "freportw")` picks a zone and `click("map_travel", "start")` sets out.
+fixes:
+  - |-
+    `travel_to` no longer waits between two zones while you type or have a window open. Only your own movement ends it, as during the walk itself.
+  - |-
+    `travel_to` no longer plans a way over boats, books or portals that installed maps mark as ways to other zones, nor through zones that aren't installed.

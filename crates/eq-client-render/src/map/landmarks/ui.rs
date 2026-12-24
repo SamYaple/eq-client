@@ -7,6 +7,7 @@ use crate::{
     map::{
         MapCanvas, MapMotion, MapView, Projection,
         controls::{self, SearchBox},
+        panel::{self, OpenPanel},
         walk,
     },
     online::OnlineState,
@@ -113,7 +114,7 @@ pub(super) fn guidance(player: WorldPosition, point: [f32; 3]) -> String {
 pub(crate) fn present(
     mut commands: Commands,
     state: Res<Landmarks>,
-    (view, typing): (Res<MapView>, Res<Typing>),
+    (view, typing, open): (Res<MapView>, Res<Typing>, Res<OpenPanel>),
     online: Res<OnlineState>,
     motion: Res<MapMotion>,
     mut panels: Query<&mut Node, With<Panel>>,
@@ -121,10 +122,11 @@ pub(crate) fn present(
     mut labels: Query<(&Label, &mut Text)>,
     mut drawn: Local<Option<(Entity, u64)>>,
 ) {
+    let open = open.is(panel::Panel::Landmarks);
     for mut panel in &mut panels {
-        panel.show(state.open);
+        panel.show(open);
     }
-    if !state.open {
+    if !open {
         return;
     }
     for (label, mut text) in &mut labels {

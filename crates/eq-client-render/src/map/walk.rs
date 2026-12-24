@@ -8,27 +8,31 @@ use super::{
     find,
     landmarks::Landmarks,
     map_point, navigation,
+    panel::{OpenPanel, Panel},
+    travel,
 };
+use crate::changes::Show;
 use crate::{
     Collision, Player, PlayerBody, ViewerSettings,
     chat::{ChatState, system_line},
     online::OnlineState,
     options::OptionsState,
     script::{
-        ClickTarget, Named, Phase, PlaceDestination, Request, RunControl, RunStatus, Script,
+        ClickTarget, Named, Phase, PlaceDestination, Request, RunControl, RunStatus, Script, Step,
         map_walk,
     },
     tooltip::Tooltip,
     windows::pointer::{Point, Pointer, PointerUi},
+    zone_ways::ZoneWays,
 };
 use bevy::prelude::*;
 use eq_client_core::{
-    Capability, WorldPosition,
+    Capability, WorldPosition, atlas,
     movement::{CollisionWorld, MAX_GROUNDED_STEP},
     qol::Fix,
     world::ClientWorld,
 };
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 /// How near the walk ends to a spot of ground or a saved place.
 const REACH: f32 = 4.0;
@@ -44,6 +48,8 @@ pub(crate) enum Goal {
     Character(Identity),
     /// A saved place: its name, and the position a player there has.
     Landmark(String, [f32; 3]),
+    /// Another zone, to just inside it.
+    Zone(u16),
 }
 
 impl Goal {
@@ -72,8 +78,10 @@ struct Walk {
     run: Arc<()>,
     /// Whether it is a step of a script that goes on after it.
     scripted: bool,
-    admission: u64,
-    zone: String,
+    /// The zone it is in now, by its admission and name.
+    within: (Option<u64>, String),
+    /// Whether it goes on through other zones.
+    trip: bool,
     /// Where it goes, as chat names it.
     name: String,
     /// Whether another walk takes this one's place, so its end goes unsaid.
@@ -88,8 +96,8 @@ impl MapWalk {
             walk: Some(Walk {
                 run: Arc::default(),
                 scripted: false,
-                admission: 1,
-                zone: String::new(),
+                within: (Some(1), String::new()),
+                trip: false,
                 name: String::new(),
                 replaced: false,
             }),
@@ -97,6 +105,12 @@ impl MapWalk {
             revision: 1,
             ..default()
         }
+    }
+
+    /// Takes what was asked for.
+    #[cfg(test)]
+    pub(super) fn asked(&mut self) -> Option<Goal> {
+        self.asked.take()
     }
 
     /// Asks for a walk there, in place of any walk under way.
@@ -185,8 +199,7 @@ fn place(floors: Option<&CollisionWorld>, soles: Vec3, height: f32) -> PlaceDest
 }
 
 struct Destination {
-    place: PlaceDestination,
-    range: f32,
+    walk: Step,
     name: String,
 }
 
@@ -196,11 +209,11 @@ fn destination(
     body: PlayerBody,
     floors: Option<&CollisionWorld>,
     client: eq_client_assets::ui::InstalledClient,
-) -> Result<Destination, &'static str> {
+    ways: Option<&mut ZoneWays>,
+) -> Result<Destination, String> {
     match goal {
         Goal::Spot(at) => Ok(Destination {
-            place: PlaceDestination::Picked([-at.x, -at.y]),
-            range: REACH,
+            walk: map_walk::to_place(PlaceDestination::Picked([-at.x, -at.y]), REACH),
             name: "the spot you picked".into(),
         }),
         Goal::Character(who) => {
@@ -210,12 +223,14 @@ fn destination(
                 .ok_or("They are no longer there.")?;
             let floors = floors.ok_or("This zone has no ground to walk on yet.")?;
             Ok(Destination {
-                place: place(
-                    Some(floors),
-                    find::goal(world, spawn, client, floors),
-                    body.height,
+                walk: map_walk::to_place(
+                    place(
+                        Some(floors),
+                        find::goal(world, spawn, client, floors),
+                        body.height,
+                    ),
+                    REACH_CHARACTER,
                 ),
-                range: REACH_CHARACTER,
                 name: eq_client_core::entities::display_name(&spawn.state.name),
             })
         }
@@ -227,8 +242,28 @@ fn destination(
                 heading: 0.0,
             }));
             Ok(Destination {
-                place: place(floors, origin - Vec3::Y * body.feet_offset, body.height),
-                range: REACH,
+                walk: map_walk::to_place(
+                    place(floors, origin - Vec3::Y * body.feet_offset, body.height),
+                    REACH,
+                ),
+                name,
+            })
+        }
+        Goal::Zone(zone) => {
+            let name = atlas::name(zone);
+            let here = world.zone_number();
+            if here == Some(zone) {
+                return Err(format!("You are already in {name}."));
+            }
+            // Until the installed maps are read, the walk finds out itself.
+            if let (Some(here), Some(ways)) = (here, ways)
+                && ways.maps_read()
+                && !ways.atlas.ways(here, &BTreeSet::new()).reach(zone)
+            {
+                return Err(travel::unknown(zone));
+            }
+            Ok(Destination {
+                walk: map_walk::to_zone(zone),
                 name,
             })
         }
@@ -255,6 +290,7 @@ pub(crate) fn update(
     (mut script, status, mut control): (Option<ResMut<Script>>, Res<RunStatus>, ResMut<RunControl>),
     mut controls: ResMut<crate::motion::Controls>,
     (mut chat, mut map): (ResMut<ChatState>, ResMut<MapWalk>),
+    (mut open, mut ways): (ResMut<OpenPanel>, Option<ResMut<ZoneWays>>),
 ) {
     let map = &mut *map;
     let player = players.single().ok();
@@ -269,7 +305,11 @@ pub(crate) fn update(
         &mut chat,
     );
     let allowed = allowed(&online, &options);
-    let stop = std::mem::take(&mut map.stopping) || !allowed;
+    // Between two zones a walk through them is in no world, and goes on.
+    let between = map.walk.as_ref().is_some_and(|walk| walk.trip)
+        && !online.world().in_world()
+        && options.options.qol.on(Fix::WalkFromMap);
+    let stop = std::mem::take(&mut map.stopping) || !(allowed || between);
     if !allowed {
         map.asked = None;
     }
@@ -312,7 +352,10 @@ pub(crate) fn update(
     let floors = collision
         .as_deref()
         .and_then(|collision| collision.0.as_ref());
-    let to = match destination(goal, world, *body, floors, settings.0.installed_client) {
+    let trip = matches!(goal, Goal::Zone(_));
+    let ways = ways.as_mut().map(DetectChangesMut::bypass_change_detection);
+    let client = settings.0.installed_client;
+    let to = match destination(goal, world, *body, floors, client, ways) {
         Ok(to) => to,
         Err(reason) => {
             chat.refuse(reason);
@@ -323,16 +366,15 @@ pub(crate) fn update(
         "You start walking to {}. Move to stop.",
         to.name
     )));
+    if trip {
+        // The map shows the way instead.
+        open.close(Panel::Travel);
+    }
     let started = if let Some(script) = script.as_deref_mut() {
-        script.walk_next(to.place, to.range);
+        script.walk_next(to.walk);
         None
     } else {
-        Some(Script::walk_from_map(
-            to.place,
-            to.range,
-            &settings.0,
-            online.enabled,
-        ))
+        Some(Script::walk_from_map(to.walk, &settings.0, online.enabled))
     };
     let Some(run) = started.as_ref().or(script.as_deref()) else {
         return;
@@ -340,8 +382,8 @@ pub(crate) fn update(
     map.walk = Some(Walk {
         run: run.status().run().clone(),
         scripted: started.is_none(),
-        admission,
-        zone: world.zone().to_owned(),
+        within: (Some(admission), world.zone().to_owned()),
+        trip,
         name: to.name,
         replaced: false,
     });
@@ -362,11 +404,19 @@ fn watch(
     feet: Option<Vec3>,
     chat: &mut ChatState,
 ) {
-    let Some(walk) = &map.walk else { return };
     let world = online.world();
+    let within = (world.session_id(), world.zone());
+    if let Some(walk) = &mut map.walk
+        && walk.trip
+        && (walk.within.0, walk.within.1.as_str()) != within
+    {
+        // The way drawn was the zone's before.
+        walk.within = (within.0, within.1.to_owned());
+        map.draw(Vec::new());
+    }
+    let Some(walk) = &map.walk else { return };
     let ours = Arc::ptr_eq(&walk.run, status.run());
-    let here =
-        world.session_id() == Some(walk.admission) && world.zone() == walk.zone && world.in_world();
+    let here = walk.trip || (walk.within.0, walk.within.1.as_str()) == within && world.in_world();
     let under_way =
         status.phase().active() && (!walk.scripted || script.is_some_and(Script::walks_from_map));
     if ours && here && under_way {
@@ -379,9 +429,13 @@ fn watch(
     if !ours || walk.replaced {
         return;
     }
+    if walk.trip && (world.is_dead() || world.ended()) {
+        return;
+    }
     if !here {
         // Dying and leaving the world say so themselves.
-        if !world.is_dead() && (world.pending_transfer().is_some() || world.zone() != walk.zone) {
+        if !world.is_dead() && (world.pending_transfer().is_some() || world.zone() != walk.within.1)
+        {
             chat.history.push(system_line(format!(
                 "You leave the zone, so your walk to {} ends.",
                 walk.name
@@ -414,10 +468,15 @@ pub(crate) enum Action {
     Stop,
 }
 
+/// A control that is hidden while the option is off.
+#[derive(Component)]
+pub(crate) struct Optional;
+
 /// A button that starts a walk, hidden while the option is off.
 pub(crate) fn button(action: Action, label: &str) -> impl Bundle {
     (
         action,
+        Optional,
         Named(ClickTarget::MapWalk(action == Action::Landmark)),
         controls::button(label),
         Tooltip("Walk there by yourself. Any movement key stops you.".into()),
@@ -521,6 +580,9 @@ pub(crate) fn pick(
     }
 }
 
+/// Which of the buttons is Stop Walking.
+type IsStop = (With<Action>, Without<Optional>);
+
 /// Shows the buttons that start a walk while the option is on, and Stop
 /// Walking while one is under way.
 pub(crate) fn present(
@@ -528,23 +590,18 @@ pub(crate) fn present(
     (online, options): (Res<OnlineState>, Res<OptionsState>),
     (view, map): (Res<MapView>, Res<MapWalk>),
     canvases: Query<Entity, With<MapCanvas>>,
-    mut buttons: Query<(Entity, &Action, &mut Node)>,
+    mut optional: Query<&mut Node, With<Optional>>,
+    mut stops: Query<(Entity, &mut Node), IsStop>,
 ) {
     // Over the pinned details, or over End Find.
     let bottom = px(if view.selected.is_some() { 100 } else { 40 });
     let allowed = allowed(&online, &options);
+    for mut node in &mut optional {
+        node.show(allowed);
+    }
     let mut stop = false;
-    for (button, action, mut node) in &mut buttons {
-        if *action != Action::Stop {
-            let display = if allowed {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != display {
-                node.display = display;
-            }
-        } else if map.active() {
+    for (button, mut node) in &mut stops {
+        if map.active() {
             stop = true;
             if node.bottom != bottom {
                 node.bottom = bottom;

@@ -33,7 +33,7 @@ pub(super) use carried::{Carried, Moves};
 #[cfg(test)]
 mod beside_tests;
 #[cfg(test)]
-mod journey_tests;
+pub(super) mod journey_tests;
 #[cfg(test)]
 mod leap_tests;
 #[cfg(test)]
@@ -861,10 +861,11 @@ fn choose_exit(
     Err("no way was found from here to that zone line".into())
 }
 
-/// Only routed destination walks have movement-only native takeover.
+/// Only routed destination walks have movement-only native takeover, a journey
+/// between two of its walks included.
 pub(super) fn is_step(step: &Step) -> bool {
     matches!(
         step,
-        Step::Walk(..) | Step::WalkObject { .. } | Step::WalkPlace { .. }
+        Step::Walk(..) | Step::WalkObject { .. } | Step::WalkPlace { .. } | Step::Travel { .. }
     )
 }

@@ -67,9 +67,9 @@ pub use program::{Instruction, MAX_SOURCE_BYTES, ParseError, Program};
 pub use source::read_source;
 
 pub use parse::{
-    AbilityPage, BookEdit, CharacterClick, ClickTarget, MapButton, MapControl, PickButton,
-    PlaceDestination, RaidClick, ReportWindow, SliderClick, Step, TradeClick, TrainingClick,
-    WINDOW_KEYS, names_window,
+    AbilityPage, BookEdit, CharacterClick, ClickTarget, MapButton, MapControl, MapTravel,
+    PickButton, PlaceDestination, RaidClick, ReportWindow, SliderClick, Step, TradeClick,
+    TrainingClick, WINDOW_KEYS, names_window,
 };
 pub(crate) use pointer::ScriptPointer;
 

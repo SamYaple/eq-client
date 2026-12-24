@@ -6,6 +6,7 @@ mod archive;
 use archive::Archive;
 pub use archive::ArchiveError;
 mod archives;
+pub use archives::has_zone;
 pub mod body;
 pub mod camera;
 pub mod characters;

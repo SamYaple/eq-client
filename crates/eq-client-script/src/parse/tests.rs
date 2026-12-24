@@ -678,6 +678,38 @@ fn a_walk_from_the_map_starts_from_a_spot_or_its_own_buttons() {
 }
 
 #[test]
+fn a_trip_from_the_map_names_the_controls_of_the_zone_picker() {
+    let base = std::path::Path::new(".");
+    let zone = eq_client_core::zones::number("freportw").unwrap();
+    for (words, control) in [
+        ("\"map_travel\", \"toggle\"", MapTravel::Toggle),
+        ("\"map_search\", \"zones\"", MapTravel::Search),
+        (
+            "\"map_travel\", \"zone\", \"FreportW\"",
+            MapTravel::Zone(zone),
+        ),
+        ("\"map_travel\", \"start\"", MapTravel::Start),
+    ] {
+        assert_eq!(
+            parse(&format!("click({words})\n"), base).unwrap(),
+            [Step::Click(ClickTarget::MapTravel(control))],
+            "{words}"
+        );
+    }
+    for words in [
+        "\"map_travel\"",
+        "\"map_travel\", \"zone\"",
+        "\"map_travel\", \"zone\", \"nosuchzone\"",
+        "\"map_travel\", \"stop\"",
+    ] {
+        assert!(
+            parse(&format!("click({words})\n"), base).is_err(),
+            "{words}"
+        );
+    }
+}
+
+#[test]
 fn book_edit_names_each_spellbook_ordering_button() {
     let base = std::path::Path::new(".");
     for (word, edit) in [
