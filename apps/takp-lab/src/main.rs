@@ -6,8 +6,11 @@ mod chores;
 mod gear;
 mod goods;
 mod pairs;
+mod parties;
 mod player;
 mod rough;
+mod skills;
+mod spells;
 mod study;
 mod taken;
 mod tour;
@@ -782,6 +785,7 @@ fn main() {
     println!("[{:8.3}] playing {seconds} s with seed {seed}", clock());
     let table = Arc::new(goods::table());
     println!("{} items to choose from", table.len());
+    let _ = spells::BOOK.set(spells::Book::load());
     // Only makes the characters, for the whole client to play.
     let prepare = std::env::var_os("LAB_PREPARE").is_some();
     let end = Instant::now() + Duration::from_secs(seconds);
@@ -855,6 +859,75 @@ fn main() {
             }
             .go(),
             Err(error) => println!("no tour: {error:#}"),
+        }
+        return;
+    }
+    // Six who form groups and leave them.
+    if std::env::var_os("LAB_GROUPS").is_some() {
+        let mut master = cast(0, table.as_slice());
+        let mut six: Vec<Actor> = (1..=6).map(|at| cast(at, table.as_slice())).collect();
+        let result = (|| {
+            for actor in &mut six {
+                actor.prepare()?;
+                sql(&format!(
+                    "UPDATE account SET status=255 WHERE name='{}'",
+                    actor.account
+                ));
+            }
+            let master = chores::master(&mut master)?;
+            let players = six.iter().map(Actor::enter).collect::<Result<Vec<_>>>()?;
+            anyhow::Ok((players, master))
+        })();
+        match result {
+            Ok((players, master)) => parties::Parties {
+                cast: six,
+                players,
+                master,
+                story: std::collections::VecDeque::new(),
+            }
+            .go(end),
+            Err(error) => println!("no groups: {error:#}"),
+        }
+        return;
+    }
+    // Eight who cast, or eight who use their abilities, with two game masters
+    // who bring them opponents and trouble.
+    let casters = std::env::var_os("LAB_SPELLS").is_some();
+    if casters || std::env::var_os("LAB_SKILLS").is_some() {
+        let halves: [(usize, [usize; 4]); 2] = if casters {
+            [(0, [9, 2, 10, 7]), (1, [13, 5, 3, 12])]
+        } else {
+            [(0, [1, 6, 8, 4]), (9, [3, 7, 5, 11])]
+        };
+        std::thread::scope(|scope| {
+            let (table, cast, told) = (&table, &cast, &told);
+            for (half, (at, players)) in halves.into_iter().enumerate() {
+                let (helper, asks) = channel();
+                scope.spawn(move || {
+                    let mut actor = cast(at, table.as_slice());
+                    let result = chores::help(&mut actor, &asks);
+                    told(&actor, &result);
+                });
+                for (nth, who) in players.into_iter().enumerate() {
+                    let helper = helper.clone();
+                    scope.spawn(move || {
+                        std::thread::sleep(Duration::from_millis(
+                            900 * (2 * nth + half + 1) as u64,
+                        ));
+                        let mut actor = cast(who, table.as_slice());
+                        let result = if casters {
+                            actor.cast_about(end, &helper)
+                        } else {
+                            actor.practise_abilities(end, &helper)
+                        };
+                        told(&actor, &result);
+                    });
+                }
+            }
+        });
+        println!("\n== REPORT");
+        for lines in report.lock().unwrap().iter() {
+            println!("{lines}");
         }
         return;
     }

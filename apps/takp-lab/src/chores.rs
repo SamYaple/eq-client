@@ -13,14 +13,44 @@ use std::{
 };
 
 /// What the game master is asked to do: a spawn to target, the lines to say,
-/// and where the answer goes, which names the last target.
-pub type Ask = (Option<u16>, Vec<String>, Sender<Option<u16>>);
+/// and where the answer goes.
+pub type Ask = (Option<u16>, Vec<String>, Sender<Answer>);
+
+/// The last target, and what the server said to the game master meanwhile.
+#[derive(Default)]
+pub struct Answer {
+    pub target: Option<u16>,
+    pub words: Vec<String>,
+}
 
 /// Sends the game master a request and waits until it is said.
-pub fn ask(helper: &Sender<Ask>, target: Option<u16>, lines: Vec<String>) -> Option<u16> {
+pub fn order(helper: &Sender<Ask>, target: Option<u16>, lines: Vec<String>) -> Answer {
     let (done, wait) = channel();
-    helper.send((target, lines, done)).ok()?;
-    wait.recv_timeout(Duration::from_secs(90)).ok()?
+    if helper.send((target, lines, done)).is_err() {
+        return Answer::default();
+    }
+    wait.recv_timeout(Duration::from_secs(90))
+        .unwrap_or_default()
+}
+
+/// The same, while the player's own session goes on.
+pub fn through(
+    player: &mut Player,
+    helper: &Sender<Ask>,
+    target: Option<u16>,
+    lines: Vec<String>,
+) -> Answer {
+    let (done, wait) = channel();
+    if helper.send((target, lines, done)).is_err() {
+        return Answer::default();
+    }
+    player
+        .until("", 60.0, |_| wait.try_recv().ok())
+        .unwrap_or_default()
+}
+
+pub fn ask(helper: &Sender<Ask>, target: Option<u16>, lines: Vec<String>) -> Option<u16> {
+    order(helper, target, lines).target
 }
 
 /// A weak skeleton that carries nothing.
@@ -39,7 +69,7 @@ pub fn master(actor: &mut Actor) -> Result<Player> {
         actor.account
     ));
     sql(&format!(
-        "UPDATE character_data SET x=-237,y=-41 WHERE id={}",
+        "UPDATE character_data SET x=-237,y=-41,z=4 WHERE id={}",
         actor.id
     ));
     let mut player = actor.enter()?;
@@ -54,7 +84,30 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
     loop {
         match asks.recv_timeout(Duration::from_millis(20)) {
             Ok((mut target, lines, done)) => {
+                let mut words = Vec::new();
                 for line in lines {
+                    // Not for the server: how the game master sees somebody.
+                    if line == "?posture" {
+                        player.pump();
+                        words.push(format!(
+                            "{:?}",
+                            target.and_then(|id| player.world.posture(id))
+                        ));
+                        continue;
+                    }
+                    if line == "?place" {
+                        words.push(
+                            target
+                                .and_then(|id| player.world.spawn(id))
+                                .map(|spawn| {
+                                    let at = spawn.state.position;
+                                    format!("{} {} {}", at.x, at.y, at.z)
+                                })
+                                .unwrap_or_default(),
+                        );
+                        continue;
+                    }
+                    player.chat.clear();
                     if let Some(id) = target.filter(|_| !line.contains("spawn")) {
                         request_id = player.world.next_target_request().max(request_id + 1);
                         player.world.select_target(Some(id));
@@ -89,8 +142,9 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
                         });
                     }
                     player.rest(0.55);
+                    words.append(&mut player.chat);
                 }
-                let _ = done.send(target);
+                let _ = done.send(Answer { target, words });
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => player.pump(),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,

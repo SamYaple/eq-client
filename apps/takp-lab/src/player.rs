@@ -11,7 +11,7 @@ use eq_client_core::{
     },
     money::CoinPlace,
     stamp::Stamp,
-    world::{ClientWorld, Link, NoSpells},
+    world::{ClientWorld, Link, NoSpells, SpellCatalog},
 };
 use eq_network::client::{
     CancellationToken, Client, ClientConfig, ClientEvent, ClientIdentity, ConnectionStage,
@@ -109,6 +109,14 @@ pub fn short(event: &impl std::fmt::Debug, most: usize) -> String {
         .find(|at| text.is_char_boundary(*at))
         .unwrap_or(0);
     format!("{} … ({} characters)", &text[..end], text.len())
+}
+
+/// The spells as the client's installed file has them.
+fn catalog() -> &'static dyn SpellCatalog {
+    match crate::spells::BOOK.get() {
+        Some(book) => book,
+        None => &NoSpells,
+    }
 }
 
 fn stage(stage: ConnectionStage) -> Link {
@@ -315,7 +323,7 @@ impl Player {
                 }
             }
         }
-        self.world.tick(Instant::now(), &NoSpells);
+        self.world.tick(Instant::now(), catalog());
     }
 
     fn apply(&mut self, update: &WorldUpdate) {
@@ -342,11 +350,14 @@ impl Player {
         {
             self.say(&short(update, 300));
         }
-        let changes = self.world.apply(update, Instant::now(), &NoSpells);
+        let changes = self.world.apply(update, Instant::now(), catalog());
         for notice in &changes.notices {
             let text = short(notice, 300);
             if !text.starts_with("Connection") && !text.starts_with("OtherCastBegan") {
                 self.say(&format!("notice: {text}"));
+                if self.listening {
+                    self.seen.push(format!("notice {text}"));
+                }
             }
         }
         for reply in &changes.replies {

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rough-before, rough-after]
+        part: [tour, spells, skills, groups]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -34,7 +34,7 @@ jobs:
         run: |
           if [ "$PART" = rough-before ]; then
             # What eq-network's main does, without the fixes this lab uses.
-            sed -i "s#https://github.com/SamYaple/eq-network#https://github.com/eq-p99-tools/eq-network#; s/0e11e67ef8d1c85b90dd2d8255787b72c1f4d2c9/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g" Cargo.toml Cargo.lock
+            sed -i "s#https://github.com/SamYaple/eq-network#https://github.com/eq-p99-tools/eq-network#; s/0e11e67ef8d1c85b90dd2d8255787b72c1f4d2c9/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g; s/19b33c8028fbf32cab2144cb2874b41a4c385c31/f7b76d7e5dba2f94cd7821095f54372f490a38b6/g" Cargo.toml Cargo.lock
             grep -h "eq-network" Cargo.toml
           fi
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
@@ -121,6 +121,12 @@ jobs:
             LAB_ALONE=4 LIVE_SKIN=/srv/lab/skin LIVE_NAMES=Labwara,Labcleri,Labpala,Labrange LIVE_SECONDS=420 LIVE_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" = tour ]; then
             LAB_TOUR=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" = spells ]; then
+            LAB_SPELLS=1 LAB_SECONDS=840 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" = skills ]; then
+            LAB_SKILLS=1 LAB_SECONDS=600 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" = groups ]; then
+            LAB_GROUPS=1 LAB_SECONDS=1000 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" != driver ]; then
             LAB_ROUGH=1 LAB_SECONDS=600 unshare --net bash ./run.sh /srv/lab 2>&1
           else
@@ -135,6 +141,8 @@ jobs:
           for f in logs/out-*.txt; do echo "=== $f"; grep -vE "^\s*$" "$f" | tail -n 25 | cut -c1-260; done
           echo "=== refused at the world server"
           grep -aE "attempted to login with an active player|bad (login|session)|kick" logs/out-world.txt | cut -c1-240 | tail -40
+          echo "=== abilities pressed too early for the zones"
+          cat logs/out-zone*.txt | grep -aE "recovery time not yet met|again too quickly|seconds remain of the" | cut -c1-200 | sed -E 's/^.*\] //' | sort | uniq -c | sort -rn | head -20
           echo "=== what the zones said of inventories"
           cat logs/out-zone*.txt | grep -aE "Inventory|Trading|Cheat|hack|Kick" | grep -v "^$" | tail -n 400 | cut -c1-300
           exit 0

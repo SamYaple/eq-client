@@ -11,7 +11,11 @@ use eq_client_core::{
     buffs::{BuffCommand, cancel},
     confirmations::{AnswerCommand, ConsentCommand, DuelCommand},
     corpses::CorpseCommand,
+    doors::DoorCommand,
     group::GroupCommand,
+    guild::{GuildCommand, InviteAnswer},
+    hazards::{Hazard, HazardCommand},
+    inspection::InspectCommand,
     inventory::InventorySlot,
     items::ItemCommand,
     listing::ListingCommand,
@@ -32,6 +36,7 @@ const MALACHITE: u32 = 10_015;
 const WOLF: u32 = 278;
 const RESURRECTION: u32 = 392;
 const SACRIFICE: u32 = 1768;
+const TRANSLOCATE: u32 = 1422;
 /// Bread and rat meat, which an oven makes a sandwich of.
 const BREAD: u32 = 13_015;
 const RAT: u32 = 13_408;
@@ -72,7 +77,7 @@ fn heard(player: &mut Player, seconds: f32, part: &str) -> Result<String> {
         .with_context(|| format!("{} never read {part:?}", player.name))
 }
 
-fn select(player: &mut Player, spawn_id: u16) {
+pub fn select(player: &mut Player, spawn_id: u16) {
     let request_id = player.world.next_target_request();
     player.world.select_target(Some(spawn_id));
     let stamp = player.stamp();
@@ -107,6 +112,10 @@ pub fn pack(cast: &[Actor; 2]) {
     ));
     sql(&format!(
         "UPDATE character_data SET points=20 WHERE id={one}"
+    ));
+    // The trainer has no grudge against a stranger.
+    sql(&format!(
+        "UPDATE npc_types SET npc_faction_id=0 WHERE id={TRAINER}"
     ));
     // Spells, casting and baking.
     let skills: Vec<String> = [4, 5, 13, 14, 18, 24, 31, 60]
@@ -154,6 +163,12 @@ impl<'a> Tour<'a> {
             ("Corpses", Self::corpses),
             ("Resurrection", Self::resurrection),
             ("Dueling", Self::dueling),
+            ("Doors", Self::doors),
+            ("Inspecting", Self::inspecting),
+            ("Guild", Self::guild),
+            ("Falling", Self::falling),
+            ("Translocation", Self::translocation),
+            ("Deadly fall", Self::deadly_fall),
         ];
         all.to_vec()
     }
@@ -385,6 +400,7 @@ impl<'a> Tour<'a> {
     }
 
     fn petitioning(&mut self) -> Result<String> {
+        self.order_up(None, "#rules set Petitions:PetitionSystemActive true");
         let stamp = self.one.stamp();
         self.one
             .send(ClientCommand::Report(stamp.on(ReportCommand::Petition {
@@ -503,7 +519,7 @@ impl<'a> Tour<'a> {
             .objects()
             .entries()
             .values()
-            .filter(|object| object.object_type == 15)
+            .filter(|object| object.is_tradeskill_container())
             .map(|object| {
                 let away = (object.position.x - own.x).hypot(object.position.y - own.y);
                 (object.drop_id, away)
@@ -801,7 +817,8 @@ impl<'a> Tour<'a> {
                 surname: "Bakerfield".into(),
             })));
         let answer = saw(&mut self.one, 6.0, "SurnameAnswer")?;
-        self.one.rest(1.0);
+        self.order_up(Some(self.one.own()), "#save");
+        self.one.rest(1.5);
         let stored = sql(&format!(
             "SELECT last_name FROM character_data WHERE id={}",
             self.cast[0].id
@@ -906,7 +923,31 @@ impl<'a> Tour<'a> {
     }
 
     fn resurrection(&mut self) -> Result<String> {
-        let corpse = Self::corpse(&mut self.master, "Labmagi").context("no corpse in sight")?;
+        // Somebody killed, for a corpse that has experience to give back.
+        let old: Vec<u16> = self.master.world.spawns().keys().copied().collect();
+        self.order_up(Some(self.one.own()), "#damage 32000");
+        self.one
+            .until("", 6.0, |player| {
+                (player.world.is_dead() || !player.world.in_world()).then_some(())
+            })
+            .context("the blow did not kill")?;
+        self.gather()?;
+        let corpse = self
+            .master
+            .until("", 8.0, |player| {
+                player
+                    .world
+                    .spawns()
+                    .values()
+                    .map(|spawn| &spawn.state)
+                    .find(|state| {
+                        state.kind == SpawnKind::PlayerCorpse
+                            && state.name.contains("Labmagi")
+                            && !old.contains(&state.spawn_id)
+                    })
+                    .map(|state| (state.spawn_id, state.name.clone()))
+            })
+            .context("no new corpse in sight")?;
         let id = self.cast[0].id.clone();
         let experience = || sql(&format!("SELECT exp FROM character_data WHERE id={id}"));
         self.order_up(Some(self.one.own()), "#save");
@@ -988,9 +1029,11 @@ impl<'a> Tour<'a> {
                 .until("", 5.0, |player| player.world.duel().map(|duel| duel.id))
                 .with_context(|| format!("no challenge arrived, accept {accept}"))?;
             let stamp = self.two.stamp();
-            self.two.send(ClientCommand::Duel(
-                stamp.on(DuelCommand::Answer { offer_id, accept }),
-            ));
+            self.two.send(ClientCommand::Duel(stamp.on(if accept {
+                DuelCommand::Answer { offer_id, accept }
+            } else {
+                DuelCommand::Decline
+            })));
             self.two.world.dismiss_consent(offer_id);
             self.one.rest(1.5);
             self.two.rest(0.2);
@@ -1012,5 +1055,218 @@ impl<'a> Tour<'a> {
         let all = told.join("; ");
         ensure!(all.contains("TurnedDown") && all.contains("Begun"), "{all}");
         Ok(all)
+    }
+
+    /// A door four steps away, opened and closed again, as both see it.
+    fn doors(&mut self) -> Result<String> {
+        let at = self.one.world.player().context("no player")?.position;
+        let now = std::time::Instant::now();
+        let (door_id, distance) = self
+            .one
+            .world
+            .doors()
+            .entries()
+            .keys()
+            .filter_map(|id| Some((*id, self.one.world.doors().use_distance(*id, at, now)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .context("no door in the zone")?;
+        let mut told = Vec::new();
+        for _ in 0..2 {
+            for player in [&mut self.one, &mut self.two] {
+                player.pump();
+                player.seen.clear();
+            }
+            let stamp = self.one.stamp();
+            self.one
+                .send(ClientCommand::Door(stamp.on(DoorCommand::Click {
+                    door_id,
+                    point: None,
+                })));
+            let own = saw(&mut self.one, 4.0, "Doors(Move")?;
+            let other = saw(&mut self.two, 4.0, "Doors(Move")?;
+            ensure!(own == other, "{own} against {other}");
+            told.push(own);
+            self.one.rest(1.5);
+        }
+        ensure!(told[0] != told[1], "twice the same: {told:?}");
+        Ok(format!("door {door_id} at {distance:.1}: {told:?}"))
+    }
+
+    fn inspecting(&mut self) -> Result<String> {
+        let other = self.two.own();
+        select(&mut self.one, other);
+        let target = self
+            .one
+            .world
+            .target_intent()
+            .context("the target is not known")?;
+        let stamp = self.one.stamp();
+        self.one.send(ClientCommand::Inspect(
+            stamp.on(InspectCommand::Player { target }),
+        ));
+        let view = self
+            .one
+            .until("", 6.0, |player| {
+                player
+                    .seen
+                    .iter()
+                    .find(|text| {
+                        text.starts_with("PlayerInspection") || text.contains("InspectAnswer")
+                    })
+                    .cloned()
+            })
+            .with_context(|| format!("no view; chat {:?}", self.one.chat))?;
+        Ok(short(&view, 260))
+    }
+
+    /// Founded by the game master, joined by invitation, left again.
+    fn guild(&mut self) -> Result<String> {
+        self.order_up(None, "#guild create Labmagi Lab Bakers");
+        self.one.rest(2.0);
+        let founded = sql("SELECT id,name,leader FROM guilds WHERE name='Lab Bakers'");
+        ensure!(!founded.is_empty(), "no guild; {:?}", self.master.chat);
+        let members = || {
+            sql(
+                "SELECT GROUP_CONCAT(CONCAT(c.name,':',m.`rank`) ORDER BY c.name) FROM guild_members m \
+                 JOIN character_data c ON c.id=m.char_id JOIN guilds g ON g.id=m.guild_id \
+                 WHERE g.name='Lab Bakers'",
+            )
+        };
+        let mut told = vec![format!("founded {founded}: {}", members())];
+        for (accept, answer) in [(false, InviteAnswer::Decline), (true, InviteAnswer::Accept)] {
+            let name = self.two.name.clone();
+            let other = self.two.own();
+            select(&mut self.one, other);
+            let stamp = self.one.stamp();
+            self.one
+                .send(ClientCommand::Guild(stamp.on(GuildCommand::Invite {
+                    name,
+                    officer: false,
+                })));
+            let invitation = self
+                .two
+                .until("", 5.0, |player| {
+                    player
+                        .world
+                        .take_guild_invitation()
+                        .map(|invitation| invitation.inviter)
+                })
+                .with_context(|| {
+                    format!(
+                        "no invitation arrived, accept {accept}; the inviter read {:?}",
+                        self.one.chat
+                    )
+                })?;
+            let stamp = self.two.stamp();
+            self.two
+                .send(ClientCommand::Guild(stamp.on(GuildCommand::AnswerInvite {
+                    inviter: invitation,
+                    answer,
+                })));
+            self.two.rest(2.5);
+            self.one.rest(0.2);
+            told.push(format!("accept {accept}: {}", members()));
+        }
+        ensure!(
+            told[2].contains("Labwara") && !told[1].contains("Labwara"),
+            "{told:?}"
+        );
+        self.one.send(ClientCommand::SendChat(OutboundChat::Guild(
+            "hello lab guild".into(),
+        )));
+        let read = heard(&mut self.two, 5.0, "hello lab guild")?;
+        told.push(read);
+        let stamp = self.two.stamp();
+        self.two
+            .send(ClientCommand::Guild(stamp.on(GuildCommand::Remove {
+                name: self.two.name.clone(),
+            })));
+        self.two.rest(2.5);
+        let left = members();
+        told.push(format!("after leaving: {left}"));
+        ensure!(!left.contains("Labwara"), "{told:?}");
+        Ok(told.join("; "))
+    }
+
+    /// The player's health as the server last told it.
+    fn health(&mut self) -> i32 {
+        self.one.pump();
+        self.one.reported.map_or(0, |(now, _)| now)
+    }
+
+    fn fall(&mut self, amount: u32) {
+        let stamp = self.one.stamp();
+        self.one.send(ClientCommand::Hazard(stamp.on(
+            HazardCommand::Environmental {
+                hazard: Hazard::Falling,
+                amount,
+                safe_fall: false,
+            },
+        )));
+    }
+
+    fn falling(&mut self) -> Result<String> {
+        self.order_up(Some(self.one.own()), "#set hp_full");
+        self.one.rest(1.0);
+        let before = self.health();
+        self.two.pump();
+        self.two.seen.clear();
+        self.fall(60);
+        self.one.rest(8.0);
+        let after = self.health();
+        ensure!(
+            (before - 60..=before - 30).contains(&after),
+            "{before} to {after}"
+        );
+        Ok(format!("{before} to {after} (some of it grows back)"))
+    }
+
+    /// Offered twice, refused once, then across to another zone.
+    fn translocation(&mut self) -> Result<String> {
+        let mut told = Vec::new();
+        for accept in [false, true] {
+            self.order_up(Some(self.one.own()), &format!("#castspell {TRANSLOCATE}"));
+            let offer_id = self
+                .one
+                .until("", 8.0, |player| {
+                    player.world.translocate().map(|offer| offer.id)
+                })
+                .with_context(|| format!("no question, accept {accept}; {:?}", self.master.chat))?;
+            let before = self.one.admissions;
+            let stamp = self.one.stamp();
+            self.one.send(ClientCommand::Consent(
+                stamp.on(ConsentCommand::Translocate { offer_id, accept }),
+            ));
+            self.one.world.dismiss_consent(offer_id);
+            let gone = self
+                .one
+                .until("", if accept { 40.0 } else { 5.0 }, |player| {
+                    (player.admissions > before && player.world.in_world()).then_some(())
+                })
+                .is_some();
+            told.push(format!(
+                "accept {accept}: went {gone}, now at {:?}",
+                self.one.world.player().map(|player| player.position)
+            ));
+            ensure!(gone == accept, "{told:?}");
+        }
+        Ok(told.join("; "))
+    }
+
+    /// More than the character has: a death nobody dealt.
+    fn deadly_fall(&mut self) -> Result<String> {
+        self.fall(30_000);
+        let died = self
+            .one
+            .until("", 6.0, |player| {
+                (player.world.is_dead() || !player.world.in_world()).then_some(())
+            })
+            .is_some();
+        self.gather()?;
+        ensure!(died, "still alive with {:?}", self.one.reported);
+        Ok(format!(
+            "back at {:?}",
+            self.one.world.player().map(|player| player.position)
+        ))
     }
 }
