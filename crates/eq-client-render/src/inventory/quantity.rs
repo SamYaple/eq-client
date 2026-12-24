@@ -6,6 +6,7 @@ use crate::keys::{Holder, Typing};
 use crate::skinned::{self, SkinSlider, Skinned};
 use crate::theme::{self, Size};
 use crate::windows::{Shown, WindowId};
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 
 /// The window's slider, and the box that shows its number.
@@ -89,9 +90,11 @@ const fn digit(key: KeyCode) -> Option<u32> {
 /// accepts the number, as Accept does (0x54d8ab). Escape closes the window
 /// and takes nothing, as Titanium's Close Top Window does; the same press
 /// there also clears the target, which this client's Escape leaves alone.
-/// It reads keys as they are pressed, so a script's keys type too.
+/// Presses count in the order they came, a script's too: several can fall
+/// into one frame.
 pub(crate) fn type_amount(
     input: Res<ButtonInput<KeyCode>>,
+    mut keyboard: MessageReader<KeyboardInput>,
     (mut online, outbox): (
         ResMut<crate::online::OnlineState>,
         ResMut<crate::outbox::Outbox>,
@@ -101,6 +104,14 @@ pub(crate) fn type_amount(
     boxes: Query<&Interaction, (With<AmountBox>, Changed<Interaction>)>,
     mut was_open: Local<bool>,
 ) {
+    // A press that another field took back is no longer just pressed.
+    let presses: Vec<_> = keyboard
+        .read()
+        .filter(|event| {
+            event.state.is_pressed() && !event.repeat && input.just_pressed(event.key_code)
+        })
+        .map(|event| event.key_code)
+        .collect();
     if typing.has(Holder::Script) {
         typing.set(Holder::Quantity, false);
         return;
@@ -127,8 +138,8 @@ pub(crate) fn type_amount(
     if !typing.has(Holder::Quantity) {
         return;
     }
-    for key in input.get_just_pressed() {
-        if let Some(digit) = digit(*key) {
+    for key in presses {
+        if let Some(digit) = digit(key) {
             if std::mem::take(&mut typing.amount_selected) {
                 state.clear_amount();
             }

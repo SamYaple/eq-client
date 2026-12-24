@@ -1,5 +1,9 @@
 use super::*;
 use crate::controls_base::Button;
+use bevy::input::{
+    ButtonState,
+    keyboard::{Key, KeyboardInput, NativeKey},
+};
 fn app() -> App {
     let mut app = crate::testing::app();
     app.add_systems(Startup, |mut commands: Commands| {
@@ -621,13 +625,43 @@ fn the_inventory_at_rest_is_not_drawn_again() {
     assert_eq!(crate::testing::touched::<BorderColor>(&mut app), 0);
 }
 
+/// What the window reports of a key.
+fn typed(key_code: KeyCode, state: ButtonState, repeat: bool) -> KeyboardInput {
+    KeyboardInput {
+        key_code,
+        logical_key: Key::Unidentified(NativeKey::Unidentified),
+        state,
+        text: None,
+        repeat,
+        window: Entity::PLACEHOLDER,
+    }
+}
+
+/// Presses and lets go of these keys one after the other, all within a frame.
+fn press_in_one_frame(app: &mut App, keys: &[KeyCode]) {
+    for &key in keys {
+        app.world_mut().write_message_batch([
+            typed(key, ButtonState::Pressed, false),
+            typed(key, ButtonState::Released, false),
+        ]);
+        let mut held = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        held.press(key);
+        held.release(key);
+    }
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+}
+
 #[test]
 fn the_number_box_has_the_keyboard_as_the_window_opens() {
     use crate::inventory::quantity::{Amount, AmountBox, show_amount, type_amount};
     use crate::keys::{Holder, Typing};
     use eq_client_core::money::{Coin, CoinPlace};
     let mut app = crate::testing::app();
-    app.add_systems(Update, (type_amount, show_amount).chain());
+    app.add_message::<KeyboardInput>()
+        .add_systems(Update, (type_amount, show_amount).chain());
     let number_box = app
         .world_mut()
         .spawn((Button, AmountBox, Interaction::None))
@@ -646,15 +680,7 @@ fn the_number_box_has_the_keyboard_as_the_window_opens() {
             .select_coins(CoinPlace::Purse, Coin::Gold, 40);
         app.update();
     };
-    let press = |app: &mut App, key: KeyCode| {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-    };
+    let press = |app: &mut App, key: KeyCode| press_in_one_frame(app, &[key]);
     let shown = |app: &App| app.world().get::<Text>(number).unwrap().0.clone();
     let picked = |app: &App| app.world().resource::<InventoryState>().picked();
     let counting = |app: &App| app.world().resource::<Typing>().has(Holder::Quantity);
@@ -713,6 +739,83 @@ fn the_number_box_has_the_keyboard_as_the_window_opens() {
         .take_coins()
         .unwrap();
     assert_eq!((taken.coin, taken.amount), (Coin::Gold, 7));
+}
+
+#[test]
+fn the_number_box_reads_the_keys_of_one_frame_in_the_order_they_came() {
+    use crate::inventory::quantity::type_amount;
+    use eq_client_core::money::{Coin, CoinPlace};
+    const DIGITS: [KeyCode; 10] = [
+        KeyCode::Digit0,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    let mut app = crate::testing::app();
+    app.add_message::<KeyboardInput>()
+        .add_systems(Update, type_amount);
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::Coins(eq_client_core::Coins {
+            gold: 100,
+            ..Default::default()
+        })],
+    );
+    let pick = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<InventoryState>()
+            .select_coins(CoinPlace::Purse, Coin::Gold, 100);
+        app.update();
+    };
+    let picked = |app: &App| app.world().resource::<InventoryState>().picked();
+    // Any two digits, the same one twice among them.
+    for (tens, first) in (0..).zip(DIGITS) {
+        for (ones, second) in (0..).zip(DIGITS) {
+            pick(&mut app);
+            press_in_one_frame(&mut app, &[first, second]);
+            assert_eq!(picked(&app), Some((tens * 10 + ones, 100)));
+            press_in_one_frame(&mut app, &[KeyCode::Escape]);
+        }
+    }
+    // Enter takes the number typed before it, and nothing typed after it.
+    pick(&mut app);
+    let keys = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Enter,
+        KeyCode::Digit3,
+    ];
+    press_in_one_frame(&mut app, &keys);
+    assert!(picked(&app).is_none());
+    let taken = app
+        .world_mut()
+        .resource_mut::<InventoryState>()
+        .take_coins()
+        .unwrap();
+    assert_eq!(taken.amount, 12);
+    // A key held down counts once.
+    pick(&mut app);
+    app.world_mut().write_message_batch([
+        typed(KeyCode::Digit4, ButtonState::Pressed, false),
+        typed(KeyCode::Digit4, ButtonState::Pressed, true),
+    ]);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Digit4);
+    app.update();
+    assert_eq!(picked(&app), Some((4, 100)));
+    press_in_one_frame(&mut app, &[KeyCode::Escape]);
+    // A press that another field took back is not the box's.
+    app.world_mut()
+        .write_message(typed(KeyCode::Digit9, ButtonState::Pressed, false));
+    pick(&mut app);
+    assert_eq!(picked(&app), Some((100, 100)));
 }
 
 #[test]

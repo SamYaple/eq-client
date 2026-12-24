@@ -1,0 +1,2 @@
+fixes:
+  - "The quantity window keeps digits typed quickly in their order. While the picture stuttered, 12 could become 21."
