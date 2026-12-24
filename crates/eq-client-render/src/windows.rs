@@ -44,7 +44,7 @@ pub(crate) struct KeepsPress;
 
 /// An item's place: a press on it picks the item up or puts the cursor's
 /// down as it begins, unless a hold picks up from it.
-#[derive(Component)]
+#[derive(Clone, Component)]
 #[require(crate::clicks::OnPress)]
 pub(crate) struct SlotButton(pub(crate) eq_client_core::inventory::InventorySlot);
 

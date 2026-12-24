@@ -31,7 +31,7 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
         actor.account
     ));
     sql(&format!(
-        "UPDATE character_data SET x=-237,y=-49 WHERE id={}",
+        "UPDATE character_data SET x=-237,y=-37 WHERE id={}",
         actor.id
     ));
     let mut player = actor.enter()?;
@@ -240,8 +240,8 @@ impl Actor<'_> {
         }
     }
 
-    /// Dies by the game master's hand, comes back, and takes everything from
-    /// the corpse.
+    /// Dies of a blow of the game master's, comes back, and takes everything
+    /// from the corpse.
     pub fn die(&mut self, player: &mut Player, helper: &Sender<Ask>) {
         if !self.free_hand(player) {
             return;
@@ -252,7 +252,9 @@ impl Actor<'_> {
         let admissions = player.admissions;
         self.tally.count("died");
         player.say("dies now");
-        ask(helper, Some(player.own()), vec!["#kill".into()]);
+        // A `#kill` counts as the player's own hand, which the server does
+        // not tell them of.
+        ask(helper, Some(player.own()), vec!["#damage 32000".into()]);
         if player
             .until("death", 15.0, |player| {
                 (player.world.is_dead() || player.admissions > admissions).then_some(())
@@ -315,7 +317,7 @@ impl Actor<'_> {
         }
     }
 
-    /// Loots an NPC that the game master made, filled and killed.
+    /// Kills an NPC that the game master made and filled, and loots it.
     pub fn plunder(&mut self, player: &mut Player, helper: &Sender<Ask>) {
         if !self.free_hand(player) {
             return;
@@ -331,7 +333,6 @@ impl Actor<'_> {
             };
             lines.push(format!("#npcloot add {}", item.id));
         }
-        lines.push("#kill".into());
         let what = lines.join(", ");
         let Some(corpse_id) = ask(helper, None, lines) else {
             self.tally.count("no NPC to loot");
@@ -339,14 +340,10 @@ impl Actor<'_> {
         };
         self.tally.count("an NPC to loot");
         player.note(format!("loots {corpse_id} after {what}"));
-        let there = player.until("", 8.0, |player| {
-            player
-                .world
-                .spawn(corpse_id)
-                .is_some_and(|spawn| spawn.state.kind == eq_client_core::SpawnKind::NpcCorpse)
-                .then_some(())
-        });
-        if there.is_none() {
+        if !self.slay(player, corpse_id) {
+            return;
+        }
+        if player.world.spawn(corpse_id).is_none() {
             self.tally.count("the NPC left no corpse");
             return;
         }

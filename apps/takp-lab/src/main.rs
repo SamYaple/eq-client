@@ -7,6 +7,7 @@ mod goods;
 mod pairs;
 mod player;
 mod study;
+mod taken;
 
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
@@ -157,8 +158,8 @@ pub struct Actor<'a> {
     table: &'a [goods::Item],
     /// The level this class learns each known spell at.
     levels: BTreeMap<u32, u8>,
-    /// How many of the set scenes this one plays first.
-    scenes: usize,
+    /// The set scenes this one plays first.
+    scenes: &'static [usize],
 }
 
 impl Actor<'_> {
@@ -233,6 +234,9 @@ impl Actor<'_> {
         let load = goods::Load::draw(self.table, self.race, self.class, &mut self.dice);
         println!("== {} is given {} things", self.name, load.rows.len());
         load.store(id);
+        if self.scenes.contains(&3) {
+            taken::lay_out_kit(id);
+        }
         self.learn();
         Ok(())
     }
@@ -623,8 +627,15 @@ impl Actor<'_> {
         ));
         self.agrees(&mut player, "at the first login");
         self.knows(&mut player, "at the first login");
-        for which in 0..self.scenes {
-            if player.alive() && !self.arrivals(&mut player, which) {
+        for which in self.scenes.iter().copied() {
+            if !player.alive() {
+                break;
+            }
+            let usable = match which {
+                0..=2 => self.arrivals(&mut player, which),
+                _ => self.losses(&mut player, which, helper),
+            };
+            if !usable {
                 player = self.anew(player)?;
             }
         }
@@ -744,7 +755,13 @@ fn main() {
             faults: 0,
             table,
             levels: BTreeMap::new(),
-            scenes: if (1..=4).contains(&at) { 3 } else { 0 },
+            scenes: match at {
+                1..=4 => &[0, 1, 2],
+                5..=6 => &[3, 4],
+                7 => &[5],
+                8 => &[6],
+                _ => &[],
+            },
         }
     };
     let told = |actor: &Actor, result: &Result<()>| {

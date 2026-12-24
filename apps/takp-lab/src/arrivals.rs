@@ -134,7 +134,8 @@ impl Actor<'_> {
         Some(from)
     }
 
-    fn scene(&mut self, player: &mut Player, name: &str) {
+    /// Tells whether the inventory is still usable after a scene.
+    pub fn scene(&mut self, player: &mut Player, name: &str) {
         let stale = player.world.inventory().stale();
         let what = if stale { "NOT USABLE" } else { "usable" };
         println!("SCENE {}: {name}: the inventory is {what}", self.name);
