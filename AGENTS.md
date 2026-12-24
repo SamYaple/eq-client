@@ -248,6 +248,5 @@ change to the same branch, and correct the description if it no longer fits.
   is fine.
 - Account, character and other players' names, chat, passwords, addresses, packet
   captures, logs, crash dumps, or files from a settings directory.
-- Details of a server's login protection or cheat detection, or ways round them.
 - Your own machine's paths, or links to agent sessions and chats, also in commit
   messages.
