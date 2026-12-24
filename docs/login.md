@@ -176,7 +176,11 @@ previous session.
 ## Machine information
 
 The P99 session policy sends the installed-client-style weekly machine report
-before world entry: processor, display adapter, memory and screen dimensions.
+before world entry: processor, display adapter, memory and screen dimensions
+as this computer has them, and Windows 11 as the system on every platform.
+Memory is capped at 1,024 MB physical and 2,048 MB virtual, as in the installed
+client's own report. Windows 11 goes out as version 10.0; the report has no
+build number, so it reads the same as Windows 10.
 Its last-send date is kept in this client's own `eqclient.ini`; installation
 configuration is only read. Other server policies do not request this report in
 the locked networking revision. Some non-Windows field mappings remain

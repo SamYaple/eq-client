@@ -5,20 +5,21 @@
 //! the processor and memory are read then, and the display and adapter come
 //! from the snapshot the window keeps ([`DisplaySnapshot`]), so nothing here
 //! calls the windowing or graphics libraries. The record is meant to look
-//! like a standard Windows client's on every platform (Adam, 2026-10-31):
-//! fields that describe the official program rather than the machine are
-//! sent as the official client sent them, each labelled below, and the
-//! fields Linux cannot give the Windows way are marked TODO.
+//! like a standard Windows client's on every platform (Adam, 2026-10-31),
+//! and names Windows 11 as the system (Adam, 2026-12-24): fields that
+//! describe the official program rather than the machine are sent as the
+//! official client sent them, each labelled below, and the fields Linux
+//! cannot give the Windows way are marked TODO.
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
-    Machine, SysInfo,
+    Machine, SysInfo, WindowsVersion,
     machine::{Display, DisplaySnapshot},
 };
 use std::path::PathBuf;
 
 #[cfg(windows)]
 mod platform {
-    //! Windows: the monitor as Windows names it to this process.
+    //! Windows: the monitor and adapter as Windows names them to this process.
 
     /// The monitor's device name as Windows names it (`\\.\DISPLAY1`),
     /// which winit reports as the monitor's name.
@@ -28,12 +29,18 @@ mod platform {
             .clone()
             .unwrap_or_else(|| super::display_name(display.monitor))
     }
+
+    /// The adapter's name, which on Windows is the driver's own string, as
+    /// the official client sends it.
+    pub(super) fn adapter_name(name: &str) -> &str {
+        name
+    }
 }
 
 #[cfg(not(windows))]
 mod platform {
-    //! Other systems, which name monitors their own way: the name Windows
-    //! would give, built.
+    //! Other systems, which name monitors and adapters their own way: the
+    //! names Windows would give, as near as this system's allow.
 
     /// The monitor's device name, built the way Windows names it
     /// (`\\.\DISPLAY<n>`, n counting monitors from 1, left to right), since
@@ -43,6 +50,13 @@ mod platform {
     /// own order, which need not be left to right.
     pub(super) fn device_name(display: &super::Display) -> String {
         super::display_name(display.monitor)
+    }
+
+    /// The adapter's name without the details Mesa adds in brackets after
+    /// it, such as `(RADV NAVI21)`, which no Windows driver sends. A
+    /// bracket inside a word, as in `Intel(R)`, is part of the name.
+    pub(super) fn adapter_name(name: &str) -> &str {
+        name.split_once(" (").map_or(name, |(card, _)| card)
     }
 }
 
@@ -124,6 +138,7 @@ fn account(
     let (desktop_width, desktop_height, refresh_hz) = display.desktop;
     let (screen_width, screen_height) = display.screen;
     SysInfo {
+        windows: WindowsVersion::Windows11,
         cpu: cpu.to_owned(),
         physical_mb: total_mb.min(MEMORY_CAP_MB.0),
         virtual_mb: total_mb.min(MEMORY_CAP_MB.1),
@@ -135,12 +150,8 @@ fn account(
         refresh_hz,
         texture_memory: TEXTURE_MEMORY,
         formats: FORMATS,
-        // The renderer's adapter name, cut to its field by the record. On
-        // Windows it is the driver's own string, as the official client's;
-        // TODO: other systems' drivers may word the same card differently
-        // (Mesa adds its own details), which a standard Windows client
-        // would not send.
-        adapter: display.adapter.clone(),
+        // The renderer's adapter name, cut to its field by the record.
+        adapter: platform::adapter_name(&display.adapter).to_owned(),
         device: device(display),
     }
 }
@@ -193,6 +204,7 @@ mod tests {
         let record = account("Test CPU", 65_536, &display(), |display| {
             display_name(display.monitor)
         });
+        assert_eq!(record.windows, WindowsVersion::Windows11);
         assert_eq!(record.cpu, "Test CPU");
         // Memory is capped as the official record caps it.
         assert_eq!((record.physical_mb, record.virtual_mb), (1024, 2048));
@@ -207,6 +219,25 @@ mod tests {
         // A small machine reports its own totals, under the caps.
         let small = account("", 1500, &display(), |_| String::new());
         assert_eq!((small.physical_mb, small.virtual_mb), (1024, 1500));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_adapter_goes_without_the_details_mesa_adds() {
+        for (name, sent) in [
+            (
+                "AMD Radeon RX 6800 XT (RADV NAVI21)",
+                "AMD Radeon RX 6800 XT",
+            ),
+            (
+                "Intel(R) UHD Graphics 620 (KBL GT2)",
+                "Intel(R) UHD Graphics 620",
+            ),
+            ("NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 3080"),
+            ("", ""),
+        ] {
+            assert_eq!(platform::adapter_name(name), sent);
+        }
     }
 
     #[test]

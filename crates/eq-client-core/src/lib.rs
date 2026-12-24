@@ -125,7 +125,7 @@ pub use eq_network_game::spells::{
 pub const BOOK_PLACES: usize = 16;
 pub use eq_network_game::stamp;
 pub use eq_network_game::stats;
-pub use eq_network_game::sysinfo::{Machine, SysInfo};
+pub use eq_network_game::sysinfo::{Machine, SysInfo, WindowsVersion};
 pub use eq_network_game::targets;
 pub use eq_network_game::tracking;
 pub use eq_network_game::tradeskills;
