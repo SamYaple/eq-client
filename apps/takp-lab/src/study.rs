@@ -1,9 +1,7 @@
 //! The spellbook and the gems: spells moved, deleted, memorized and
 //! forgotten at random, and compared with what the server has stored.
 use crate::{Actor, player::Player, player::sql};
-use eq_client_core::{
-    BookActionStatus, ClientCommand, MemorizationInputs, Posture, PostureCommand, SpellbookCommand,
-};
+use eq_client_core::{BookActionStatus, ClientCommand, Posture, PostureCommand, SpellbookCommand};
 use std::collections::BTreeMap;
 
 fn stored(table: &str, id: &str) -> BTreeMap<u32, u32> {
@@ -169,10 +167,8 @@ impl Actor<'_> {
                     SpellbookCommand::Memorize {
                         gem: self.dice.below(8) as u8,
                         spell_id: from_spell,
-                        preparation: Some(MemorizationInputs {
-                            spell_level: self.levels.get(&from_spell).copied(),
-                            bard: None,
-                        }),
+                        // The session's own delay; the whole client polls.
+                        preparation: None,
                     },
                     "memorized a spell",
                 ),
