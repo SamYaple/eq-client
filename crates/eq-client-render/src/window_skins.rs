@@ -60,7 +60,7 @@ fn skin(id: WindowId) -> &'static dyn SkinWindow {
         WindowId::Spells => &crate::spell_gems::Skin,
         WindowId::Options => &crate::options_windows::Skin,
         WindowId::AdvancedDisplay => &crate::options_windows::AdvancedSkin,
-        WindowId::Target => &crate::target::Skin,
+        WindowId::Target | WindowId::TargetOfTarget => &crate::target::Skin,
         WindowId::Compass => &crate::compass::Skin,
         WindowId::Note => &crate::reading::NoteSkin,
         WindowId::PlayerNotes => &crate::player_notes::Skin,

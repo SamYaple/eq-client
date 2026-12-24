@@ -114,6 +114,7 @@ fn source(id: WindowId) -> Option<(&'static str, &'static str)> {
     let file = match id {
         WindowId::Player => "EQUI_PlayerWindow.xml",
         WindowId::Target => "EQUI_TargetWindow.xml",
+        WindowId::TargetOfTarget => "EQUI_TargetOfTargetWindow.xml",
         WindowId::Spells => "EQUI_CastSpellWnd.xml",
         WindowId::Inventory => "EQUI_Inventory.xml",
         WindowId::Bank => "EQUI_BankWnd.xml",
@@ -211,6 +212,8 @@ pub(crate) enum Shows {
     Targeting,
     /// The sign after the target's health, said only while there is a target.
     TargetPercent,
+    /// The percent sign beside the target's target health label.
+    TargetOfTargetPercent,
     /// The coins of one kind in a place: the purse, the bank or the give
     /// or trade window.
     Coins(CoinPlace, Coin),

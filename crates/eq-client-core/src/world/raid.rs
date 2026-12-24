@@ -213,6 +213,8 @@ pub(super) struct Raids {
     /// The player's raid, while they are in one. The server lists it again
     /// after each admission.
     raid: Option<Raid>,
+    /// Effective Health of Target's Target rank for this roster only.
+    pub(super) targets_target_rank: Option<u32>,
     // Admission fact. It can arrive before a roster and survive disbanding.
     delegation_expansion: Option<bool>,
     /// Who invited the player to their raid, until the player answers or is
@@ -311,13 +313,32 @@ impl ClientWorld {
 }
 
 impl Raids {
+    fn withdraw_replaced_rank(&mut self, update: &RaidUpdate) {
+        // Bank and leader replacements precede their supplemental rank.
+        if matches!(
+            update,
+            RaidUpdate::DelegationExpansion { .. }
+                | RaidUpdate::Created { .. }
+                | RaidUpdate::Leader { .. }
+                | RaidUpdate::Leadership { .. }
+                | RaidUpdate::Disbanded
+        ) {
+            self.targets_target_rank = None;
+        }
+    }
+
     /// Follows news of raids, and says what it tells the player.
     pub(super) fn apply(
         &mut self,
         update: &RaidUpdate,
         player: Option<&PlayerState>,
     ) -> Option<RaidNotice> {
+        self.withdraw_replaced_rank(update);
         let notice = match update {
+            RaidUpdate::TargetsTargetRank { rank } => {
+                self.targets_target_rank = self.raid.as_ref().and(*rank);
+                return None;
+            }
             RaidUpdate::Inviting { player } => {
                 self.flow.inviting = true;
                 Some(RaidNotice::Inviting(player.clone()))
@@ -331,9 +352,8 @@ impl Raids {
                 self.invitation = None;
                 Some(RaidNotice::Declining(inviter.clone()))
             }
-            // The server's answer says what came of leaving. Nothing here goes
-            // by the rank for a target's target yet.
-            RaidUpdate::Leaving | RaidUpdate::TargetsTargetRank { .. } => None,
+            // The server's answer says what came of it.
+            RaidUpdate::Leaving => None,
             RaidUpdate::Invited { inviter } => {
                 self.invitation = Some(inviter.clone());
                 Some(RaidNotice::Invited(inviter.clone()))
@@ -423,6 +443,7 @@ impl Raids {
     fn removed(&mut self, member: &str, player: Option<&PlayerState>) -> RaidNotice {
         let party = party(player, member);
         if party == Party::Player {
+            self.targets_target_rank = None;
             self.raid = None;
             self.invitation = None;
             self.flow = RaidFlow::default();

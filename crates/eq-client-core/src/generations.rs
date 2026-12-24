@@ -38,6 +38,8 @@ pub const fn stand_in(dialect: GameDialect) -> Server {
 pub(crate) struct Dialect {
     /// First-run hotbuttons use the verified sparse class and race defaults.
     pub(crate) seeds_character_hotbar: bool,
+    /// The target's target supplies the health gauge and label.
+    pub(crate) target_of_target_health: bool,
     /// Manual meal submissions print the original local food or drink lines.
     pub(crate) manual_meal_chat: bool,
     /// Gems, songs and clicked items follow the program's own target rules
@@ -135,6 +137,7 @@ pub(crate) struct Dialect {
 
 /// Titanium's column.
 const DIALECT_TITANIUM: Dialect = Dialect {
+    target_of_target_health: true,
     seeds_character_hotbar: true,
     manual_meal_chat: true,
     cast_target_rules_read: true,
@@ -179,6 +182,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 
 /// The Mac-era client's column.
 const DIALECT_EQMAC: Dialect = Dialect {
+    target_of_target_health: false,
     seeds_character_hotbar: false,
     manual_meal_chat: false,
     cast_target_rules_read: false,
@@ -223,6 +227,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 
 /// `RoF2`'s column.
 const DIALECT_ROF2: Dialect = Dialect {
+    target_of_target_health: false,
     seeds_character_hotbar: false,
     manual_meal_chat: false,
     cast_target_rules_read: false,

@@ -48,6 +48,8 @@ pub enum GroupNotice {
 pub(super) struct Groups {
     /// The player's group, while they are in one.
     group: Option<Group>,
+    /// Effective Health of Target's Target rank for this roster only.
+    targets_target_rank: Option<u32>,
     /// Who invited the player to their group, with the invitation's local
     /// identity, until the player answers or is in one.
     invitation: Option<(String, crate::group::InvitationId)>,
@@ -70,6 +72,63 @@ pub(super) fn party(player: Option<&PlayerState>, name: &str) -> Party {
 }
 
 impl ClientWorld {
+    /// Whether the corresponding leadership ability can open the target's
+    /// target window. Neither receiving a target nor hiding the window needs
+    /// this grant.
+    #[must_use]
+    pub fn can_show_target_of_target(&self, ability: u8) -> bool {
+        if !self.in_world()
+            || !crate::generations::dialect(self.generation).target_of_target_health
+            || !self
+                .player()
+                .and_then(|player| player.titanium_profile_expansions)
+                .is_some_and(|mask| mask.includes(7))
+        {
+            return false;
+        }
+        let positive = |rank: Option<u32>| rank.is_some_and(|value| value.cast_signed() > 0);
+        match ability {
+            // The group list excludes the player and already deduplicates names.
+            14 => {
+                positive(self.groups.targets_target_rank)
+                    && self.group().is_some_and(|group| {
+                        group
+                            .members
+                            .iter()
+                            .filter(|name| !name.is_empty() && !self.is_named(name))
+                            .nth(1)
+                            .is_some()
+                    })
+            }
+            // A raid lists the player as one of its members.
+            29 => {
+                positive(self.raids.targets_target_rank)
+                    && self.raid().is_some_and(|raid| {
+                        // This is queried each frame while the row is selected.
+                        // Count distinct names only up to the threshold.
+                        raid.members.len() >= 18
+                            && raid
+                                .members
+                                .iter()
+                                .any(|member| self.is_named(&member.name))
+                            && raid
+                                .members
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, member)| {
+                                    !member.name.is_empty()
+                                        && !raid.members[..*i].iter().any(|other| {
+                                            other.name.eq_ignore_ascii_case(&member.name)
+                                        })
+                                })
+                                .nth(17)
+                                .is_some()
+                    })
+            }
+            _ => false,
+        }
+    }
+
     /// The player's group, while they are in one.
     #[must_use]
     pub const fn group(&self) -> Option<&Group> {
@@ -157,13 +216,33 @@ fn listed(leader: &str, members: &[String], player: Option<&PlayerState>) -> Opt
 }
 
 impl Groups {
+    fn withdraw_replaced_rank(&mut self, update: &GroupUpdate) {
+        // The replacement rank follows these roster updates separately.
+        // An input frame between the two must not use the previous bank.
+        if matches!(
+            update,
+            GroupUpdate::Formed { .. }
+                | GroupUpdate::Members { .. }
+                | GroupUpdate::Left { .. }
+                | GroupUpdate::Leader { .. }
+                | GroupUpdate::Disbanded
+        ) {
+            self.targets_target_rank = None;
+        }
+    }
+
     /// Follows news of groups, and says what it tells the player.
     pub(super) fn apply(
         &mut self,
         update: &GroupUpdate,
         player: Option<&PlayerState>,
     ) -> Option<GroupNotice> {
+        self.withdraw_replaced_rank(update);
         let notice = match update {
+            GroupUpdate::TargetsTargetRank { rank } => {
+                self.targets_target_rank = self.group.as_ref().and(*rank);
+                return None;
+            }
             GroupUpdate::Inviting { player } => Some(GroupNotice::Inviting(player.clone())),
             GroupUpdate::Following { inviter } => {
                 self.invitation = None;
@@ -192,11 +271,8 @@ impl Groups {
                 }
             }
             // An invitation needs an identity; an accepted member's preceding
-            // join already supplies its update. Nothing here goes by the rank
-            // for a target's target yet.
-            GroupUpdate::Invited { id: None, .. }
-            | GroupUpdate::Accepted { .. }
-            | GroupUpdate::TargetsTargetRank { .. } => None,
+            // join already supplies its update.
+            GroupUpdate::Invited { id: None, .. } | GroupUpdate::Accepted { .. } => None,
             GroupUpdate::Declined { member, .. } => Some(GroupNotice::Declined(member.clone())),
             GroupUpdate::Formed { leader } => {
                 self.group.get_or_insert_with(Group::default).leader =
@@ -283,5 +359,215 @@ impl Groups {
     #[cfg(test)]
     pub(super) fn list(&mut self, group: Group) {
         self.group = Some(group);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::tests::{entered, game};
+    use crate::{
+        GameDialect, WorldEvent,
+        raid::{RaidMember, RaidUpdate},
+        rules::Expansions,
+    };
+
+    fn enter(world: &mut ClientWorld, session: u64, mask: Option<u32>) {
+        let mut admission = entered(session);
+        let WorldEvent::Entered { player, .. } = &mut admission else {
+            unreachable!()
+        };
+        player.titanium_profile_expansions = mask.map(Expansions);
+        game(world, admission);
+        world.connection(true, false);
+    }
+
+    fn group(world: &mut ClientWorld, update: GroupUpdate) {
+        game(world, WorldEvent::Group(update));
+    }
+
+    fn raid(world: &mut ClientWorld, update: RaidUpdate) {
+        game(world, WorldEvent::Raid(update));
+    }
+
+    fn roster() -> GroupUpdate {
+        GroupUpdate::Members {
+            leader: "Leader".into(),
+            members: vec!["Leader".into(), "Friend".into()],
+        }
+    }
+
+    #[test]
+    fn target_of_target_health_requires_the_effective_group_rank_and_profile() {
+        let mut world = ClientWorld::default();
+        let grant = GroupUpdate::TargetsTargetRank { rank: Some(1) };
+        for (session, mask) in [(1, None), (2, Some(0x20))] {
+            enter(&mut world, session, mask);
+            group(&mut world, roster());
+            group(&mut world, grant.clone());
+            assert!(!world.can_show_target_of_target(14));
+        }
+        enter(&mut world, 3, Some(0x40));
+        group(&mut world, grant.clone());
+        group(
+            &mut world,
+            GroupUpdate::Joined {
+                member: "Leader".into(),
+            },
+        );
+        group(
+            &mut world,
+            GroupUpdate::Joined {
+                member: "Friend".into(),
+            },
+        );
+        assert!(!world.can_show_target_of_target(14));
+        group(
+            &mut world,
+            GroupUpdate::Members {
+                leader: "Leader".into(),
+                members: vec!["Leader".into(), "LEADER".into(), "Example".into()],
+            },
+        );
+        group(&mut world, grant.clone());
+        assert!(!world.can_show_target_of_target(14));
+        group(
+            &mut world,
+            GroupUpdate::Joined {
+                member: "Friend".into(),
+            },
+        );
+        assert!(world.can_show_target_of_target(14));
+        assert!(!world.can_show_target_of_target(29));
+        assert!(!world.can_show_target_of_target(13));
+        for rank in [Some(0), Some(u32::MAX), None] {
+            group(&mut world, GroupUpdate::TargetsTargetRank { rank });
+            assert!(!world.can_show_target_of_target(14));
+            group(&mut world, grant.clone());
+            assert!(world.can_show_target_of_target(14));
+        }
+        for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
+            world.carry_as(dialect);
+            assert!(!world.can_show_target_of_target(14));
+        }
+    }
+
+    #[test]
+    fn target_of_target_health_drops_the_group_rank_before_replacement() {
+        let mut world = ClientWorld::default();
+        enter(&mut world, 1, Some(0x40));
+        for change in [
+            roster(),
+            GroupUpdate::Leader {
+                name: "Friend".into(),
+            },
+            GroupUpdate::Formed {
+                leader: "Leader".into(),
+            },
+            GroupUpdate::Left {
+                member: "Friend".into(),
+            },
+            GroupUpdate::Left {
+                member: "Example".into(),
+            },
+            GroupUpdate::Disbanded,
+        ] {
+            group(&mut world, roster());
+            group(&mut world, GroupUpdate::TargetsTargetRank { rank: Some(1) });
+            assert!(world.can_show_target_of_target(14));
+            group(&mut world, change);
+            for member in ["Friend", "Leader"] {
+                group(
+                    &mut world,
+                    GroupUpdate::Joined {
+                        member: member.into(),
+                    },
+                );
+            }
+            assert!(!world.can_show_target_of_target(14));
+        }
+    }
+
+    fn list(world: &mut ClientWorld, name: &str) {
+        raid(
+            world,
+            RaidUpdate::Listed(RaidMember {
+                name: name.into(),
+                group: None,
+                class: 1,
+                level: 10,
+                group_leader: false,
+            }),
+        );
+    }
+
+    #[test]
+    fn target_of_target_health_requires_eighteen_including_self_and_current_raid_rank() {
+        let mut world = ClientWorld::default();
+        enter(&mut world, 1, Some(0x40));
+        let grant = RaidUpdate::TargetsTargetRank { rank: Some(1) };
+        raid(&mut world, grant.clone());
+        for index in 1..=17 {
+            list(&mut world, &format!("Member{index}"));
+        }
+        list(&mut world, "Example");
+        assert!(!world.can_show_target_of_target(29));
+        raid(&mut world, grant.clone());
+        assert!(world.can_show_target_of_target(29));
+        assert!(!world.can_show_target_of_target(14));
+        raid(
+            &mut world,
+            RaidUpdate::Removed {
+                member: "Member17".into(),
+            },
+        );
+        list(&mut world, "MEMBER1");
+        list(&mut world, "");
+        assert!(!world.can_show_target_of_target(29));
+        list(&mut world, "Member17");
+        assert!(world.can_show_target_of_target(29));
+        for replacement in [
+            RaidUpdate::Leadership { ranks: None },
+            RaidUpdate::Leader {
+                name: "Member1".into(),
+            },
+            RaidUpdate::DelegationExpansion {
+                enabled: Some(true),
+            },
+            RaidUpdate::TargetsTargetRank { rank: None },
+            RaidUpdate::TargetsTargetRank { rank: Some(0) },
+            RaidUpdate::TargetsTargetRank {
+                rank: Some(u32::MAX),
+            },
+        ] {
+            raid(&mut world, replacement);
+            assert!(!world.can_show_target_of_target(29));
+            raid(&mut world, grant.clone());
+            assert!(world.can_show_target_of_target(29));
+        }
+        for reset in [
+            RaidUpdate::Removed {
+                member: "Example".into(),
+            },
+            RaidUpdate::Created {
+                leader: "Leader".into(),
+            },
+            RaidUpdate::Disbanded,
+        ] {
+            raid(&mut world, reset);
+            for index in 1..=18 {
+                list(&mut world, &format!("Member{index}"));
+            }
+            list(&mut world, "Example");
+            assert!(!world.can_show_target_of_target(29));
+            raid(&mut world, grant.clone());
+            assert!(world.can_show_target_of_target(29));
+        }
+        enter(&mut world, 2, Some(0x40));
+        for index in 1..=18 {
+            list(&mut world, &format!("Member{index}"));
+        }
+        raid(&mut world, grant);
+        assert!(!world.can_show_target_of_target(29));
     }
 }

@@ -782,6 +782,13 @@ described in [Controls](controls.md#keyboard).
 
 All three Fast Purchase options start off and are saved per character.
 
+In **Leadership**, select the group or raid row for **Health of Target's Target**.
+When the ability is available, **Toggle Target's Target** opens a health bar
+without spending points or changing your target. The group needs at least
+three members or the raid at least eighteen, including you. Use the same
+button to close the window. The bar stays empty when the server has no
+target to show.
+
 The **Extra bag slots** swatch on the Colors tab sets the background of the places past a bag's reported size. They default to red. On P99 and EQEmu these places still take items, as they do with the original client and a skin that names bag slots directly; TAKP and Quarm refuse them. Auto-inventory never picks them. Moving or trading a bag keeps what these places hold, as the original client does. P99 keeps them; EQEmu deletes them when it next saves the bag, so empty them first there.
 
 Old saved `stand_when_hit` and `take_environmental_damage` values are inverted

@@ -217,6 +217,7 @@ fn show_labels(
     book: &crate::spellbook::BookView,
 ) {
     let world = numbers.world;
+    let percent_sign = |visible| (String::from(if visible { "%" } else { "" }), None);
     for (shows, mut text, mut color) in texts {
         let (mut wanted, tint) = match *shows {
             Shows::GaugeText(kind) | Shows::InsetName(kind) => gauge_text(world, kind),
@@ -261,23 +262,10 @@ fn show_labels(
                 (book.displayed_spread() * 2 + 1 + usize::from(right)).to_string(),
                 None,
             ),
-            Shows::TargetPercent => (
-                if world.target().selected.is_some() {
-                    "%".to_owned()
-                } else {
-                    String::new()
-                },
-                None,
-            ),
-            // The sign shows with the number before it.
-            Shows::MemberPercent(place) => (
-                if world.group_health(place).is_some() {
-                    "%".to_owned()
-                } else {
-                    String::new()
-                },
-                None,
-            ),
+            // Each sign follows the visibility rule for its own number.
+            Shows::TargetOfTargetPercent => percent_sign(world.target_of_target_health().is_some()),
+            Shows::TargetPercent => percent_sign(world.target().selected.is_some()),
+            Shows::MemberPercent(place) => percent_sign(world.group_health(place).is_some()),
             Shows::RaidCount | Shows::RaidLevel => (raid_text(*shows, world), None),
             Shows::Partner => (
                 crate::give::partner(world),
@@ -696,6 +684,9 @@ pub(crate) fn fraction_at(
             .pet()
             .and_then(|pet| world.health(pet.state.spawn_id))
             .map(|percent| f32::from(percent) / 100.0),
+        27 => world
+            .target_of_target_health()
+            .map(|percent| f32::from(percent) / 100.0),
         // The group's other members, and their pets, in their places.
         11..=15 => world
             .group_health((kind - 11) as usize)
@@ -866,6 +857,9 @@ pub(crate) fn label_text(
         // tinted, is inferred.
         28 => target_name(world),
         29 => target_health(world).map_or_else(String::new, |health| health.to_string()),
+        120 => world
+            .target_of_target_health()
+            .map_or_else(String::new, |hp| hp.to_string()),
         // The group's other members' names and health, in their places.
         30..=34 => world
             .group_place((kind - 30) as usize)

@@ -19,8 +19,12 @@ struct Fixture {
 }
 
 fn fixture(fast: bool) -> Fixture {
+    with_player(fast, testing::player(7))
+}
+
+fn with_player(fast: bool, player: eq_client_core::PlayerState) -> Fixture {
     let mut online = OnlineState::new(true);
-    testing::admit(&mut online, 9, testing::player(7));
+    testing::admit(&mut online, 9, player);
     testing::news(
         &mut online,
         [
@@ -459,4 +463,70 @@ fn a_new_admission_forgets_the_purchase_under_way() {
         app.world().resource::<OnlineState>().world(),
         WindowId::Leadership
     ));
+}
+
+#[test]
+fn target_of_target_is_a_local_leadership_toggle_separate_from_training() {
+    use eq_client_core::group::GroupUpdate;
+    let mut player = testing::player(7);
+    player.titanium_profile_expansions = Some(eq_client_core::rules::Expansions(0x40));
+    let Fixture {
+        mut app, commands, ..
+    } = with_player(true, player);
+    app.add_systems(Update, (window, fill).chain().after(input));
+    app.update();
+    let (row, button) = {
+        let world = app.world_mut();
+        let row = world
+            .query::<(Entity, &Row)>()
+            .iter(world)
+            .find(|(_, row)| row.id == RowId::Leadership(14))
+            .unwrap()
+            .0;
+        let button = world
+            .query_filtered::<Entity, With<ToggleHealth>>()
+            .single(world)
+            .unwrap();
+        (row, button)
+    };
+    let open = |app: &App| {
+        app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::TargetOfTarget)
+    };
+    let display = |app: &App| app.world().get::<Node>(button).unwrap().display;
+    crate::clicks::testing::click(&mut app, row);
+    assert_eq!(display(&app), Display::None);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [
+            WorldEvent::Group(GroupUpdate::Members {
+                leader: "Friend".into(),
+                members: vec!["Friend".into(), "Other".into()],
+            }),
+            WorldEvent::Group(GroupUpdate::TargetsTargetRank { rank: Some(1) }),
+        ],
+    );
+    app.update();
+    assert_eq!(display(&app), Display::Flex);
+    assert!(!open(&app));
+    crate::clicks::testing::click(&mut app, button);
+    assert!(open(&app));
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [
+            WorldEvent::TargetOfTarget(None),
+            WorldEvent::Group(GroupUpdate::TargetsTargetRank { rank: None }),
+        ],
+    );
+    app.update();
+    assert!(open(&app));
+    assert_eq!(display(&app), Display::Flex);
+    crate::clicks::testing::click(&mut app, button);
+    assert!(!open(&app));
+    assert_eq!(display(&app), Display::None);
+    crate::clicks::testing::click(&mut app, button);
+    assert!(!open(&app));
+    assert_eq!(app.world().resource::<Asked>().question(), None);
+    assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));
 }

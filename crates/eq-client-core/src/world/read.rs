@@ -823,6 +823,25 @@ impl ClientWorld {
             .is_some_and(|rules| rules.hides(spawn.body_type))
     }
 
+    /// Reported health of the living actor the server named as the
+    /// target's target. This display never selects or authorizes a target.
+    #[must_use]
+    pub fn target_of_target_health(&self) -> Option<u8> {
+        let id = self.zone.target_of_target?;
+        if !self.in_world()
+            || self.target_stale()
+            || self.spawn(id).is_some_and(|actor| {
+                !matches!(
+                    actor.state.kind,
+                    crate::SpawnKind::Player | crate::SpawnKind::Npc
+                )
+            })
+        {
+            return None;
+        }
+        self.health(id)
+    }
+
     /// The player's target.
     #[must_use]
     pub const fn target(&self) -> &Target {

@@ -70,6 +70,7 @@ pub(crate) struct PurchaseState {
     selected: Vec<(WindowId, RowId)>,
     asking: Option<OfferKey>,
     shown_catalog: Option<(u64, u64)>,
+    health_session: Option<u64>,
     feedback: Option<(u64, WindowId, String)>,
 }
 
@@ -169,6 +170,26 @@ pub(crate) struct Row {
 /// until the server has answered the first.
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct BuyButton(pub(crate) WindowId);
+
+/// A local display action, separate from purchasing the selected rank.
+/// A previous admission's drawn button must never open a new window.
+#[derive(Component, Default)]
+pub(crate) struct ToggleHealth(Option<(u64, u8)>);
+
+impl PurchaseState {
+    fn health_toggle(&self, world: &ClientWorld, open: bool) -> Option<(u64, u8)> {
+        let RowId::Leadership(ability @ (14 | 29)) = self.selection(WindowId::Leadership)? else {
+            return None;
+        };
+        if !available(world, WindowId::Leadership)
+            || world.point_purchases().leadership.is_none()
+            || !(open || world.can_show_target_of_target(ability))
+        {
+            return None;
+        }
+        Some((world.session_id()?, ability))
+    }
+}
 
 /// A window's points line, the outstanding purchase and its result, in a
 /// fixed area above the rows.
@@ -481,11 +502,14 @@ pub(crate) fn input(
         crate::clicks::Clicks<Row>,
         crate::clicks::Clicks<crate::skinned::SkinTab>,
     ),
-    buttons: crate::clicks::Clicks<BuyButton>,
+    (buttons, toggles): (
+        crate::clicks::Clicks<BuyButton>,
+        crate::clicks::Clicks<ToggleHealth>,
+    ),
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
     options: Res<OptionsState>,
-    shown: Res<Shown>,
+    mut shown: ResMut<Shown>,
     mut asked: ResMut<Asked>,
     mut purchases: ResMut<PurchaseState>,
     real: crate::real_clock::RealClock,
@@ -520,6 +544,20 @@ pub(crate) fn input(
     if purchases.asking.is_some() || online.world().buying().is_some() {
         return;
     }
+    let health = WindowId::TargetOfTarget;
+    let open = shown.displayed(health);
+    if shown.displayed(WindowId::Leadership)
+        && let Some(request) = purchases.health_toggle(online.world(), open)
+        && toggles.iter().any(|button| button.0 == Some(request))
+    {
+        if open {
+            shown.close(health);
+        } else {
+            shown.open(health);
+            purchases.health_session = Some(request.0);
+        }
+        return;
+    }
     if let Some(key) = buttons
         .iter()
         .filter(|button| shown.displayed(button.0))
@@ -548,6 +586,10 @@ pub(crate) fn window(
     frames: Query<(Entity, &Frame)>,
 ) {
     let world = online.world();
+    if state.health_session != world.session_id() || !world.in_world() {
+        state.health_session = None;
+        shown.close(WindowId::TargetOfTarget);
+    }
     let catalog = world.session_id().zip(
         world
             .point_purchases()
@@ -621,6 +663,25 @@ fn frame(commands: &mut Commands, window: WindowId) {
                 },
                 BackgroundColor(theme::INSET),
             ));
+            if window == WindowId::Leadership {
+                frame
+                    .spawn((
+                        Button,
+                        ToggleHealth::default(),
+                        Node {
+                            display: Display::None,
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..crate::skinned::at(128.0, 306.0, 250.0, 26.0)
+                        },
+                        BackgroundColor(theme::BUTTON),
+                    ))
+                    .with_child(theme::text(
+                        "Toggle Target's Target",
+                        Size::Small,
+                        theme::INK_BRIGHT,
+                    ));
+            }
             let words = if window == WindowId::AlternateAdvancement {
                 "Train"
             } else {
@@ -818,7 +879,11 @@ pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,
     titles: Option<Res<Titles>>,
-    state: Res<PurchaseState>,
+    (state, shown, mut toggles): (
+        Res<PurchaseState>,
+        Res<Shown>,
+        Query<(&mut ToggleHealth, &mut Node)>,
+    ),
     mut statuses: Query<(&Status, &mut Text)>,
     mut lists: Query<(Entity, &mut List, Option<&Children>)>,
     mut lights: ParamSet<(
@@ -835,6 +900,17 @@ pub(crate) fn fill(
     };
     let fallback = Titles::default();
     let titles = titles.as_deref().unwrap_or(&fallback);
+    for (mut button, mut node) in &mut toggles {
+        let request = state.health_toggle(world, shown.displayed(WindowId::TargetOfTarget));
+        if button.0 != request {
+            button.0 = request;
+            node.display = if request.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+    }
     for (status, mut text) in &mut statuses {
         let mut words = display(world, status.0, titles, session).0;
         state.append_feedback(&mut words, world, status.0, session);

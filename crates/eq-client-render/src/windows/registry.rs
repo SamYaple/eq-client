@@ -171,6 +171,8 @@ pub(crate) enum WindowId {
     Runbook,
     /// Shared cast, spellbook and camping progress drawn by this client.
     ActionProgress,
+    /// Health of Target's Target, opened by a leadership ability.
+    TargetOfTarget,
 }
 
 /// Where a window opens before the player moves it.
@@ -451,6 +453,7 @@ impl WindowId {
                 | Self::AdventureMerchant
                 | Self::Leadership
                 | Self::ActionProgress
+                | Self::TargetOfTarget
         )
     }
 
@@ -462,7 +465,7 @@ impl WindowId {
     /// Every singleton window, in the order the selector lists the toggled ones.
     /// Bags are left out: there is one for each slot that can hold a bag
     /// (see [`WindowId::bags`]), and none of them is toggled.
-    pub(crate) const ALL: [Self; 68] = [
+    pub(crate) const ALL: [Self; 69] = [
         Self::Status,
         Self::Target,
         Self::Player,
@@ -531,6 +534,7 @@ impl WindowId {
         Self::Scripts,
         Self::Runbook,
         Self::ActionProgress,
+        Self::TargetOfTarget,
     ];
 
     /// The windows of the bags in the slots that hold one: carried, then
@@ -559,6 +563,7 @@ impl WindowId {
                 | Self::Breath
                 | Self::Options
                 | Self::AdvancedDisplay
+                | Self::TargetOfTarget
                 | Self::Training
                 | Self::TaskOffer
                 | Self::TaskJournal
@@ -608,6 +613,7 @@ impl WindowId {
     pub(crate) const fn official(self) -> Option<&'static str> {
         match self {
             Self::Target => Some("TargetWindow"),
+            Self::TargetOfTarget => Some("TargetOfTargetWindow"),
             Self::Player => Some("PlayerWindow"),
             Self::Spells => Some("CastSpellWnd"),
             Self::Actions => Some("HotButtonWnd"),
@@ -779,6 +785,7 @@ impl WindowId {
             Self::Scripts => "scripts",
             Self::Runbook => "runbook",
             Self::ActionProgress => "action-progress",
+            Self::TargetOfTarget => "target-of-target",
         })
     }
 
@@ -813,6 +820,12 @@ impl WindowId {
                 ..floating("RUNBOOK", Placement::TopRight(20.0, 120.0), true, &[])
             },
             Self::Status => hud("", Placement::TopLeft(56.0, 16.0), &["POSITION"]),
+            Self::TargetOfTarget => floating(
+                "Target's Target",
+                Placement::TopLeft(516.0, 242.0),
+                false,
+                &[],
+            ),
             Self::Target => Description {
                 toggle: Toggle::Hides,
                 keeps_show: true,

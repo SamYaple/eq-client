@@ -1384,10 +1384,16 @@ impl crate::skinned::SkinWindow for Skin {
     fn label(
         &self,
         name: &str,
-        _owner: crate::windows::WindowId,
+        owner: crate::windows::WindowId,
     ) -> Option<crate::skinned::Labelled> {
-        name.ends_with("HPPercLabel")
-            .then(|| crate::skinned::Labelled::carries(crate::skinned::Shows::TargetPercent))
+        use crate::skinned::{Labelled, Shows};
+        name.ends_with("HPPercLabel").then(|| {
+            Labelled::carries(if owner == crate::windows::WindowId::TargetOfTarget {
+                Shows::TargetOfTargetPercent
+            } else {
+                Shows::TargetPercent
+            })
+        })
     }
 }
 
