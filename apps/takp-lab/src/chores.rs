@@ -95,6 +95,16 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
                         ));
                         continue;
                     }
+                    if line == "?sneaking" {
+                        player.pump();
+                        words.push(
+                            target
+                                .and_then(|id| player.world.spawn(id))
+                                .map(|spawn| spawn.state.appearance.sneaking.to_string())
+                                .unwrap_or_default(),
+                        );
+                        continue;
+                    }
                     if line == "?place" {
                         words.push(
                             target

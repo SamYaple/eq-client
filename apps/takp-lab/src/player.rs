@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
     ClientCommand, OutboundChat, WorldEvent, WorldUpdate,
+    control::VitalsCommand,
     creation::NewCharacter,
     exchange::PlayerTrade,
     inventory::{
@@ -324,6 +325,15 @@ impl Player {
             }
         }
         self.world.tick(Instant::now(), catalog());
+        // As the client's `report_bleed_out` does.
+        if let Some(hp) = self.world.bled_out()
+            && self.alive()
+        {
+            self.say(&format!("bled out at {hp}, the session is told"));
+            let stamp = self.stamp();
+            self.send(ClientCommand::Vitals(stamp.on(VitalsCommand::BledOut)));
+            self.world.take_bled_out();
+        }
     }
 
     fn apply(&mut self, update: &WorldUpdate) {

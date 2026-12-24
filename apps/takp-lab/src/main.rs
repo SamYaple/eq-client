@@ -783,6 +783,14 @@ fn main() {
     };
     let (alone, pairs) = (number("LAB_ALONE", 8), number("LAB_PAIRS", 3));
     println!("[{:8.3}] playing {seconds} s with seed {seed}", clock());
+    // For the packets recorded beside it.
+    println!(
+        "clock zero at unix {:.3}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |now| now.as_secs_f64())
+            - f64::from(clock())
+    );
     let table = Arc::new(goods::table());
     println!("{} items to choose from", table.len());
     let _ = spells::BOOK.set(spells::Book::load());

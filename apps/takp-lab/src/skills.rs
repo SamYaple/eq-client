@@ -110,6 +110,59 @@ impl Actor<'_> {
         }
     }
 
+    /// Sneaks, walks and stops sneaking with a second press; the game master
+    /// says both times what others see.
+    fn sneaks(&mut self, player: &mut Player, helper: &Sender<Ask>) {
+        if !player.world.abilities().contains(&Ability::Sneak) {
+            return;
+        }
+        let own = player.own();
+        let sneaking = |player: &Player| {
+            player
+                .world
+                .player()
+                .is_some_and(|player| player.appearance.sneaking)
+        };
+        let press = |player: &mut Player| {
+            let stamp = player.stamp();
+            player.send(ClientCommand::Skill(stamp.on(SkillCommand::Use {
+                ability: Ability::Sneak,
+                target: None,
+                in_liquid: false,
+            })));
+        };
+        for tries in 1..=8 {
+            press(player);
+            if player
+                .until("", 3.0, |player| sneaking(player).then_some(()))
+                .is_none()
+            {
+                player.rest(8.0);
+                continue;
+            }
+            let seen = |player: &mut Player| {
+                chores::through(player, helper, Some(own), vec!["?sneaking".into()]).words
+            };
+            let on = seen(player);
+            stroll(player, 4.0);
+            press(player);
+            let off = player.until("", 3.0, |player| (!sneaking(player)).then_some(()));
+            player.rest(1.0);
+            let after = seen(player);
+            let line = format!(
+                "sneaked after {tries} tries, others saw {on:?}; stopped {}, others saw {after:?}",
+                off.is_some()
+            );
+            player.say(&format!("SNEAK {line}"));
+            if off.is_none() || on != ["true"] || after != ["false"] {
+                self.odd(player, "SNEAKING DIFFERS");
+            }
+            player.rest(1.0);
+            return;
+        }
+        self.odd(player, "NEVER SNEAKED");
+    }
+
     /// What the game master sees of the player, against the player's view.
     fn seen_alike(&mut self, player: &mut Player, helper: &Sender<Ask>) {
         let mut last = String::new();
@@ -123,11 +176,17 @@ impl Actor<'_> {
                 player,
                 helper,
                 Some(own),
-                vec!["?posture".into(), "?place".into()],
+                vec!["?posture".into(), "?place".into(), "?sneaking".into()],
             );
-            let [Some(posture), Some(place)] = [answer.words.first(), answer.words.get(1)] else {
+            let [Some(posture), Some(place), Some(sneaks)] =
+                [0, 1, 2].map(|at| answer.words.get(at))
+            else {
                 return;
             };
+            let sneaking = player
+                .world
+                .player()
+                .is_some_and(|player| player.appearance.sneaking);
             let mine = format!("{:?}", player.world.posture(own));
             let at = player.world.player().map(|player| player.position);
             let there: Vec<f32> = place
@@ -141,6 +200,8 @@ impl Actor<'_> {
             last.clear();
             if *posture != mine {
                 last = format!("POSTURE DIFFERS: client {mine}, others see {posture}");
+            } else if *sneaks != sneaking.to_string() {
+                last = format!("SNEAKING DIFFERS: client {sneaking}, others see {sneaks}");
             } else if away > 4.0 {
                 last = format!("PLACE DIFFERS by {away:.1}: client {at:?}, others see {place}");
             } else {
@@ -157,6 +218,7 @@ impl Actor<'_> {
         let mut player = self.enter()?;
         player.listening = true;
         player.say(&format!("abilities {:?}", player.world.abilities()));
+        self.sneaks(&mut player, helper);
         let mut foe: Option<u16> = None;
         let mut rounds = 0;
         while Instant::now() < end {

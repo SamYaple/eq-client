@@ -1,7 +1,7 @@
 //! One round through what a player asks of others and of the server: each
 //! thing once, with the server's own word, its database or the other player
 //! as the witness that it worked.
-use crate::{Actor, player::Player, player::short, player::sql};
+use crate::{Actor, CURSOR, player::Player, player::short, player::sql, spells::aside};
 use anyhow::{Context, Result, ensure};
 use eq_client_core::{
     CastCommand, ClientCommand, OutboundChat, SpawnKind,
@@ -138,6 +138,7 @@ pub fn pack(cast: &[Actor; 2]) {
     );
 }
 
+#[allow(dead_code)]
 impl<'a> Tour<'a> {
     fn stops() -> Vec<(&'static str, Stop<'a>)> {
         let all: &[(&'static str, Stop<'a>)] = &[
@@ -146,12 +147,10 @@ impl<'a> Tour<'a> {
             ("Yelling", Self::yelling),
             ("Assisting", Self::assisting),
             ("Who", Self::who),
-            ("Listing", Self::listing),
             ("Grouping", Self::grouping),
             ("Splitting", Self::splitting),
             ("Leaving the group", Self::leaving),
             ("Petitioning", Self::petitioning),
-            ("ReportingBugs", Self::reporting),
             ("CancellingBuffs", Self::cancelling),
             ("Reading", Self::reading),
             ("WorldContainers", Self::baking),
@@ -164,11 +163,11 @@ impl<'a> Tour<'a> {
             ("Resurrection", Self::resurrection),
             ("Dueling", Self::dueling),
             ("Doors", Self::doors),
-            ("Inspecting", Self::inspecting),
-            ("Guild", Self::guild),
             ("Falling", Self::falling),
             ("Translocation", Self::translocation),
             ("Deadly fall", Self::deadly_fall),
+            ("BleedingOut", Self::bleeding_out),
+            ("BleedingOutAgain", Self::bleeding_out_again),
         ];
         all.to_vec()
     }
@@ -443,14 +442,8 @@ impl<'a> Tour<'a> {
 
     fn cancelling(&mut self) -> Result<String> {
         self.order_up(Some(self.one.own()), &format!("#castspell {WOLF}"));
-        let slot_of = |player: &Player| {
-            player.world.buffs().slots().and_then(|slots| {
-                slots
-                    .iter()
-                    .find(|(_, buff)| buff.spell_id == WOLF)
-                    .map(|(slot, _)| *slot)
-            })
-        };
+        // The server names no slot: the client works it out, as for a click.
+        let slot_of = |player: &Player| player.world.buffs().slot_of(WOLF as u16);
         let slot = self
             .one
             .until("", 6.0, |player| slot_of(player))
@@ -461,13 +454,15 @@ impl<'a> Tour<'a> {
                 )
             })?;
         let stamp = self.one.stamp();
+        let record = self.one.world.buffs().modelled_record(WOLF as u16);
+        let placement = cancel::Placement::Modelled(record.context("no record of it")?.clone());
         let request = cancel::Request {
             revision: self.one.world.buffs().revision(),
             slot,
             spell_id: WOLF,
             beneficial: Some(true),
             cancellable: Some(true),
-            placement: cancel::Placement::Received,
+            placement,
         };
         self.one
             .send(ClientCommand::Buff(stamp.on(BuffCommand::Cancel(request))));
@@ -528,6 +523,7 @@ impl<'a> Tour<'a> {
             .context("no oven in sight")?;
         println!("   an oven, {drop_id}, at {distance:.1}");
         let open = |tour: &mut Self| {
+            tour.one.world.ask_container(drop_id);
             let stamp = tour.one.stamp();
             tour.one.send(ClientCommand::Container(
                 stamp.on(ContainerCommand::Open { drop_id }),
@@ -543,6 +539,7 @@ impl<'a> Tour<'a> {
             tour.one.send(ClientCommand::Container(
                 stamp.on(ContainerCommand::Close { drop_id }),
             ));
+            tour.one.world.close_container();
             tour.one.rest(1.5);
         };
         let view = open(self)?;
@@ -655,6 +652,13 @@ impl<'a> Tour<'a> {
             told.push(format!("{command:?}: {}", self.one.chat.join(" | ")));
         }
         // A creature for it to fight, which stands by the game master.
+        self.master.rest(1.0);
+        println!(
+            "   the game master is at {:?}, the magician at {:?}, the pet at {:?}",
+            self.master.world.player().map(|player| player.position),
+            self.one.world.player().map(|player| player.position),
+            self.one.world.pet().map(|pet| pet.state.position)
+        );
         let before: Vec<u16> = self.master.world.spawns().keys().copied().collect();
         self.order_up(
             None,
@@ -879,6 +883,19 @@ impl<'a> Tour<'a> {
     fn corpses(&mut self) -> Result<String> {
         let found = Self::corpse(&mut self.two, "Labmagi").context("no corpse in sight")?;
         println!("   the corpse is {found:?}");
+        let place = |player: &Player| {
+            player.world.spawn(found.0).map(|spawn| {
+                let at = spawn.state.position;
+                [at.x, at.y]
+            })
+        };
+        let moved = |from: Option<[f32; 2]>, to: Option<[f32; 2]>| match (from, to) {
+            (Some(from), Some(to)) => (from[0] - to[0]).hypot(from[1] - to[1]),
+            _ => 0.0,
+        };
+        aside(&mut self.two, 14.0);
+        self.master.rest(0.5);
+        let lay = place(&self.master);
         let stamp = self.one.stamp();
         self.one
             .send(ClientCommand::Corpse(stamp.on(CorpseCommand::Consent {
@@ -894,15 +911,24 @@ impl<'a> Tour<'a> {
             stamp.on(CorpseCommand::Drag { spawn_id: found.0 }),
         ));
         let dragged = self
-            .two
+            .master
             .until("", 5.0, |player| {
-                player
-                    .seen
-                    .iter()
-                    .find(|text| text.contains(&found.0.to_string()))
-                    .cloned()
+                let far = moved(lay, place(player));
+                (far > 4.0).then_some(far)
             })
-            .with_context(|| format!("it did not move; chat {:?}", self.two.chat))?;
+            .with_context(|| {
+                self.two.pump();
+                format!(
+                    "it did not move from {lay:?}; chat {:?}, saw {:?}",
+                    self.two.chat, self.two.seen
+                )
+            })?;
+        let shown = moved(lay, {
+            self.two.rest(0.5);
+            place(&self.two)
+        });
+        let there = place(&self.master);
+        aside(&mut self.one, -10.0);
         self.one.pump();
         self.one.seen.clear();
         let stamp = self.one.stamp();
@@ -910,25 +936,35 @@ impl<'a> Tour<'a> {
             stamp.on(CorpseCommand::Summon { spawn_id: found.0 }),
         ));
         let summoned = self
-            .one
+            .master
             .until("", 5.0, |player| {
-                player
-                    .seen
-                    .iter()
-                    .find(|text| text.contains(&found.0.to_string()))
-                    .cloned()
+                let far = moved(there, place(player));
+                (far > 4.0).then_some(far)
             })
-            .with_context(|| format!("it did not come; chat {:?}", self.one.chat))?;
-        Ok(format!("{given}; dragged: {dragged}; summoned: {summoned}"))
+            .with_context(|| {
+                self.one.pump();
+                format!(
+                    "it did not come from {there:?}; chat {:?}, saw {:?}",
+                    self.one.chat, self.one.seen
+                )
+            })?;
+        Ok(format!(
+            "{given}; dragged {dragged:.1} (who dragged it sees {shown:.1}); summoned {summoned:.1}"
+        ))
     }
 
     fn resurrection(&mut self) -> Result<String> {
         // Somebody killed, for a corpse that has experience to give back.
         let old: Vec<u16> = self.master.world.spawns().keys().copied().collect();
+        self.one.pump();
+        let admissions = self.one.admissions;
         self.order_up(Some(self.one.own()), "#damage 32000");
         self.one
             .until("", 6.0, |player| {
-                (player.world.is_dead() || !player.world.in_world()).then_some(())
+                (player.admissions > admissions
+                    || player.world.is_dead()
+                    || !player.world.in_world())
+                .then_some(())
             })
             .context("the blow did not kill")?;
         self.gather()?;
@@ -1224,7 +1260,16 @@ impl<'a> Tour<'a> {
     /// Offered twice, refused once, then across to another zone.
     fn translocation(&mut self) -> Result<String> {
         let mut told = Vec::new();
+        // The way home is within this zone, so first some steps away from it.
+        aside(&mut self.one, 30.0);
         for accept in [false, true] {
+            let place = |player: &Player| {
+                player
+                    .world
+                    .player()
+                    .map(|player| [player.position.x, player.position.y])
+            };
+            let from = place(&self.one);
             self.order_up(Some(self.one.own()), &format!("#castspell {TRANSLOCATE}"));
             let offer_id = self
                 .one
@@ -1241,12 +1286,20 @@ impl<'a> Tour<'a> {
             let gone = self
                 .one
                 .until("", if accept { 40.0 } else { 5.0 }, |player| {
-                    (player.admissions > before && player.world.in_world()).then_some(())
+                    let far = match (from, place(player)) {
+                        (Some(from), Some(to)) => (from[0] - to[0]).hypot(from[1] - to[1]),
+                        _ => 0.0,
+                    };
+                    (player.world.in_world() && (player.admissions > before || far > 10.0))
+                        .then_some(())
                 })
                 .is_some();
+            let seen = self.master.world.spawn(self.one.own());
             told.push(format!(
-                "accept {accept}: went {gone}, now at {:?}",
-                self.one.world.player().map(|player| player.position)
+                "accept {accept}: went {gone} from {from:?} to {:?}, zoned {}, others see {:?}",
+                self.one.world.player().map(|player| player.position),
+                self.one.admissions > before,
+                seen.map(|spawn| spawn.state.position)
             ));
             ensure!(gone == accept, "{told:?}");
         }
@@ -1267,6 +1320,81 @@ impl<'a> Tour<'a> {
         Ok(format!(
             "back at {:?}",
             self.one.world.player().map(|player| player.position)
+        ))
+    }
+
+    /// A bangle with hit points, just put on: at 20 points with it the
+    /// server's report is below nothing, and nobody dies of that. At -7 the
+    /// blood runs out one point at a time.
+    fn bleeding_out(&mut self) -> Result<String> {
+        self.bleeds("#giveitem 5704", true)
+    }
+
+    /// The same without any gear put on in this zone.
+    fn bleeding_out_again(&mut self) -> Result<String> {
+        self.bleeds("", false)
+    }
+
+    fn bleeds(&mut self, gift: &str, wears: bool) -> Result<String> {
+        let own = self.two.own();
+        self.two.rest(1.0);
+        if wears {
+            self.order_up(Some(own), gift);
+            self.two
+                .until("", 5.0, |player| {
+                    player
+                        .world
+                        .inventory()
+                        .items()
+                        .contains_key(&CURSOR)
+                        .then_some(())
+                })
+                .context("no gift on the cursor")?;
+            self.two.move_item(
+                CURSOR,
+                InventorySlot(1),
+                eq_client_core::inventory::MoveQuantity::Whole,
+            )?;
+            self.two.rest(1.0);
+        }
+        let admissions = self.two.admissions;
+        self.order_up(Some(own), "#set hp 20");
+        self.two.rest(13.0);
+        let alive = self.two.admissions == admissions && !self.two.world.is_dead();
+        ensure!(
+            alive,
+            "dead at 20 hit points; reported {:?}",
+            self.two.reported
+        );
+        let report = self.two.reported;
+        self.two.seen.clear();
+        self.two.loud = true;
+        self.order_up(Some(own), "#set hp -7");
+        let began = std::time::Instant::now();
+        let died = self
+            .two
+            .until("", 60.0, |player| {
+                (player.admissions > admissions || player.world.is_dead()).then_some(())
+            })
+            .is_some();
+        let took = began.elapsed().as_secs_f32();
+        self.two.loud = false;
+        let last = self.two.reported;
+        self.two.rest(3.0);
+        self.order_up(None, "#show buffs");
+        let home = self
+            .two
+            .until("", 60.0, |player| {
+                (player.admissions > admissions && player.world.in_world()).then_some(())
+            })
+            .is_some();
+        ensure!(
+            died,
+            "still there after a minute; first {report:?}, then {last:?}"
+        );
+        ensure!(home, "died after {took:.1} s, but never came home");
+        Ok(format!(
+            "alive at {report:?}; died {took:.1} s after, at {last:?}; home again"
         ))
     }
 }

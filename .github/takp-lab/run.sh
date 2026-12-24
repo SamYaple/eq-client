@@ -32,6 +32,10 @@ if [ -n "$LAB_ROUGH" ]; then
   before=$(date +%s%N)
   mariadb -h127.0.0.1 -upeq -ppeqpass peq -N -e "$(for _ in $(seq 100); do echo 'select 1;'; done)" > /dev/null
   echo "a hundred questions to the database: $(( ($(date +%s%N) - before) / 1000000 )) ms"
+  # Every datagram that arrives, for the sessions that break off.
+  tcpdump -Z root -i lo -B 65536 -s 0 -w /srv/lab/udp.pcap udp > logs/out-tcpdump.txt 2>&1 &
+  recording=$!
+  sleep 1
 fi
 echo "== the driver"
 if [ "$PART" = whole ]; then
@@ -41,6 +45,11 @@ else
   timeout 1500 ./takp-lab > logs/driver.txt 2>&1; echo "driver: $?"
 fi
 cut -c1-${LAB_WIDTH:-420} logs/driver.txt
-if [ -n "$LAB_ROUGH" ]; then tc -s qdisc show dev lo; nft list ruleset; fi
+if [ -n "$LAB_ROUGH" ]; then
+  tc -s qdisc show dev lo; nft list ruleset
+  kill -INT "$recording"; sleep 2; cat logs/out-tcpdump.txt; ls -la /srv/lab/udp.pcap
+  echo "== WHAT WENT OVER THE WIRE"
+  python3 -I "$TRACE" /srv/lab/udp.pcap logs/driver.txt . 2>&1
+fi
 sleep 2
 pgrep -a 'loginserver|world|zone|ucs|queryserv'

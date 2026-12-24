@@ -209,6 +209,24 @@ pub fn stroll(player: &mut Player, far: f32) {
     }
 }
 
+/// Some steps to the side, and no way back.
+pub fn aside(player: &mut Player, far: f32) {
+    let Some(from) = player.world.player().map(|player| player.position) else {
+        return;
+    };
+    for step in 1..=10 {
+        let mut to = from;
+        to.y += far * step as f32 / 10.0;
+        to.heading = 128.0;
+        let stamp = player.stamp();
+        player.send(ClientCommand::Step(stamp.on(StepCommand::Move(
+            MovementRequest::new(MovementMode::Forward, to),
+        ))));
+        player.rest(0.1);
+    }
+    player.rest(0.5);
+}
+
 /// `#Guard_Helminth`, level 35 with 2,512 hit points: no faction, no loot, no
 /// spells and no immunities, strong enough to live a while.
 pub const FOE: u32 = 45_005;
@@ -589,10 +607,7 @@ impl Actor<'_> {
             ))
             .parse::<i64>()
             .unwrap_or(0);
-            let seen = player
-                .world
-                .player()
-                .map_or(0, |player| i64::from(player.mana));
+            let seen = player.world.vitals().mana.map_or(0, i64::from);
             if (mana - seen).abs() > 120 {
                 last.push(format!("MANA DIFFERS: client {seen}, server {mana}"));
             }
@@ -611,6 +626,25 @@ impl Actor<'_> {
         for line in &last {
             self.fault(player, line);
         }
+    }
+
+    /// A death takes the memorized spells away; the game master brings them
+    /// back from the book.
+    fn gems_again(&mut self, player: &mut Player, helper: &Sender<Ask>) {
+        let shown = player.world.gems().iter().flatten().count();
+        let lines: Vec<String> = sql(&format!(
+            "SELECT slot_id+1,spell_id FROM character_spells WHERE id={}",
+            self.id
+        ))
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(slot, spell)| format!("#memspell {slot} {spell}"))
+        .collect();
+        self.tally
+            .count(format!("came back from a death with {shown} gems"));
+        let own = player.own();
+        chores::through(player, helper, Some(own), lines);
+        player.rest(1.0);
     }
 
     pub fn cast_about(&mut self, end: Instant, helper: &Sender<Ask>) -> Result<()> {
@@ -642,6 +676,7 @@ impl Actor<'_> {
                     self.fault(&player, "NOT BACK 90 s after a death");
                 }
                 player.rest(2.0);
+                self.gems_again(&mut player, helper);
                 continue;
             }
             let there = prey.is_some_and(|id| {
@@ -660,10 +695,7 @@ impl Actor<'_> {
                 .target;
                 player.rest(1.0);
             }
-            let low = player
-                .world
-                .player()
-                .is_some_and(|player| player.mana < 500);
+            let low = player.world.vitals().mana.is_some_and(|mana| mana < 500);
             let hurt = player.reported.is_some_and(|(now, most)| now * 2 < most);
             if (low && self.dice.chance(60)) || hurt {
                 let own = player.own();
