@@ -437,9 +437,11 @@ click does not count. It boards no boats and uses no other
 player's teleport. Should a zone line on the way turn out to be out of reach, your
 character looks for another way, and chat says so if there is none.
 
-Any movement key ends the walk, and so does **Stop Walking** on the map. Leaving the
-zone ends a walk within one zone, but not one to another zone. Chat, windows, the camera and switching to another
-application don't. Hold the right mouse button to look around you as you walk;
+Any movement key or **Stop Walking** on the map ends the walk, even between
+zones. Chat says "You stop walking." Leaving the zone ends a walk within one
+zone. A trip to another zone continues with a fresh route when you arrive.
+Chat, windows, the camera and switching to another application don't stop the
+walk. Hold the right mouse button to look around you as you walk;
 let go and the view comes back behind you. Both mouse buttons together run your
 character along the view, so they end the walk too. Chat says when you arrive, or why you stopped. You must be
 standing to begin, and a running script must end first. A script can walk from

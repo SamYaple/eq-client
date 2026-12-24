@@ -1,0 +1,2 @@
+fixes:
+  - "Stopping a map trip with a movement key between zones could show a script error in chat. You now see the usual stop message."

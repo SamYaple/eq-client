@@ -1352,3 +1352,29 @@ fn exit_selection_prices_the_walk_before_limiting_nearby_choices() {
     choices.reverse();
     assert_eq!(choose(choices), road);
 }
+
+/// Give the exit search back its actual result only when the test asks.
+pub(in crate::script) fn hold_exit_answer(
+    app: &mut App,
+) -> impl FnOnce(&mut App) -> Arc<AtomicBool> + use<> {
+    let mut script = app.world_mut().resource_mut::<Script>();
+    let feet = script.place.take().unwrap().feet;
+    script.route = None;
+    let cancelled = Arc::new(AtomicBool::new(false));
+    script.place_lookup = Some(FindingExit {
+        cancelled: Arc::clone(&cancelled),
+        task: AsyncComputeTaskPool::get().spawn(std::future::pending()),
+    });
+    move |app| {
+        let mut script = app.world_mut().resource_mut::<Script>();
+        let answer = AsyncComputeTaskPool::get().spawn(async move { Ok(feet) });
+        let start = Instant::now();
+        while !answer.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            std::thread::yield_now();
+        }
+        script.place_lookup.as_mut().unwrap().task = answer;
+        assert!(!cancelled.load(Ordering::Relaxed));
+        cancelled
+    }
+}

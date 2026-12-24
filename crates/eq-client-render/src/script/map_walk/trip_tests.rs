@@ -241,3 +241,75 @@ fn a_zone_line_that_only_moves_the_player_is_not_the_end_of_the_trip() {
         ]
     );
 }
+
+#[test]
+fn a_movement_key_between_zones_keeps_its_reason_until_the_walk_retires() {
+    let mut walker = setting_out();
+    leave(&mut walker, "gfaydark");
+    assert!(walker.map().active() && walker.walking());
+    assert_eq!(walker.said(), [STARTS]);
+    walker.hold(KeyCode::KeyW);
+
+    // The player has stopped the walk. Its removal may still be queued
+    // when the guard sees that the player has left the first zone.
+    let world = walker.app.world_mut();
+    world.run_schedule(PreUpdate);
+    let mut schedule = Schedule::default();
+    schedule.add_systems(
+        (
+            crate::navigation::update,
+            crate::script::interrupt_walk,
+            crate::script::guard_scope,
+        )
+            .chain_ignore_deferred(),
+    );
+    schedule.run(world);
+    assert!(!world.contains_resource::<Script>());
+    walker.frame();
+    assert!(!walker.map().active() && !walker.walking());
+    assert_eq!(walker.said(), [STARTS, "You stop walking."]);
+}
+
+#[test]
+fn a_trip_discards_a_walk_answer_that_arrives_after_the_zone_offer() {
+    let mut walker = setting_out();
+    let answer = crate::script::walking::tests::hold_exit_answer(&mut walker.app);
+    stand_at(&mut walker.app, 10.0, 0.0);
+    walker.frame();
+    {
+        let script = walker.app.world().resource::<Script>();
+        assert!(script.place_lookup.is_some() && script.route.is_none());
+        assert_eq!(
+            script.walk_waiting,
+            Some("finding a reachable authored zone line")
+        );
+    }
+    testing::news(
+        &mut walker.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::ZoneTransfer(eq_client_core::ZoneOffer {
+            zone_id: number("gfaydark"),
+            instance_id: 0,
+            position: eq_client_core::WorldPosition::default(),
+            reason: 0,
+            to_bind: false,
+            solicited: true,
+        })],
+    );
+    let cancelled = answer(&mut walker.app);
+    walker.frame();
+    assert!(cancelled.load(std::sync::atomic::Ordering::Relaxed));
+    let script = walker.app.world().resource::<Script>();
+    assert!(script.place_lookup.is_none() && script.place.is_none() && script.route.is_none());
+    assert!(walker.map().active() && walker.walking());
+    assert_eq!(walker.said(), [STARTS]);
+    // The map keeps the last drawn route until the next admission.
+    // Require it to clear the old route and draw a new one.
+    let drawn = walker.map().revision();
+    enter(&mut walker.app, 2, "gfaydark", "butcher");
+    walker.until(|walker| walker.map().revision() >= drawn + 2);
+    assert_ne!(walker.map().points(), []);
+    leave(&mut walker, "butcher");
+    enter(&mut walker.app, 3, "butcher", "gfaydark");
+    walker.until(|walker| !walker.map().active() && !walker.walking());
+    assert_eq!(walker.said(), [STARTS, "You reach Butcherblock Mountains."]);
+}
