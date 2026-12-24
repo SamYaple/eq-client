@@ -140,6 +140,22 @@ struct Finished {
 }
 
 impl Finished {
+    fn log_result(&self, feet: Vec3, detour: bool) {
+        let (planner, fallback) = match &self.planned {
+            Planned::Grid => ("grid", None),
+            Planned::Mesh { fallback, .. } => ("mesh", fallback.as_ref()),
+        };
+        tracing::debug!(
+            ?feet,
+            detour,
+            planner,
+            ?fallback,
+            found = self.found,
+            steps = self.legs.as_ref().map(Vec::len),
+            "Route search finished"
+        );
+    }
+
     /// Straightens what `search` found from `feet`; `partial` takes the nearest
     /// reached point when it found no way to the goal.
     fn new(
@@ -156,13 +172,15 @@ impl Finished {
             _ => None,
         };
         let legs = path.map(|path| straightened(world, (feet, height), &path, &search.passages()));
-        Self {
+        let finished = Self {
             legs,
             found,
             searched: search.searched(),
             planned: search.planned(),
             timing: None,
-        }
+        };
+        finished.log_result(feet, !partial);
+        finished
     }
 }
 
@@ -338,6 +356,17 @@ impl Search {
                         door_geometry[index] |= bit;
                     }
                 }
+                tracing::debug!(
+                    start = ?request.start,
+                    goal = ?request.goal,
+                    down = request.ledges.down,
+                    up = request.ledges.up,
+                    ladders = request.ledges.ladders,
+                    leap = request.ledges.leap.is_some(),
+                    body = request.body.is_some(),
+                    detour = replaces.is_some(),
+                    "Route search started"
+                );
                 navigator.search(*request)
             }
             Job::Inline(search) => search,
