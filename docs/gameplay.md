@@ -829,7 +829,7 @@ remove the saved layout.
 **Apply** restores the selected layout one gem change at a time, including
 clearing gems saved as empty. The client checks that replacement spells are
 learned before starting and follows the usual memorization rules, including
-your **Memorize While Standing** setting. Progress counts slots that match the
+your **Memorize Without Sitting** setting. Progress counts slots that match the
 saved layout. Moving, casting, changing posture, closing the book or clicking
 **Cancel apply** stops subsequent requests. The current request may still
 finish, and confirmed changes remain in your gems. Death, a transfer and a
@@ -894,9 +894,9 @@ reported by the current admission.
   changing your target; no match says nothing, and your own name says the
   installed line and sends nothing. `/assist on` and `/assist off` set
   [Attack On Assist](settings.md#attack-on-assist). Wait for the returned selection before using an action that
-  depends on it. On P99 an unresolved request holds the next assist until
-  its reply or zone entry. A reply that arrives after the five-second local
-  selection window can release the hold.
+  depends on it. On P99 one `/assist` waits for its reply at a time. After five
+  seconds without one the wait ends, and a reply that still comes selects
+  nothing. About ten seconds later the next `/assist` can go.
 - `/random` rolls from 0 to 100 by default. `/random high` rolls from 0 to
   that endpoint, and `/random low high` uses both. P99 orders the endpoints
   and accepts values from 0 through 32,000. Chat shows received rolls.
@@ -907,8 +907,9 @@ reported by the current admission.
   and listing. On P99 only an AFK request prints its requested value.
   Anonymity and roleplay follow the listing received at admission or in
   an appearance update. Chat shows the server's response when it arrives.
-  Turn one mode off before enabling the other. Custom away messages and automatic
-  tell replies remain outside this feature.
+  Turn one mode off before enabling the other. While you are AFK, a tell gets
+  the installed [away reply](#spoken-languages). Custom away messages remain
+  outside this feature.
 
 The P99 paths follow Titanium source and await attended checks.
 
@@ -1087,15 +1088,17 @@ spaces when you enter them in chat. A standalone `/pause 10` waits one second. O
 as `/pause 10,/say Hello!`, the command runs first. The pause accepts
 1 to 600 tenths of a second. Every action uses the client's ordinary
 slash-command checks. For example, use `/sit`, `/stand` or
-`/say Hello`. Select the target before starting a social that needs one.
-The runner refuses `/target` and `/assist` because their results arrive
-after submission. The runner stops on a local
-refusal. A delay measures time after dispatch and carries no server result.
+`/say Hello`. Select the target before starting a social that needs one, or
+let a `/target` or `/assist` line choose it. The server answers `/assist`, and
+the next line doesn't wait for that, so put a pause between them. The runner
+stops on a local refusal. A delay measures time after dispatch and carries no
+server result.
 
 One social runs at a time. Use `/social cancel` to stop its remaining
 lines. An admission reset or an edit to the running definition also stops
-it. The editor accepts ordinary slash actions and pauses. Nested socials,
-camp and exit commands are refused. Social definitions and bindings are
+it. The editor accepts slash commands, pauses and plain text, which is said
+aloud. `/camp` and `/quit` run as in the original's socials. A social can't run
+another social or `/exit`. Social definitions and bindings are
 saved per exact world and character in this client's settings files. Older
 hotbar files supply their ordinary bindings. Recreate and rebind socials
 from legacy files to establish the exact profile that owns them.

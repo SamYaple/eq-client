@@ -199,8 +199,8 @@ else:
 
 Scripts use your normal controls and limits. They run without the window's
 focus on every server, and end when your own movement keys or mouse steering
-take the character. GM commands work only
-on a local test server. See the [command reference](docs/scripts/reference.md)
+take the character. A `gm` step sends its `#` line on any server, as if you typed
+it. See the [command reference](docs/scripts/reference.md)
 and [run controls](docs/scripts/running.md).
 
 ## Offline preview

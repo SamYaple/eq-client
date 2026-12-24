@@ -160,6 +160,6 @@ For a script started before entering the world, `wait_online()` can wait for adm
 
 ## Local test servers
 
-Only local test runs may use the `gm` fixture forms (spawn, depop, guild, stun, setlanguage, traindisc); other `gm` lines and `chat` run on any server. Launch an EQEmu or TAKP preset with `--online --local-test --script-editor` to use these commands from the workbench without a CLI script. The networking layer then refuses servers outside the local network. P99 and Quarm presets cannot use `--local-test`.
+`gm` lines and `chat` run on any server, as if you typed them. Only the `gm("depop")` helper for a selected NPC needs a local EQEmu test run. Launch an EQEmu or TAKP preset with `--online --local-test --script-editor` for a local test run from the workbench without a CLI script. The networking layer then refuses servers outside the local network. P99 and Quarm presets cannot use `--local-test`.
 
 Login scripts read credentials from the existing environment configuration, so account names and passwords do not belong in script files or examples. The existing CLI local test harness remains supported.

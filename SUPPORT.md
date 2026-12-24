@@ -246,8 +246,8 @@ Maps, free camera, key editing, chat-link presentation and the script editor are
 local client features. The map shows received entity positions on every server
 without requiring `Capability::Map`. Its explicit Target action still requires
 normal targeting support. A script can manipulate local UI anywhere but does
-not bypass gameplay capabilities. The `gm` steps work only on a local test
-server.
+not bypass gameplay capabilities. A `gm` step sends its `#` line on any server,
+as typing it does, and the server decides what the line does.
 
 ## Evidence and remaining boundaries
 

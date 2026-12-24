@@ -118,7 +118,7 @@ supplies a different length.
 - **Minutes** caps the run's time at that many minutes and lifts the counts of statements, actions and loop iterations.
 - **No limit** has neither: the run goes until it ends or you press Stop.
 
-Every length keeps the same paces (100 ms between structured actions, the chat and server paces), the per-step waits and holds above, the input and focus rules, and the local-only `gm` fixtures. A logic-only loop runs one statement a frame, so it never freezes the client, and Stop always ends the run on the next frame and releases held keys and buttons. The Execution tab shows the time so far and the length chosen. What a server's rules say about unattended play is for you to know and follow.
+Every length keeps the same paces (100 ms between structured actions, the chat and server paces), the per-step waits and holds above, the input and focus rules, and the local-only `gm("depop")` helper. A logic-only loop runs one statement a frame, so it never freezes the client, and Stop always ends the run on the next frame and releases held keys and buttons. The Execution tab shows the time so far and the length chosen. What a server's rules say about unattended play is for you to know and follow.
 
 Use `--script` with a complete UTF-8 file to run control flow from an external editor. `--script-follow` can load that initial snapshot. A snapshot without control flow then accepts appended ordinary action lines. A snapshot with control flow takes no appended lines, because they would run ahead of the program's next statement: any append stops follow mode with a line error before it runs, as an appended control-flow or assignment line does. Run a fresh snapshot to add more structured code.
 
