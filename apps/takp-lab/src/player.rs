@@ -5,7 +5,10 @@ use eq_client_core::{
     ClientCommand, OutboundChat, WorldEvent, WorldUpdate,
     creation::NewCharacter,
     exchange::PlayerTrade,
-    inventory::{InventoryActor, InventoryCommand, InventoryItem, InventoryMove, InventorySlot},
+    inventory::{
+        InventoryActor, InventoryCommand, InventoryItem, InventoryMove, InventorySlot,
+        InventoryUpdate,
+    },
     money::CoinPlace,
     stamp::Stamp,
     world::{ClientWorld, Link, NoSpells},
@@ -90,6 +93,7 @@ impl Dice {
 
 enum News {
     World(WorldUpdate),
+    Diagnostic(String),
     Chat(String),
     Gap(String),
     Ended(String),
@@ -142,8 +146,34 @@ fn news(event: ClientEvent) -> Option<News> {
             _ => return None,
         },
         ClientEvent::Gap(gap) => News::Gap(short(&*gap, 420)),
+        ClientEvent::Diagnostic(text) => News::Diagnostic(short(&text, 240)),
         _ => return None,
     })
+}
+
+/// An inventory update in few words.
+fn told(update: &InventoryUpdate) -> String {
+    let list = |items: &[InventoryItem]| {
+        items
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}:{}x{}",
+                    item.slot.0,
+                    item.details.id,
+                    item.stack_count.map_or(item.charges, |count| count as i32)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match update {
+        InventoryUpdate::Snapshot(items) => format!("snapshot of {}", items.len()),
+        InventoryUpdate::Set(items) => format!("set {}", list(items)),
+        InventoryUpdate::Cursor(items) => format!("onto the cursor {}", list(items)),
+        InventoryUpdate::Prediction(items) => format!("prediction of {}", items.len()),
+        other => short(other, 160),
+    }
 }
 
 pub struct Player {
@@ -159,6 +189,11 @@ pub struct Player {
     pub ended: Option<String>,
     /// Tell every update on the screen.
     pub loud: bool,
+    /// The last news of the inventory, and what was asked.
+    trail: VecDeque<String>,
+    /// How often the inventory went from usable to not usable.
+    pub went_stale: usize,
+    usable: bool,
     /// How many times a zone let the character in.
     pub admissions: usize,
     news: Receiver<News>,
@@ -219,6 +254,9 @@ impl Player {
             refusals: 0,
             ended: None,
             loud: false,
+            trail: VecDeque::new(),
+            went_stale: 0,
+            usable: false,
             admissions: 0,
             news: receiver,
             commands,
@@ -235,7 +273,14 @@ impl Player {
     pub fn pump(&mut self) {
         while let Ok(news) = self.news.try_recv() {
             match news {
-                News::World(update) => self.apply(&update),
+                News::World(update) => {
+                    if let WorldUpdate::Game(WorldEvent::Inventory(change)) = &update {
+                        self.step(format!("news: {}", told(change)));
+                    }
+                    self.apply(&update);
+                    self.watch();
+                }
+                News::Diagnostic(text) => self.step(format!("library: {text}")),
                 News::Chat(line) => {
                     self.say(&format!("chat: {line}"));
                     self.chat.push(line);
@@ -330,7 +375,30 @@ impl Player {
         Stamp::now(self.session())
     }
 
+    fn step(&mut self, text: String) {
+        if self.trail.len() == 40 {
+            self.trail.pop_front();
+        }
+        self.trail.push_back(format!("[{:8.3}] {text}", clock()));
+    }
+
+    /// Tells what came before the inventory stopped being usable.
+    fn watch(&mut self) {
+        let inventory = self.world.inventory();
+        let usable = inventory.received() && !inventory.stale();
+        if self.usable && !usable && inventory.received() {
+            let correcting = inventory.awaiting_correction();
+            self.went_stale += 1;
+            self.say(&format!("!! STALE from here on, correcting: {correcting}"));
+            for line in &self.trail {
+                println!("   {} before {line}", self.name);
+            }
+        }
+        self.usable = usable;
+    }
+
     pub fn note(&mut self, text: String) {
+        self.step(format!("asked: {text}"));
         if self.asked.len() == 24 {
             self.asked.pop_front();
         }

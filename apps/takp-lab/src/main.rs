@@ -1,6 +1,7 @@
 //! Plays a private TAKP server on this machine: characters with random
 //! belongings make a player's clicks at random, and what the client then
 //! shows is compared with what the server has stored.
+mod arrivals;
 mod chores;
 mod goods;
 mod pairs;
@@ -68,17 +69,33 @@ const fn slot_of(stored: i32) -> i32 {
 }
 
 /// What the server has stored for a character, by the library's slots.
+/// Rows in a bag's places where no bag is, or past its size, are left over:
+/// the server keeps them when a bag gives its slot to something else, and
+/// passes over them at the next login.
 fn stored(id: &str) -> BTreeMap<i32, String> {
-    sql(&format!(
-        "SELECT slotid,itemid,charges FROM character_inventory WHERE id={id} ORDER BY slotid"
+    let rows: Vec<(i32, String, i32)> = sql(&format!(
+        "SELECT ci.slotid,ci.itemid,ci.charges,IF(i.itemclass=1,i.bagslots,0) \
+         FROM character_inventory ci LEFT JOIN items i ON i.id=ci.itemid \
+         WHERE ci.id={id} ORDER BY ci.slotid"
     ))
     .lines()
     .filter_map(|line| {
         let mut cells = line.split('\t');
         let slot = slot_of(cells.next()?.parse().ok()?);
-        Some((slot, format!("{} x{}", cells.next()?, cells.next()?)))
+        let what = format!("{} x{}", cells.next()?, cells.next()?);
+        Some((slot, what, cells.next()?.parse().unwrap_or(0)))
     })
-    .collect()
+    .collect();
+    let bags: BTreeMap<i32, i32> = rows.iter().map(|(slot, _, size)| (*slot, *size)).collect();
+    rows.into_iter()
+        .filter(|(slot, ..)| {
+            InventorySlot(*slot).parent().is_none_or(|(parent, cell)| {
+                bags.get(&parent.0)
+                    .is_some_and(|size| *size > 0 && i32::from(cell) < 10)
+            })
+        })
+        .map(|(slot, what, _)| (slot, what))
+        .collect()
 }
 
 /// What the client shows, in the same words.
@@ -140,6 +157,8 @@ pub struct Actor<'a> {
     table: &'a [goods::Item],
     /// The level this class learns each known spell at.
     levels: BTreeMap<u32, u8>,
+    /// How many of the set scenes this one plays first.
+    scenes: usize,
 }
 
 impl Actor<'_> {
@@ -182,9 +201,22 @@ impl Actor<'_> {
                 "SELECT GROUP_CONCAT(CONCAT(slotid,':',itemid,'x',charges)) FROM character_inventory WHERE id={id}"
             ))
         );
+        // What level 60 asks for (`Client::GetEXPForLevel`), or the server
+        // corrects it and disconnects the character.
+        let experience = 205_379
+            * 3
+            * match self.race {
+                2 => 1_050,
+                9 | 128 => 1_200,
+                10 => 1_150,
+                11 => 950,
+                _ => 1_000,
+            }
+            + 1_000_000;
         // Between a banker and a merchant in North Freeport.
         sql(&format!(
             "UPDATE character_data SET zone_id=8,x=-237,y=-43,z=4,heading=0,level=60,level2=60,\
+             exp={experience},\
              cur_hp=2000,mana=2000,str=200,hunger_level=6000,thirst_level=6000,firstlogon=0 WHERE id={id}"
         ));
         sql(&format!(
@@ -417,51 +449,10 @@ impl Actor<'_> {
 
     /// Opens the shop beside, buys and sells a few things, and closes it.
     fn shop(&mut self, player: &mut Player) {
-        let Some(own) = player.world.player().map(|own| own.position) else {
-            return;
-        };
-        let merchant = player
-            .world
-            .spawns()
-            .values()
-            .map(|spawn| &spawn.state)
-            .filter(|spawn| spawn.class == Some(41))
-            .map(|spawn| {
-                let at = spawn.position;
-                (
-                    (own.x - at.x).hypot(own.y - at.y),
-                    spawn.spawn_id,
-                    spawn.name.clone(),
-                )
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((distance, merchant_id, _)) = merchant.filter(|found| found.0 < 100.0) else {
-            self.tally.count("no merchant near");
+        let Some(merchant_id) = self.open_shop(player) else {
             return;
         };
         let own_id = player.own();
-        let stamp = player.stamp();
-        player.send(ClientCommand::Merchant(stamp.on(MerchantCommand::Shop {
-            merchant_id,
-            own_id,
-            open: true,
-        })));
-        player.world.asked(stamp, Request::OpenShop { merchant_id });
-        if player
-            .until("", 5.0, |player| {
-                player
-                    .world
-                    .merchant()
-                    .is_some_and(|open| open.merchant_id == merchant_id)
-                    .then_some(())
-            })
-            .is_none()
-        {
-            self.tally
-                .count(format!("the shop at {distance:.0} did not open"));
-            return;
-        }
-        player.rest(0.5);
         for _ in 0..1 + self.dice.below(5) {
             let rate = player.world.merchant().map_or(1.0, |open| open.rate);
             let goods = if self.dice.chance(50) {
@@ -537,14 +528,7 @@ impl Actor<'_> {
             }
             player.rest(0.2);
         }
-        let stamp = player.stamp();
-        player.send(ClientCommand::Merchant(stamp.on(MerchantCommand::Shop {
-            merchant_id,
-            own_id,
-            open: false,
-        })));
-        player.world.close_shop();
-        player.rest(0.3);
+        Self::close_shop(player, merchant_id);
     }
 
     /// Puts down whatever the cursor holds.
@@ -615,6 +599,19 @@ impl Actor<'_> {
         bail!("no way in")
     }
 
+    /// Camps and comes back; half the time the same session enters again.
+    fn anew(&mut self, mut player: Player) -> Result<Player> {
+        player.camp();
+        if self.dice.chance(50) || player.select(None, true).is_err() {
+            player.stop();
+            std::thread::sleep(Duration::from_secs(1));
+            player = self.enter()?;
+        }
+        self.agrees(&mut player, "after a new login");
+        self.knows(&mut player, "after a new login");
+        Ok(player)
+    }
+
     fn play(&mut self, end: Instant, helper: &Sender<chores::Ask>) -> Result<()> {
         self.prepare().context("prepare")?;
         let mut player = self.enter()?;
@@ -626,6 +623,11 @@ impl Actor<'_> {
         ));
         self.agrees(&mut player, "at the first login");
         self.knows(&mut player, "at the first login");
+        for which in 0..self.scenes {
+            if player.alive() && !self.arrivals(&mut player, which) {
+                player = self.anew(player)?;
+            }
+        }
         while Instant::now() < end {
             for _ in 0..8 + self.dice.below(25) {
                 if !player.alive() {
@@ -690,19 +692,15 @@ impl Actor<'_> {
             }
             let agrees = self.agrees(&mut player, "while playing");
             if !agrees || self.dice.chance(4) {
-                player.camp();
-                // Half the time the same session enters again.
-                if self.dice.chance(50) || player.select(None, true).is_err() {
-                    player.stop();
-                    std::thread::sleep(Duration::from_secs(1));
-                    player = self.enter()?;
-                }
-                self.agrees(&mut player, "after a new login");
-                self.knows(&mut player, "after a new login");
+                player = self.anew(player)?;
             }
         }
         self.free_hand(&mut player);
         self.agrees(&mut player, "at the end");
+        self.tally.0.insert(
+            "inventory went stale (last session)".into(),
+            player.went_stale,
+        );
         player.camp();
         player.stop();
         Ok(())
@@ -746,6 +744,7 @@ fn main() {
             faults: 0,
             table,
             levels: BTreeMap::new(),
+            scenes: if (1..=4).contains(&at) { 3 } else { 0 },
         }
     };
     let told = |actor: &Actor, result: &Result<()>| {

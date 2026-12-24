@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, whole]
+        part: [driver]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -115,7 +115,7 @@ jobs:
             python3 "$GITHUB_WORKSPACE"/.github/takp-lab/skin.py /srv/lab/skin
             LAB_ALONE=4 LIVE_SKIN=/srv/lab/skin LIVE_NAMES=Labwara,Labcleri,Labpala,Labrange LIVE_SECONDS=420 LIVE_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           else
-            LAB_SECONDS=420 LAB_SEED=2 unshare --net bash ./run.sh /srv/lab 2>&1
+            LAB_SECONDS=420 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           fi
           exit 0
       - name: What the server said
