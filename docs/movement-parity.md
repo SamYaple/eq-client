@@ -464,6 +464,13 @@ those that do the player no harm with what they carry just then: about 30 units
 for one who carries nothing, less for a heavier one. One whose load isn't known
 takes only what hurts nobody. A script that allows damaging drops takes them all.
 
+Titanium checks whether the character can use Safe Fall before subtracting
+the skill from an ordinary hit (0x420edd to 0x420f37). It reads the full
+value, including 254 and 255. The walk and the landing use the same skill
+check as the Skills window. When the character's eligibility is uncertain,
+we count no reduction. Safe Fall does not reduce the flat 20,000 hit.
+The other clients keep their existing cutoff at 254.
+
 The map measures a ledge from its brink to its foot. On a hillside the player leaves
 the ground a little over the brink and lands past the foot, so the fall is deeper.
 Before each step the walk therefore follows the player's own fall to where it ends,

@@ -3684,6 +3684,9 @@ fn landing(
     let mut state = app.world_mut().resource_mut::<online::OnlineState>();
     let mut player = state.world().player().unwrap().clone();
     player.position = world_position([0.0, feet.y + 3.0, 0.0], 0.0);
+    // A bard old enough to use the Safe Fall value on this landing.
+    player.class = Some(8);
+    player.level = 59;
     player.skills = safe_fall.map(|skill| {
         let mut skills = vec![0; 75];
         skills[usize::try_from(eq_client_core::skills::SAFE_FALL).unwrap()] = skill;

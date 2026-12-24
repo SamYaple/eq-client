@@ -7026,20 +7026,154 @@ fn damage(command: ClientCommand) -> (u64, HazardCommand) {
     }
 }
 
+fn as_bard(bench: &mut Bench) {
+    let mut player = bench.online.world().player().unwrap().clone();
+    player.class = Some(8);
+    player.level = 59;
+    bench.online.admit(11, player);
+}
+
+#[test]
+fn safe_fall_uses_the_full_trained_value_for_the_landing_and_the_ledge() {
+    let (mut bench, _) = landing(Some(0), eq_client_core::Capability::ALL.to_vec());
+    as_bard(&mut bench);
+    bench.news([eq_client_core::WorldEvent::Coins(eq_client_core::Coins {
+        platinum: 56 * 40,
+        gold: 0,
+        silver: 0,
+        copper: 0,
+    })]);
+    let client = bench.client;
+    let limit = harmless_drop(client, bench.online.world());
+    assert_eq!(bench.online.world().fall_weight(), Some(56.0));
+    for skill in [270, 267, 256, 255, 254, 253, 0] {
+        bench.news([eq_client_core::WorldEvent::Skill {
+            skill_id: 39,
+            value: skill,
+        }]);
+        let world = bench.online.world();
+        let cost = |speed| {
+            landing_cost(
+                client,
+                &bench.collision,
+                Vec3::ZERO,
+                Landing {
+                    fall_distance: 30.,
+                    impact_speed: speed,
+                },
+                world,
+            )
+            .unwrap()
+        };
+        // 56 weight, 4.28 units per step: trunc(10 * 0.84 * 0.84) = 7.
+        assert_eq!(cost(85.6).damage, 7_u32.saturating_sub(skill), "{skill}");
+        // A larger hit distinguishes the full value from a capped one.
+        assert_eq!(cost(190.).damage, 367 - skill, "{skill}");
+        assert_eq!(cost(190.).safe_fall, skill > 0);
+        assert_eq!(cost(260.).damage, 20_000);
+        let ledge = harmless_drop(client, world);
+        assert_eq!(ledge > limit, skill > 0, "{skill}: {ledge} vs {limit}");
+        assert!(ledge <= eq_client_core::movement::DEEPEST_DROP);
+    }
+}
+
+#[test]
+fn safe_fall_needs_a_usable_skill_and_respects_the_installed_client() {
+    let (mut bench, _) = landing(Some(200), eq_client_core::Capability::ALL.to_vec());
+    let mut player = bench.online.world().player().unwrap().clone();
+    for (race, class, level, value, saved) in [
+        (1, Some(1), 59, 200, 0),
+        (1, None, 59, 200, 0),
+        (1, Some(8), 21, 200, 0),
+        (1, Some(8), 23, 200, 0),
+        (1, Some(8), 24, 200, 200),
+        (130, Some(1), 1, 50, 50),
+        (1, Some(8), 59, u32::MAX, 0),
+    ] {
+        player.class = class;
+        player.level = level;
+        player.race = race;
+        player.skills.as_mut().unwrap()[39] = value;
+        bench.online.admit(11, player.clone());
+        let cost = landing_cost(
+            bench.client,
+            &bench.collision,
+            Vec3::ZERO,
+            Landing {
+                fall_distance: 100.,
+                impact_speed: 190.,
+            },
+            bench.online.world(),
+        )
+        .unwrap();
+        assert_eq!(cost.damage, 302 - saved, "{race} {class:?} {level} {value}");
+    }
+    as_bard(&mut bench);
+    for client in [InstalledClient::EqMac, InstalledClient::Rof2] {
+        for value in [200, 254, 255, 270] {
+            bench.news([eq_client_core::WorldEvent::Skill {
+                skill_id: 39,
+                value,
+            }]);
+            let cost = landing_cost(
+                client,
+                &bench.collision,
+                Vec3::ZERO,
+                Landing {
+                    fall_distance: 100.,
+                    impact_speed: 190.,
+                },
+                bench.online.world(),
+            )
+            .unwrap();
+            assert_eq!(cost.safe_fall, value == 200, "{client:?} {value}");
+        }
+    }
+}
+
+#[test]
+fn safe_fall_allows_only_the_protected_walk_to_step_over_the_brink() {
+    for skill in [0, 270] {
+        let (mut bench, receiver, start) = scripted_drop_bench(false, true, true);
+        let mut player = bench.online.world().player().unwrap().clone();
+        player.skills = Some(vec![0; 100]);
+        player.skills.as_mut().unwrap()[39] = skill;
+        bench.online.admit(11, player);
+        as_bard(&mut bench);
+        bench.update();
+        let stepped = receiver.try_iter().any(|command| {
+            let ClientCommand::Step(Stamped {
+                command: StepCommand::Move(request),
+                ..
+            }) = command
+            else {
+                return false;
+            };
+            let at = Vec3::from_array(eq_client_core::render_position(request.position));
+            at.z > start.z + 0.001
+        });
+        assert_eq!(stepped, skill > 0, "{skill}");
+    }
+}
+
 #[test]
 fn a_landing_reports_its_damage_after_the_sample_that_lands() {
     let all = eq_client_core::Capability::ALL.to_vec();
-    // Safe Fall is announced where the player has it.
-    for (safe_fall, amount, used) in [
+    // The warrior has no Safe Fall. The bard has trained it.
+    for (bard, safe_fall, amount, used) in [
         // About 7 units a step at touchdown, the per-frame fall's from
         // 100 units up (R49-24 b): trunc(10 × (v − 4)²).
-        (None, 89, false),
-        (Some(0), 89, false),
+        (false, None, 89, false),
+        (false, Some(0), 89, false),
+        (false, Some(254), 89, false),
         // The skill takes off all of it, and is still announced.
-        (Some(200), 0, true),
-        (Some(254), 89, false),
+        (true, Some(200), 0, true),
+        (true, Some(270), 0, true),
     ] {
         let (mut bench, receiver) = landing(safe_fall, all.clone());
+        if bard {
+            as_bard(&mut bench);
+        }
         assert_eq!(
             reported(&mut bench, &receiver),
             Some((

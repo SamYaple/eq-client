@@ -3694,10 +3694,10 @@ pub fn landing_cost(
     if collision.in_liquid(feet) {
         return Some(FallCost::default());
     }
+    let skill = safe_fall(client, world);
     if let Some(falls) = client.falls() {
-        return speed_cost(&falls, landing.impact_speed, world);
+        return speed_cost(&falls, landing.impact_speed, world, skill);
     }
-    let skill = safe_fall(world);
     Some(FallCost {
         damage: collision.landing_damage(feet, landing, skill),
         safe_fall: skill > 0 && collision.landing_damage(feet, landing, 0) > 0,
@@ -3706,7 +3706,12 @@ pub fn landing_cost(
 
 /// What a landing at `impact_speed` costs the player by the installed client's
 /// own rule; None where that depends on a carried weight nobody knows.
-fn speed_cost(falls: &ClientFalls, impact_speed: f32, world: &ClientWorld) -> Option<FallCost> {
+fn speed_cost(
+    falls: &ClientFalls,
+    impact_speed: f32,
+    world: &ClientWorld,
+    safe_fall: u32,
+) -> Option<FallCost> {
     let zone = eq_client_core::zones::number(world.zone()).unwrap_or(0);
     let Some(carried_weight) = world.fall_weight() else {
         return falls.landing_cost_without_weight(impact_speed, zone);
@@ -3714,7 +3719,7 @@ fn speed_cost(falls: &ClientFalls, impact_speed: f32, world: &ClientWorld) -> Op
     let landing = FallLanding {
         impact_speed,
         carried_weight,
-        safe_fall: safe_fall(world),
+        safe_fall,
         safe_fall_ranks: 0,
         zone,
     };
@@ -3768,8 +3773,9 @@ fn may_hurt(
     // Less than a planned ledge spares, which is as deep as it looks.
     let depth = depth + 0.8 * SPARE_DROP;
     client.falls().is_some_and(|falls| {
+        let skill = safe_fall(client, world);
         let harmless =
-            |speed| speed_cost(&falls, speed, world).is_some_and(|cost| cost.damage == 0);
+            |speed| speed_cost(&falls, speed, world, skill).is_some_and(|cost| cost.damage == 0);
         physics.harmless_fall(depth, harmless) < depth
     })
 }
@@ -3778,8 +3784,9 @@ fn may_hurt(
 fn fall_costing(client: InstalledClient, world: &ClientWorld, most: f32, damage: u32) -> f32 {
     let known = most.min(eq_client_core::movement::HARMLESS_DROP);
     client.falls().map_or(known, |falls| {
+        let skill = safe_fall(client, world);
         physics(client, world.zone_gravity()).harmless_fall(most, |speed| {
-            speed_cost(&falls, speed, world).is_some_and(|cost| cost.damage <= damage)
+            speed_cost(&falls, speed, world, skill).is_some_and(|cost| cost.damage <= damage)
         })
     })
 }
@@ -3884,16 +3891,36 @@ pub fn report_fall(
     (wanted && !told).then_some(cost)
 }
 
-/// The Safe Fall the player has learned; none where the profile says nothing
-/// of it or marks it unlearned.
-fn safe_fall(world: &ClientWorld) -> u32 {
-    world
-        .player()
-        .and_then(|player| player.skills.as_deref())
-        .and_then(|skills| skills.get(usize::try_from(eq_client_core::skills::SAFE_FALL).ok()?))
-        .copied()
-        .filter(|value| *value < eq_client_core::skills::RESET)
-        .unwrap_or(0)
+/// Titanium checks the same skill as the Skills window, then subtracts
+/// the full profile word (0x420edd to 0x420f37). Values 254 and 255 can
+/// be trained skills there. Keep the old reset rule on other clients.
+fn safe_fall(client: InstalledClient, world: &ClientWorld) -> u32 {
+    use eq_client_assets::skills::{LookAhead, Presence, SkillInputs};
+    use eq_client_core::skills::{RESET, SAFE_FALL};
+
+    let Some(player) = world.player() else {
+        return 0;
+    };
+    let Some(&skill) = player
+        .skills
+        .as_ref()
+        .and_then(|skills| skills.get(usize::try_from(SAFE_FALL).ok()?))
+    else {
+        return 0;
+    };
+    if !generations::installed(client).trained_safe_fall {
+        return if skill < RESET { skill } else { 0 };
+    }
+    let inputs = SkillInputs {
+        race: player.race,
+        class: player.class,
+        level: player.level,
+        look_ahead: LookAhead::default(),
+    };
+    match client.skill_rules().presence(SAFE_FALL, skill, inputs) {
+        Presence::Shown => skill,
+        Presence::Hidden | Presence::Unresolved => 0,
+    }
 }
 
 /// One accepted sample waiting to play: where it ends, how many seconds of
