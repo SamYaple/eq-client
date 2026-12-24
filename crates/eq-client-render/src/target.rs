@@ -1,6 +1,7 @@
 //! Target selection never moves, attacks, casts, or sends chat.
 mod aim_points;
 mod door_click;
+pub(crate) mod health;
 mod help;
 mod keyboard;
 pub(super) mod marker;
@@ -128,11 +129,12 @@ pub(super) fn input(
         Option<Res<super::hud::messages::Messages>>,
         Option<Res<crate::options::OptionsState>>,
     ),
-    (mut inventory, asked, look, mut raid_target): (
+    (mut inventory, asked, look, mut raid_target, mut health): (
         ResMut<crate::inventory::InventoryState>,
         Res<crate::confirm::Asked>,
         Option<Res<crate::camera::MouseLook>>,
         Option<ResMut<raid_row::Pending>>,
+        health::Input,
     ),
     real: crate::real_clock::RealClock,
 ) {
@@ -153,6 +155,7 @@ pub(super) fn input(
     let rule = settings.map_or(TargetByName::Nearest, |settings| {
         settings.0.installed_client.target_by_name()
     });
+    let gauge = health.take(&online, &mouse, keys.safe_locked() || asked.busy());
     let row_requested = raid_target
         .as_deref_mut()
         .and_then(|pending| pending.take(&online, keys.safe_locked(), rule));
@@ -365,6 +368,8 @@ pub(super) fn input(
                 .push(super::chat::system_line(said.typed(TARGET_CLEARED_COLOUR)));
         }
         proposal = Some(None);
+    } else if let Some(health::Selection(selected)) = gauge {
+        proposal = Some(selected);
     } else if keys.pressed(Act::TargetSelf) {
         proposal = own_id.map(|own| {
             Some(

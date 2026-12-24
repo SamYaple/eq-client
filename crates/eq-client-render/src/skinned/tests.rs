@@ -3033,6 +3033,75 @@ fn test_gauge(look: eq_client_assets::sidl::GaugeLook, bar_left: f32, bar_offset
 }
 
 #[test]
+fn health_clicks_reach_the_authored_name_and_bar_without_covering_the_next_gauge() {
+    use crate::windows::WindowId::{Group, Player};
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::sidl::GaugeLook;
+    for (window, kind, x, y, width, height, offset, next) in [
+        (Group, 11, 4., 8., 108., 26., 16., 30.),
+        (Player, 1, 4., 3., 108., 41., 31., 41.),
+        (Group, 11, -2., 1., 124., 30., 10., 28.),
+        (Player, 1, 0., 0., 280., 57., 21., 38.),
+    ] {
+        let mut app = crate::testing::app();
+        let member = (window == Group).then_some(0);
+        let piece = |id, top, span, size, bar_left| {
+            let gauge = Gauge {
+                eq_type: Some(id),
+                area: Area {
+                    x,
+                    y: top,
+                    width: span,
+                    height: size,
+                },
+                ..test_gauge(GaugeLook::default(), bar_left, offset)
+            };
+            (String::new(), Element::Gauge(gauge))
+        };
+        let pieces = [
+            piece(kind, y, width, height, 0.),
+            piece(kind, 0., 8000., 20., -2000.),
+            piece(if window == Group { 17 } else { 2 }, next, width, 2., 0.),
+        ];
+        let owner = crate::window_skins::owner(window);
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands| {
+                commands.spawn(Node::default()).with_children(|parent| {
+                    owner
+                        .skin
+                        .client_controls(parent.target_entity(), parent, &pieces);
+                });
+            })
+            .unwrap();
+        let world = app.world_mut();
+        let mut controls =
+            world.query::<(&crate::script::Named, &Node, &Visibility, &Interaction)>();
+        assert_eq!(controls.iter(world).count(), 2);
+        for (name, top, bottom) in [(true, y, y + offset), (false, y + offset, next)] {
+            let target = crate::script::ClickTarget::Health { member, name };
+            let (_, node, visible, state) = controls
+                .iter(world)
+                .find(|(label, ..)| label.0 == target)
+                .unwrap();
+            assert_eq!((node.left, node.top), (Val::Px(x), Val::Px(top)));
+            assert_eq!(
+                (node.width, node.height),
+                (Val::Px(width), Val::Px(bottom - top))
+            );
+            assert_eq!(
+                *visible,
+                if member.is_some() {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                }
+            );
+            assert_eq!(*state, Interaction::None);
+        }
+    }
+}
+
+#[test]
 fn a_gauges_pieces_keep_their_own_sizes_from_where_the_skin_starts_the_bar() {
     use eq_client_assets::sidl::GaugeLook;
     let area = |x, y, width, height| Area {

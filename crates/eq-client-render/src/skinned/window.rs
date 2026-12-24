@@ -167,6 +167,15 @@ pub(crate) trait SkinWindow: Send + Sync {
     /// it.
     fn client(&self, _area: &mut EntityCommands<'_>) {}
 
+    /// Add controls over the pieces inside the clipped client area.
+    fn client_controls(
+        &self,
+        _frame: Entity,
+        _area: &mut ChildSpawnerCommands,
+        _pieces: &[(String, sidl::Element)],
+    ) {
+    }
+
     /// Gives a picture of the skin's with this id what the window keeps
     /// for it.
     fn picture(&self, _id: Option<&str>, _picture: &mut EntityCommands<'_>) {}

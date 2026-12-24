@@ -1811,3 +1811,44 @@ fn map_toolbar_and_layer_steps_use_the_named_controls() {
         assert!(parse(line, base).is_err(), "{line}");
     }
 }
+
+#[test]
+fn health_clicks_name_a_player_or_one_of_five_occupied_places() {
+    let steps = parse(
+        r#"click("player_name")
+click("player_bar")
+click("group_name", 1)
+right_click("group_bar", 5)"#,
+        Path::new("private"),
+    )
+    .unwrap();
+    assert_eq!(
+        steps,
+        [
+            Step::Click(ClickTarget::Health {
+                member: None,
+                name: true
+            }),
+            Step::Click(ClickTarget::Health {
+                member: None,
+                name: false
+            }),
+            Step::Click(ClickTarget::Health {
+                member: Some(0),
+                name: true
+            }),
+            Step::RightClick(ClickTarget::Health {
+                member: Some(4),
+                name: false
+            }),
+        ]
+    );
+    for invalid in [
+        r#"click("group_name", 0)"#,
+        r#"click("group_bar", 6)"#,
+        r#"click("group_name")"#,
+        r#"click("player_bar", 1)"#,
+    ] {
+        assert!(parse(invalid, Path::new("private")).is_err());
+    }
+}

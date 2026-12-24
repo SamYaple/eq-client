@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Clicking a name or health bar in **Group** or **Player** now selects
+    that person. Clicking a group member in another zone clears your target.

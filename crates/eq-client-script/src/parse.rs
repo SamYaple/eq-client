@@ -441,6 +441,13 @@ pub enum ClickTarget {
         /// Vertical logical window coordinate.
         y: u16,
     },
+    /// Either part of a health gauge in the Player or Group window.
+    Health {
+        /// The member's place from zero, or the player.
+        member: Option<u8>,
+        /// True for the name, false for the bar.
+        name: bool,
+    },
     /// An inventory slot button by server slot number.
     Slot(i32),
     /// The spellbook's scribe-cursor-scroll button.
@@ -1424,10 +1431,38 @@ fn slot(kind: &str, numbers: &[&str]) -> Result<ClickTarget, String> {
     }))
 }
 
+fn health_click(words: &[&str]) -> Result<ClickTarget, String> {
+    let member = match words {
+        ["player_name" | "player_bar"] => None,
+        ["group_name" | "group_bar", row] => Some(
+            row.parse::<u8>()
+                .ok()
+                .filter(|n| (1..=5).contains(n))
+                .ok_or("expected a group place from 1 to 5")?
+                - 1,
+        ),
+        _ => return Err("only a group gauge takes a member number".into()),
+    };
+    Ok(ClickTarget::Health {
+        member,
+        name: words[0].ends_with("_name"),
+    })
+}
+
 fn parse_click(words: &[&str]) -> Result<ClickTarget, String> {
     if let Some(training) = training_click(words)? {
         return Ok(ClickTarget::Training(training));
     }
+    match words {
+        [
+            "player_name" | "player_bar" | "group_name" | "group_bar",
+            ..,
+        ] => health_click(words),
+        _ => control_click(words),
+    }
+}
+
+fn control_click(words: &[&str]) -> Result<ClickTarget, String> {
     Ok(match words {
         [kind @ ("slot" | "pack" | "bag"), numbers @ ..] => slot(kind, numbers)?,
         ["scribe"] => ClickTarget::Scribe,

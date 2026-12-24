@@ -7224,3 +7224,45 @@ fn map_label_click_refuses_hidden_missing_covered_and_closed_toolbar() {
         );
     }
 }
+
+#[test]
+fn health_clicks_find_the_exact_open_script_control() {
+    use bevy::ecs::system::SystemState;
+    let mut world = World::new();
+    let mut state =
+        SystemState::<(Commands, Buttons, Layout, Pointers, pointer::Aim)>::new(&mut world);
+    for member in [None, Some(0), Some(4)] {
+        for name in [true, false] {
+            let target = ClickTarget::Health { member, name };
+            let (_, buttons, layout, ..) = state.get_mut(&mut world).unwrap();
+            assert_eq!(find(target, &buttons, &layout), None);
+            let button = world
+                .spawn((
+                    Node::default(),
+                    Interaction::None,
+                    InheritedVisibility::VISIBLE,
+                    crate::target::health::Health(member),
+                    Named(target),
+                ))
+                .id();
+            let (mut commands, mut buttons, layout, mut pointers, aim) =
+                state.get_mut(&mut world).unwrap();
+            assert_eq!(find(target, &buttons, &layout), Some(button));
+            press(
+                &mut commands,
+                (button, marked(MouseButton::Left, target)),
+                &aim,
+                &mut buttons,
+                &mut pointers,
+            );
+            state.apply(&mut world);
+            assert_eq!(
+                world.get::<Interaction>(button),
+                Some(&Interaction::Pressed)
+            );
+            world.get_mut::<Node>(button).unwrap().display = Display::None;
+            let (_, buttons, layout, ..) = state.get_mut(&mut world).unwrap();
+            assert_eq!(find(target, &buttons, &layout), None);
+        }
+    }
+}

@@ -256,6 +256,14 @@ Save and Apply are independent.
 - `group invite`, `group follow`, `group disband` or `group decline`: a group button.
 - `raid invite`, `raid accept`, `raid decline`, `raid disband`, `raid lock`, `raid unlock`, `raid nogroup` or `raid makeleader`: a raid control.
 - `raid group number`: a raid group from 1 to 12.
+- `group_name row` and `group_bar row` click the name or health bar in
+  **Group**. Count the other members from 1 to 5. For example,
+  `click("group_bar", 1)` selects the first member. Clicking a member in
+  another zone clears the target. Empty rows have no control.
+- `player_name` and `player_bar` click your own name or health bar in
+  **Player**. For example, `click("player_bar")` targets you. On these
+  controls and the Group controls, a right click leaves the target alone
+  and either button leaves any item on the cursor.
 - `raid_row grouped row`, `raid_row ungrouped row` or `raid_row notes row`: a raid
   row counted from 1 in that list. Show the appropriate page first; this target
   never switches tabs. Notes rows follow the current received roster order.

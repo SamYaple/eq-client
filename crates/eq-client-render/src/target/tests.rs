@@ -5328,3 +5328,391 @@ fn fallback_self_target_reserve_does_not_leak_across_identity_counts_or_death() 
     check_target_hp(&app, bar, 0.0, theme::HP);
     assert!(sent.try_recv().is_err());
 }
+
+fn health_button(app: &mut App, member: Option<u8>) -> Entity {
+    app.world_mut()
+        .spawn((health::Health(member), Interaction::None))
+        .id()
+}
+
+fn health_edge(app: &mut App, control: Entity, button: MouseButton, state: Interaction) {
+    let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    mouse.clear();
+    if state == Interaction::Pressed {
+        mouse.press(button);
+    } else {
+        mouse.release(button);
+    }
+    *app.world_mut().get_mut::<Interaction>(control).unwrap() = state;
+    app.update();
+}
+
+fn health_app(carried: bool) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    let (mut app, receiver) = if carried {
+        drop_scene(eq_client_core::options::NoSafeDrop::Ask)
+    } else {
+        let (app, receiver, ..) = target_app();
+        (app, receiver)
+    };
+    app.init_resource::<crate::clicks::LeftButton>()
+        .add_systems(PreUpdate, crate::clicks::track);
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        target_key_actor(&mut online, 9, "First", SpawnKind::Player, 21.0, None);
+        target_key_actor(&mut online, 12, "Group Pet", SpawnKind::Npc, 22.0, Some(9));
+        target_key_actor(&mut online, 13, "Own Pet", SpawnKind::Npc, 5.0, Some(7));
+        crate::online::testing::news(
+            &mut online,
+            ["FIRST", "Away"].map(|member| {
+                eq_client_core::WorldEvent::Group(eq_client_core::group::GroupUpdate::Joined {
+                    member: member.into(),
+                })
+            }),
+        );
+    }
+    (app, receiver)
+}
+
+#[test]
+fn health_clicks_select_once_on_release_and_leave_the_cursor_alone() {
+    use eq_client_core::inventory::InventorySlot;
+    for carried in [false, true] {
+        let (mut app, commands) = health_app(carried);
+        let member = health_button(&mut app, Some(0));
+        let away = health_button(&mut app, Some(1));
+        let empty = health_button(&mut app, Some(2));
+        let own = health_button(&mut app, None);
+        let cursor = |app: &App| {
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .inventory()
+                .items()
+                .get(&InventorySlot::CURSOR)
+                .cloned()
+        };
+        let original = cursor(&app);
+        assert_eq!(original.is_some(), carried);
+        for (control, expected, sent) in [
+            (member, Some(9), true),
+            (member, Some(9), false),
+            (empty, Some(9), false),
+            (own, Some(7), true),
+            (own, Some(7), false),
+            (away, None, true),
+        ] {
+            health_edge(&mut app, control, MouseButton::Left, Interaction::Pressed);
+            assert!(commands.try_recv().is_err());
+            health_edge(&mut app, control, MouseButton::Left, Interaction::Hovered);
+            if sent {
+                assert!(matches!(
+                    commands.try_recv(),
+                    Ok(ClientCommand::Target(Stamped {
+                        command: TargetCommand::Select {spawn_id, ..}, ..
+                    })) if spawn_id == expected
+                ));
+            }
+            assert_eq!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .target()
+                    .selected,
+                expected
+            );
+            assert_eq!(cursor(&app), original);
+            assert!(!app.world().resource::<crate::confirm::Asked>().busy());
+            assert!(commands.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn health_clicks_ignore_right_release_misses_and_a_replaced_member() {
+    use eq_client_core::{WorldEvent, group::GroupUpdate};
+    for carried in [false, true] {
+        let (mut app, commands) = health_app(carried);
+        let member = health_button(&mut app, Some(0));
+        let own = health_button(&mut app, None);
+        for control in [own, member] {
+            health_edge(&mut app, control, MouseButton::Right, Interaction::Pressed);
+            health_edge(&mut app, control, MouseButton::Right, Interaction::Hovered);
+            health_edge(&mut app, control, MouseButton::Left, Interaction::Pressed);
+            health_edge(&mut app, control, MouseButton::Left, Interaction::None);
+            assert!(commands.try_recv().is_err());
+        }
+        health_edge(&mut app, member, MouseButton::Left, Interaction::Pressed);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            target_key_actor(&mut online, 10, "Next", SpawnKind::Player, 20.0, None);
+            crate::online::testing::news(
+                &mut online,
+                [WorldEvent::Group(GroupUpdate::Members {
+                    leader: "Next".into(),
+                    members: vec!["Next".into()],
+                })],
+            );
+        }
+        health_edge(&mut app, member, MouseButton::Left, Interaction::Hovered);
+        assert!(commands.try_recv().is_err());
+        health_edge(&mut app, member, MouseButton::Left, Interaction::Pressed);
+        health_edge(&mut app, member, MouseButton::Left, Interaction::Hovered);
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .target()
+                .selected,
+            Some(10)
+        );
+    }
+}
+
+fn gauge_cursor(app: &mut App, at: Vec2) {
+    app.world_mut()
+        .query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .set_physical_cursor_position(Some(at.as_dvec2()));
+}
+
+fn gauge_frame(app: &mut App, member: Option<u8>, name: bool) -> (Entity, Entity) {
+    use crate::windows::{self, WindowId};
+    use eq_client_assets::{
+        sidl::{Element, Gauge},
+        ui::Area,
+    };
+    let id = if member.is_some() {
+        WindowId::Group
+    } else {
+        WindowId::Player
+    };
+    let gauge = Gauge {
+        area: Area {
+            x: 0.,
+            y: 0.,
+            width: 108.,
+            height: 30.,
+        },
+        eq_type: Some(if member.is_some() { 11 } else { 1 }),
+        look: default(),
+        fill_tint: None,
+        draw_lines_fill: false,
+        lines_fill_tint: None,
+        text_color: None,
+        text_offset: (0., 0.),
+        bar_offset: 16.,
+        bar_left: 0.,
+    };
+    let size = Vec2::new(120., 60.);
+    let frame = app
+        .world_mut()
+        .spawn((
+            id,
+            windows::Frame::default(),
+            Node {
+                left: px(100),
+                top: px(100),
+                ..default()
+            },
+            ComputedNode {
+                size,
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+            UiGlobalTransform::from(bevy::math::Affine2::from_translation(
+                Vec2::splat(100.) + size / 2.,
+            )),
+        ))
+        .id();
+    let mut commands = app.world_mut().commands();
+    windows::drag_anywhere(&mut commands, frame, id);
+    commands.entity(frame).with_children(|parent| {
+        crate::window_skins::owner(id).skin.client_controls(
+            frame,
+            parent,
+            &[("HP".into(), Element::Gauge(gauge))],
+        );
+    });
+    app.world_mut().flush();
+    app.init_resource::<windows::DragState>()
+        .add_systems(Update, windows::input.after(input));
+    let world = app.world_mut();
+    let control = world
+        .query::<(Entity, &crate::script::Named)>()
+        .iter(world)
+        .find(|(_, label)| label.0 == crate::script::ClickTarget::Health { member, name })
+        .unwrap()
+        .0;
+    (frame, control)
+}
+
+fn check_gauge_gesture(member: Option<u8>, name: bool, locked: bool, move_pointer: bool) {
+    use crate::windows::{DragState, PositionLocked};
+    let (mut app, commands) = health_app(false);
+    let (frame, control) = gauge_frame(&mut app, member, name);
+    if locked {
+        app.world_mut().entity_mut(frame).insert(PositionLocked);
+    }
+    let start = Vec2::new(130., if name { 108. } else { 122. });
+    gauge_cursor(&mut app, start);
+    health_edge(&mut app, control, MouseButton::Left, Interaction::Pressed);
+    assert!(commands.try_recv().is_err());
+    if move_pointer {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        gauge_cursor(&mut app, start + Vec2::new(20., 5.));
+        app.update();
+    }
+    let moved = move_pointer && !locked;
+    let node = app.world().get::<Node>(frame).unwrap();
+    let expected = if moved {
+        (Val::Px(120.), Val::Px(105.))
+    } else {
+        (Val::Px(100.), Val::Px(100.))
+    };
+    assert_eq!((node.left, node.top), expected);
+    assert!(commands.try_recv().is_err());
+    // The same gauge is still under the pointer after moving the window.
+    health_edge(&mut app, control, MouseButton::Left, Interaction::Hovered);
+    assert!(!app.world().resource::<DragState>().dragging());
+    let target = (!moved).then_some(if member.is_some() { 9 } else { 7 });
+    assert_eq!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .target()
+            .selected,
+        target
+    );
+    if target.is_some() {
+        assert!(
+            matches!(commands.try_recv(),Ok(ClientCommand::Target(Stamped {
+            command:TargetCommand::Select{spawn_id,..},..
+        })) if spawn_id == target)
+        );
+    }
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn health_clicks_drag_the_window_without_selecting_on_release() {
+    for member in [None, Some(0)] {
+        for name in [true, false] {
+            check_gauge_gesture(member, name, false, true);
+        }
+    }
+}
+
+#[test]
+fn health_clicks_in_place_select_with_window_dragging_enabled() {
+    for member in [None, Some(0)] {
+        for name in [true, false] {
+            check_gauge_gesture(member, name, false, false);
+        }
+    }
+}
+
+#[test]
+fn health_clicks_on_a_locked_window_select_without_moving_it() {
+    for member in [None, Some(0)] {
+        for name in [true, false] {
+            check_gauge_gesture(member, name, true, true);
+            check_gauge_gesture(member, name, true, false);
+        }
+    }
+}
+
+fn held_gauge_move(app: &mut App, at: Vec2) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear();
+    gauge_cursor(app, at);
+    app.update();
+}
+
+fn gauge_position(app: &App, frame: Entity) -> (Val, bool) {
+    (
+        app.world().get::<Node>(frame).unwrap().left,
+        app.world()
+            .get::<crate::windows::Frame>(frame)
+            .unwrap()
+            .placed(),
+    )
+}
+
+#[test]
+fn health_clicks_with_a_three_pixel_tremble_select_without_placing_the_window() {
+    for member in [None, Some(0)] {
+        for name in [true, false] {
+            let (mut app, commands) = health_app(false);
+            let (frame, control) = gauge_frame(&mut app, member, name);
+            let start = Vec2::new(130., if name { 108. } else { 122. });
+            gauge_cursor(&mut app, start);
+            health_edge(&mut app, control, MouseButton::Left, Interaction::Pressed);
+            assert_eq!(gauge_position(&app, frame), (Val::Px(100.), false));
+            held_gauge_move(&mut app, start + Vec2::X * 3.);
+            assert_eq!(gauge_position(&app, frame), (Val::Px(100.), false));
+            health_edge(&mut app, control, MouseButton::Left, Interaction::Hovered);
+            assert_eq!(gauge_position(&app, frame), (Val::Px(100.), false));
+            let expected = Some(if member.is_some() { 9 } else { 7 });
+            assert!(
+                matches!(commands.try_recv(),Ok(ClientCommand::Target(Stamped {
+                command:TargetCommand::Select{spawn_id,..},..
+            })) if spawn_id==expected)
+            );
+            assert!(commands.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn health_clicks_claim_at_six_logical_pixels_even_when_the_pointer_returns() {
+    let (mut app, commands) = health_app(false);
+    let (frame, control) = gauge_frame(&mut app, None, true);
+    let scale = 1.5;
+    let size = Vec2::new(120., 60.) * scale;
+    app.world_mut().entity_mut(frame).insert((
+        ComputedNode {
+            size,
+            inverse_scale_factor: 1. / scale,
+            ..default()
+        },
+        UiGlobalTransform::from(bevy::math::Affine2::from_translation(
+            Vec2::splat(100.) * scale + size / 2.,
+        )),
+    ));
+    let start = Vec2::new(130., 108.) * scale;
+    gauge_cursor(&mut app, start);
+    health_edge(&mut app, control, MouseButton::Left, Interaction::Pressed);
+    held_gauge_move(&mut app, start + Vec2::X * 8.);
+    assert_eq!(gauge_position(&app, frame), (Val::Px(100.), false));
+    held_gauge_move(&mut app, start + Vec2::X * 9.);
+    assert_eq!(gauge_position(&app, frame), (Val::Px(106.), true));
+    held_gauge_move(&mut app, start);
+    assert_eq!(gauge_position(&app, frame), (Val::Px(100.), true));
+    health_edge(&mut app, control, MouseButton::Left, Interaction::Hovered);
+    assert!(commands.try_recv().is_err());
+    assert_eq!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .target()
+            .selected,
+        None
+    );
+}
+
+#[test]
+fn health_clicks_leave_the_rest_of_the_frame_immediately_draggable() {
+    let (mut app, commands) = health_app(false);
+    let (frame, _) = gauge_frame(&mut app, None, true);
+    let start = Vec2::new(130., 145.);
+    gauge_cursor(&mut app, start);
+    health_edge(&mut app, frame, MouseButton::Left, Interaction::Pressed);
+    held_gauge_move(&mut app, start + Vec2::X);
+    assert_eq!(gauge_position(&app, frame), (Val::Px(101.), true));
+    health_edge(&mut app, frame, MouseButton::Left, Interaction::Hovered);
+    assert!(commands.try_recv().is_err());
+}

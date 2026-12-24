@@ -5,14 +5,12 @@ use crate::{
     clicks::LeftButton,
     theme::{self, Size},
     windows::{
-        Layouts, WindowId, logical_rect,
+        DRAG_THRESHOLD, Layouts, WindowId, logical_rect,
         pointer::{Pointer, PointerUi},
     },
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use eq_client_core::chat::ChatTab;
-
-const THRESHOLD: f32 = 6.0;
 
 #[derive(Resource, Default)]
 pub(crate) struct TabDrag {
@@ -184,7 +182,7 @@ pub(crate) fn drag_tabs(
         button.claim(press.entity);
         return;
     }
-    press.dragged |= cursor.distance(press.start) * press.inverse_scale >= THRESHOLD;
+    press.dragged |= cursor.distance(press.start) * press.inverse_scale >= DRAG_THRESHOLD;
     if press.dragged {
         button.claim(press.entity);
         let cursor_logical = cursor * press.inverse_scale;

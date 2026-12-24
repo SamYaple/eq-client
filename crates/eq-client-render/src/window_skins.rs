@@ -41,6 +41,7 @@ fn skin(id: WindowId) -> &'static dyn SkinWindow {
         WindowId::Confirmation => &crate::confirm::Skin,
         WindowId::PetInfo => &crate::pet::Skin,
         WindowId::Group => &crate::group::Skin,
+        WindowId::Player => &crate::target::health::Player,
         WindowId::Raid => &crate::raid::Skin,
         WindowId::RaidOptions => &crate::raid::colors::Skin,
         WindowId::Spellbook => &crate::spellbook::skinned::Skin,
