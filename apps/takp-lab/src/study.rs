@@ -145,7 +145,9 @@ impl Actor<'_> {
             let (command, what) = match self.dice.below(100) {
                 0..=39 => {
                     let to = self.dice.below(100) as u16;
-                    if to == from {
+                    // The server forgets a deleted spell only in its
+                    // database, so one moved there would bring it back.
+                    if to == from || self.deleted.contains(&to) {
                         continue;
                     }
                     let command = SpellbookCommand::Swap {
@@ -156,13 +158,14 @@ impl Actor<'_> {
                     };
                     (command, "moved a spell")
                 }
-                40..=49 => (
-                    SpellbookCommand::Delete {
+                40..=49 => {
+                    self.deleted.insert(from);
+                    let command = SpellbookCommand::Delete {
                         slot: from,
                         spell_id: from_spell,
-                    },
-                    "deleted a spell",
-                ),
+                    };
+                    (command, "deleted a spell")
+                }
                 50..=79 => (
                     SpellbookCommand::Memorize {
                         gem: self.dice.below(8) as u8,

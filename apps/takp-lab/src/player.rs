@@ -196,6 +196,9 @@ pub struct Player {
     usable: bool,
     /// How many times a zone let the character in.
     pub admissions: usize,
+    /// The server's last word on this character's hit points: what they are
+    /// without what gear adds, and the most they can be.
+    pub reported: Option<(i32, i32)>,
     news: Receiver<News>,
     commands: SyncSender<ClientCommand>,
     cancel: CancellationToken,
@@ -258,6 +261,7 @@ impl Player {
             went_stale: 0,
             usable: false,
             admissions: 0,
+            reported: None,
             news: receiver,
             commands,
             cancel,
@@ -306,7 +310,18 @@ impl Player {
     fn apply(&mut self, update: &WorldUpdate) {
         if let WorldUpdate::Game(WorldEvent::Entered { zone, .. }) = update {
             self.admissions += 1;
+            self.reported = None;
             self.say(&format!("entered {zone}"));
+        }
+        if let WorldUpdate::Game(WorldEvent::HitPoints {
+            spawn_id,
+            current,
+            maximum,
+            ..
+        }) = update
+            && *spawn_id == self.own()
+        {
+            self.reported = Some((*current, *maximum));
         }
         if self.loud
             && !matches!(

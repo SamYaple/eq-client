@@ -3,6 +3,7 @@
 //! shows is compared with what the server has stored.
 mod arrivals;
 mod chores;
+mod gear;
 mod goods;
 mod pairs;
 mod player;
@@ -158,6 +159,8 @@ pub struct Actor<'a> {
     table: &'a [goods::Item],
     /// The level this class learns each known spell at.
     levels: BTreeMap<u32, u8>,
+    /// Places of the book a spell was deleted from.
+    deleted: std::collections::BTreeSet<u16>,
     /// The set scenes this one plays first.
     scenes: &'static [usize],
 }
@@ -202,21 +205,24 @@ impl Actor<'_> {
                 "SELECT GROUP_CONCAT(CONCAT(slotid,':',itemid,'x',charges)) FROM character_inventory WHERE id={id}"
             ))
         );
+        // The dressers rise from the first level.
+        let level = if self.scenes.contains(&7) { 1 } else { 60 };
         // What level 60 asks for (`Client::GetEXPForLevel`), or the server
         // corrects it and disconnects the character.
-        let experience = 205_379
-            * 3
-            * match self.race {
-                2 => 1_050,
-                9 | 128 => 1_200,
-                10 => 1_150,
-                11 => 950,
-                _ => 1_000,
-            }
-            + 1_000_000;
+        let experience = i64::from(level == 60)
+            * (205_379
+                * 3
+                * match self.race {
+                    2 => 1_050,
+                    9 | 128 => 1_200,
+                    10 => 1_150,
+                    11 => 950,
+                    _ => 1_000,
+                }
+                + 1_000_000);
         // Between a banker and a merchant in North Freeport.
         sql(&format!(
-            "UPDATE character_data SET zone_id=8,x=-237,y=-43,z=4,heading=0,level=60,level2=60,\
+            "UPDATE character_data SET zone_id=8,x=-237,y=-43,z=4,heading=0,level={level},level2={level},\
              exp={experience},\
              cur_hp=2000,mana=2000,str=200,hunger_level=6000,thirst_level=6000,firstlogon=0 WHERE id={id}"
         ));
@@ -234,8 +240,13 @@ impl Actor<'_> {
         let load = goods::Load::draw(self.table, self.race, self.class, &mut self.dice);
         println!("== {} is given {} things", self.name, load.rows.len());
         load.store(id);
-        if self.scenes.contains(&3) {
+        // The whole client plays without the scenes.
+        let scenes = std::env::var_os("LAB_PREPARE").is_none();
+        if scenes && self.scenes.contains(&3) {
             taken::lay_out_kit(id);
+        }
+        if scenes && self.scenes.contains(&8) {
+            taken::fill_up(id);
         }
         self.learn();
         Ok(())
@@ -755,9 +766,12 @@ fn main() {
             faults: 0,
             table,
             levels: BTreeMap::new(),
+            deleted: std::collections::BTreeSet::new(),
             scenes: match at {
-                1..=4 => &[0, 1, 2],
-                5..=6 => &[3, 4],
+                1..=2 => &[0, 1, 2, 9],
+                3 => &[0, 1, 2],
+                4 => &[8],
+                5..=6 => &[3, 4, 7],
                 7 => &[5],
                 8 => &[6],
                 _ => &[],

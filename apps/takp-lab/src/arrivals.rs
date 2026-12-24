@@ -59,7 +59,7 @@ impl Actor<'_> {
     }
 
     /// Buys, and waits for the merchant's answer.
-    fn buy(&mut self, player: &mut Player, merchant_id: u16, slot: u32, quantity: u32) -> bool {
+    pub fn buy(&mut self, player: &mut Player, merchant_id: u16, slot: u32, quantity: u32) -> bool {
         let (own_id, stamp) = (player.own(), player.stamp());
         player.send(ClientCommand::Merchant(stamp.on(MerchantCommand::Buy {
             merchant_id,
@@ -86,7 +86,7 @@ impl Actor<'_> {
     }
 
     /// A ware of the open shop: one that stacks, or one that does not.
-    fn ware(player: &Player, stacks: bool) -> Option<u32> {
+    pub fn ware(player: &Player, stacks: bool) -> Option<u32> {
         let open = player.world.merchant()?;
         open.stock
             .iter()

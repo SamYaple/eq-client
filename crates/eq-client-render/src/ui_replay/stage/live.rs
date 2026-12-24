@@ -708,14 +708,18 @@ impl Play {
                 self.count("clicked coins");
             }
             70..=74 => {
-                if shown(self, WindowId::Merchant) {
-                    for _ in 0..1 + self.dice.below(6) {
-                        self.shop();
-                    }
-                } else {
-                    let opened = self.visit(41);
+                if self.world().merchant().is_none() {
+                    self.settle();
+                    self.close(WindowId::Bank);
+                    let opened =
+                        self.visit(41) && self.until(5.0, |play| play.world().merchant().is_some());
                     self.count(format!("went to the shop {opened}"));
                     self.frames(15);
+                }
+                for _ in 0..2 + self.dice.below(6) {
+                    if self.world().merchant().is_some() {
+                        self.shop();
+                    }
                 }
             }
             75..=77 => {
@@ -771,6 +775,15 @@ impl Play {
                 .choose(WindowId::Inventory, true);
             self.frames(3);
         }
+    }
+
+    fn close(&mut self, window: WindowId) {
+        self.stage
+            .app
+            .world_mut()
+            .resource_mut::<Shown>()
+            .choose(window, false);
+        self.frames(2);
     }
 
     /// Something in the open shop.

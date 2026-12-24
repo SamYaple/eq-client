@@ -30,9 +30,44 @@ pub fn lay_out_kit(id: &str) {
     ));
 }
 
+/// Fills every carried place that is still free.
+pub fn fill_up(id: &str) {
+    let filler = sql(
+        "SELECT id FROM items WHERE stackable=0 AND itemclass=0 AND size=0 \
+         AND maxcharges=0 AND LEFT(lore,1) NOT IN ('*','~') AND gmflag=0 AND minstatus=0 \
+         AND itemtype NOT IN (14,15) AND clickeffect<=0 AND Name<>'' ORDER BY id LIMIT 1",
+    );
+    let held = sql(&format!(
+        "SELECT ci.slotid,IF(i.itemclass=1,i.bagslots,0) FROM character_inventory ci \
+         JOIN items i ON i.id=ci.itemid WHERE ci.id={id}"
+    ));
+    let held: std::collections::BTreeMap<i32, i32> = held
+        .lines()
+        .filter_map(|line| {
+            let (slot, cells) = line.split_once('\t')?;
+            Some((slot.parse().ok()?, cells.parse().ok()?))
+        })
+        .collect();
+    let rows: Vec<String> = (22..=29)
+        .chain((22..=29).flat_map(|at| {
+            let cells = held.get(&at).copied().unwrap_or(0);
+            (0..cells).map(move |cell| 250 + (at - 22) * 10 + cell)
+        }))
+        .filter(|slot| !held.contains_key(slot))
+        .map(|slot| format!("({id},{slot},{filler},1)"))
+        .collect();
+    println!("== {} places filled with {filler}", rows.len());
+    if !rows.is_empty() {
+        sql(&format!(
+            "INSERT INTO character_inventory (id,slotid,itemid,charges) VALUES {}",
+            rows.join(",")
+        ));
+    }
+}
+
 impl Actor<'_> {
     /// Moves one thing by way of the cursor, at a hand's pace.
-    fn carry(&mut self, player: &mut Player, from: InventorySlot, to: InventorySlot) -> bool {
+    pub fn carry(&mut self, player: &mut Player, from: InventorySlot, to: InventorySlot) -> bool {
         for (from, to) in [(from, CURSOR), (CURSOR, to)] {
             if let Err(error) = player.move_item(from, to, MoveQuantity::Whole) {
                 self.tally.count(format!("scene, client: {error}"));
@@ -163,15 +198,69 @@ impl Actor<'_> {
         }
     }
 
-    /// The scenes in which the server takes something. False if the
-    /// inventory is no longer usable.
+    /// Takes several of the same from a corpse, one after the other, by way
+    /// of the cursor.
+    fn handful(&mut self, player: &mut Player, helper: &Sender<Ask>) {
+        if !self.free_hand(player) {
+            return;
+        }
+        let kind = sql("SELECT id FROM npc_types WHERE level BETWEEN 1 AND 5 \
+             AND loottable_id=0 AND race=60 AND bodytype NOT IN (10,11,33,60,65,66,67) \
+             ORDER BY id LIMIT 1");
+        let mut lines = vec![format!("#npctypespawn {kind}")];
+        lines.extend([CHIP, CHIP, CHIP].map(|chip| format!("#npcloot add {chip}")));
+        let Some(corpse_id) = ask(helper, None, lines) else {
+            self.tally.count("scene: no NPC to loot");
+            return;
+        };
+        if self.slay(player, corpse_id) && player.world.spawn(corpse_id).is_some() {
+            self.loot(player, corpse_id, Some(false));
+            self.scene(player, "looted the same by hand");
+        }
+    }
+
+    /// Buys with every place taken: the goods go onto the empty cursor.
+    fn full_hands(&mut self, player: &mut Player) {
+        let from = {
+            let items = player.world.inventory().items();
+            (22..=29)
+                .map(InventorySlot)
+                .find(|slot| items.get(slot).is_some_and(|item| item.bag_slots == 0))
+        };
+        let Some(from) = from else {
+            self.tally.count("scene: only bags");
+            return;
+        };
+        // Up and down again, so that a move has emptied the cursor.
+        if !self.carry(player, from, from) {
+            return;
+        }
+        player.rest(2.5);
+        let Some(shop) = self.open_shop(player) else {
+            return;
+        };
+        if let Some(ware) = Self::ware(player, true) {
+            self.buy(player, shop, ware, 3);
+            let held = player.world.inventory().items().contains_key(&CURSOR);
+            println!("SCENE {}: bought onto the cursor: {held}", self.name);
+            self.scene(player, "bought with every place taken");
+        }
+        Self::close_shop(player, shop);
+        self.free_hand(player);
+    }
+
+    /// The scenes in which the server takes something, and the others that
+    /// need the game master. False if the inventory is no longer usable.
     pub fn losses(&mut self, player: &mut Player, which: usize, helper: &Sender<Ask>) -> bool {
         let admissions = player.admissions;
         match which {
             3 => self.combine(player),
             4 => self.used_up(player, helper),
             5 => self.poisoned(player, helper),
-            _ => self.bleeds(player, helper),
+            6 => self.bleeds(player, helper),
+            7 => self.dressing(player, helper),
+            8 => self.full_hands(player),
+            _ => self.handful(player, helper),
         }
         if player.alive() && player.world.is_dead() {
             if let Err(error) = player.settled(admissions) {

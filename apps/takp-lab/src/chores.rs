@@ -313,7 +313,7 @@ impl Actor<'_> {
             self.tally.count("no corpse");
         }
         for corpse_id in corpses {
-            self.loot(player, corpse_id);
+            self.loot(player, corpse_id, None);
         }
     }
 
@@ -347,11 +347,12 @@ impl Actor<'_> {
             self.tally.count("the NPC left no corpse");
             return;
         }
-        self.loot(player, corpse_id);
+        self.loot(player, corpse_id, None);
     }
 
-    /// Takes what this corpse holds, item by item.
-    fn loot(&mut self, player: &mut Player, corpse_id: u16) {
+    /// Takes what this corpse holds, item by item: into the bags, to the
+    /// cursor, or now this way and now that.
+    pub fn loot(&mut self, player: &mut Player, corpse_id: u16, auto: Option<bool>) {
         for _ in 0..90 {
             if !player.alive() || !self.free_hand(player) {
                 return;
@@ -411,7 +412,7 @@ impl Actor<'_> {
                 }
                 break;
             };
-            let auto = self.dice.chance(50);
+            let auto = auto.unwrap_or_else(|| self.dice.chance(50));
             let own_id = player.own();
             let stamp = player.stamp();
             player.send(ClientCommand::Looting(stamp.on(LootCommand::Take {
