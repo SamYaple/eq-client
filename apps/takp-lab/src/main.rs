@@ -5,6 +5,7 @@ mod chores;
 mod goods;
 mod pairs;
 mod player;
+mod study;
 
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
@@ -137,6 +138,8 @@ pub struct Actor<'a> {
     tally: Tally,
     faults: usize,
     table: &'a [goods::Item],
+    /// The level this class learns each known spell at.
+    levels: BTreeMap<u32, u8>,
 }
 
 impl Actor<'_> {
@@ -198,6 +201,7 @@ impl Actor<'_> {
         let load = goods::Load::draw(self.table, self.race, self.class, &mut self.dice);
         println!("== {} is given {} things", self.name, load.rows.len());
         load.store(id);
+        self.learn();
         Ok(())
     }
 
@@ -621,6 +625,7 @@ impl Actor<'_> {
             shown_coins(&player)
         ));
         self.agrees(&mut player, "at the first login");
+        self.knows(&mut player, "at the first login");
         while Instant::now() < end {
             for _ in 0..8 + self.dice.below(25) {
                 if !player.alive() {
@@ -676,6 +681,9 @@ impl Actor<'_> {
                 self.agrees(&mut player, "after being thrown out");
                 continue;
             }
+            if self.dice.chance(12) {
+                self.study(&mut player);
+            }
             if self.dice.chance(7) {
                 self.die(&mut player, helper);
             }
@@ -689,6 +697,7 @@ impl Actor<'_> {
                     player = self.enter()?;
                 }
                 self.agrees(&mut player, "after a new login");
+                self.knows(&mut player, "after a new login");
             }
         }
         self.free_hand(&mut player);
@@ -733,6 +742,7 @@ fn main() {
             tally: Tally::default(),
             faults: 0,
             table,
+            levels: BTreeMap::new(),
         }
     };
     let told = |actor: &Actor, result: &Result<()>| {
