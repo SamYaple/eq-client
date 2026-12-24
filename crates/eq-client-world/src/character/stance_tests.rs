@@ -1,7 +1,7 @@
 //! How a character stands after what it did last, and the idle moves that
 //! relax it (0x44fa8f, 0x45010d).
 use super::remote_tests::{frame, scene_with_asset, update};
-use super::stance::{IdleBeat, RELAXED_CLIP, idle_move, stance_after};
+use super::stance::{IdleBeat, RELAXED_CLIP, idle_move, idle_speed, stance_after};
 use super::*;
 use eq_client_core::{GameDialect, SpawnKind, WorldEvent, combat::Animation};
 use eq_client_state::online::testing as session;
@@ -117,14 +117,14 @@ fn a_character_stands_by_the_clip_it_showed_last() {
 #[test]
 fn an_idle_move_may_come_every_five_seconds_of_standing_still() {
     let mut beat = IdleBeat::default();
-    let mut due = |seconds: f32, moving, ducking| beat.follow(seconds, moving, ducking);
+    let mut due = |seconds: f32, moving, held| beat.follow(seconds, moving, held);
     assert!(!due(5.0, false, false));
     assert!(due(0.1, false, false));
     assert!(!due(5.0, false, false));
     // Moving starts it over.
     assert!(!due(0.1, true, false));
     assert!(!due(4.9, false, false));
-    // Ducking only puts it off.
+    // Ducking and turning only put it off.
     assert!(!due(3.0, false, true));
     assert!(due(0.1, false, false));
 }
@@ -239,4 +239,40 @@ fn a_character_drawn_outside_a_session_holds_still() {
         eq_client_core::world::ClientWorld::default(),
     );
     assert_eq!(fighter.seconds(600.0), [STANDING_CLIP]);
+}
+
+#[test]
+fn turning_in_place_ends_an_idle_move_and_holds_the_next_off() {
+    let mut fighter = Fighter::new(model());
+    let turn = |fighter: &mut Fighter| {
+        let mut root = fighter.app.world_mut().get_mut::<Transform>(fighter.root);
+        root.as_mut().unwrap().rotate_y(0.05);
+        frame(&mut fighter.app);
+    };
+    fighter.waits_for_an_idle_move();
+    turn(&mut fighter);
+    assert_eq!(fighter.clip(), RELAXED_CLIP);
+    for _ in 0..6_000 {
+        turn(&mut fighter);
+        assert_eq!(fighter.clip(), RELAXED_CLIP);
+    }
+}
+
+#[test]
+fn the_idle_moves_of_three_creature_races_play_faster() {
+    let mut spawn = session::pet(5, 7);
+    for (kind, race, speed) in [
+        (SpawnKind::Npc, 49, 1.5),
+        (SpawnKind::Npc, 158, 1.5),
+        (SpawnKind::Npc, 196, 1.5),
+        (SpawnKind::Npc, 1, 1.0),
+        (SpawnKind::Player, 49, 1.0),
+    ] {
+        spawn.kind = kind;
+        spawn.race = race;
+        assert!(
+            (idle_speed(Some(&spawn)) - speed).abs() < f32::EPSILON,
+            "{race}"
+        );
+    }
 }

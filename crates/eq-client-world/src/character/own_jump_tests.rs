@@ -335,6 +335,20 @@ fn the_players_own_ground_clip_follows_velocity_and_forward_input() {
     }
 }
 
+/// Forward input is 0 as soon as the key is up while the body slides on
+/// (0x4a1d74), so the slide walks, and the original stands ready after it.
+/// Only a run that stops dead leaves the player relaxed.
+#[test]
+fn the_slide_after_a_run_leaves_the_player_ready() {
+    let clips = CharacterAsset::testing_animations(&["L01", "L02", "P01", "P08"]);
+    let (mut app, root) = own(clips);
+    assert_eq!(going(&mut app, root, 30.0, Forward::Run).0, "L02");
+    assert_eq!(going(&mut app, root, 4.0, Forward::None).0, "L01");
+    assert_eq!(going(&mut app, root, 1.9, Forward::None).0, "P01");
+    assert_eq!(going(&mut app, root, 30.0, Forward::Run).0, "L02");
+    assert_eq!(going(&mut app, root, 0.0, Forward::None).0, "P08");
+}
+
 /// How the other programs pick their own player's clip is unread, so there
 /// the chosen pace still does.
 #[test]

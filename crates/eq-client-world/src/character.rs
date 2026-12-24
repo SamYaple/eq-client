@@ -54,6 +54,8 @@ pub struct AnimatedCharacter {
     /// before its first pose, so a character newly drawn at its place is not
     /// taken for moving there.
     previous_position: Option<Footing>,
+    /// Which way it faced in the frame before.
+    previous_facing: Option<Quat>,
     clip: (&'static str, bool),
     /// How the pose last drawn was timed; none before its first pose, which
     /// has no pose to blend from.
@@ -585,6 +587,7 @@ fn hang(
             rate: 1.0,
             swimming_for: 0.0,
             previous_position: None,
+            previous_facing: None,
             clip: (STANDING_CLIP, false),
             last_pose: None,
             fade: None,
@@ -946,6 +949,10 @@ pub fn animate(
             step.x.hypot(step.z) / dt.max(f32::EPSILON)
         });
         character.previous_position = Some(footing);
+        let turning = character
+            .previous_facing
+            .replace(transform.rotation)
+            .is_some_and(|previous| !previous.abs_diff_eq(transform.rotation, 1e-4));
         // Another spawn moves or stands by its latest report, as the program
         // picks from the spawn's own velocity (read R38); its vertical speed
         // is the one carried since that report, as the program's motion step
@@ -1013,12 +1020,12 @@ pub fn animate(
         let mut new_gesture = character.swings.follow(news, dt, controller, |clip| {
             character.asset.clip_seconds(clip)
         });
-        if moving || posed(posture) {
+        if moving || turning || posed(posture) {
             character.swings.leaves_idle_move();
         }
         let ducking = posture == Some(eq_client_core::PostureState::Ducking);
         // The offline previews hold still, so that their pictures repeat.
-        if character.idle.follow(dt, moving, ducking)
+        if character.idle.follow(dt, moving, ducking || turning)
             && !new_gesture
             && !character.over_legs
             && !controller.newer
@@ -1026,9 +1033,8 @@ pub fn animate(
             && world.session_id().is_some()
             && !world.attack().on()
         {
-            let pet = id
-                .and_then(|id| world.spawn(id))
-                .is_some_and(|spawn| spawn.state.pet_owner.is_some_and(|owner| owner != 0));
+            let spawn = id.and_then(|id| world.spawn(id)).map(|spawn| &spawn.state);
+            let pet = spawn.is_some_and(|spawn| spawn.pet_owner.is_some_and(|owner| owner != 0));
             let stance = character.clip.0;
             let length = |clip: &str| character.asset.clip_seconds(clip);
             // The stance shows its whole clip before anything so slight
@@ -1038,7 +1044,7 @@ pub fn animate(
             if let Some(action) =
                 stance::idle_move(stance, pet, stance::roll(), has).filter(|_| whole)
             {
-                character.swings.plays(action);
+                character.swings.plays(action, stance::idle_speed(spawn));
                 new_gesture = true;
             }
         }
@@ -1648,16 +1654,16 @@ impl Swings {
     }
 
     /// Starts a motion of the character's own, such as an idle move.
-    fn plays(&mut self, action: u16) {
+    fn plays(&mut self, action: u16, speed: f32) {
         let motion = Motion {
             count: self.seen.unwrap_or_default(),
             action,
-            speed: 1.0,
+            speed,
         };
         self.latest = Some((motion, 0.0));
     }
 
-    /// Ends an idle move at once, as moving, sitting and ducking do.
+    /// Ends an idle move at once, as moving, turning, sitting and ducking do.
     fn leaves_idle_move(&mut self) {
         self.latest
             .take_if(|(motion, _)| stance::is_idle_move(motion.action));

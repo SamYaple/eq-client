@@ -1050,8 +1050,9 @@ pub fn load_character(path: &Path, model: &str) -> Result<CharacterAsset, LoadEr
 
 /// Loads a model as [`load_character`] does, reading its donor's animation
 /// tracks from the first of `donor_archives` that has them when the model's
-/// own archive has none, and the later movements it still lacks from theirs. Every archive is parsed once per `parsed` handle;
-/// donor archives that cannot be read are skipped.
+/// own archive has none, and the later movements it still lacks from theirs.
+/// Every archive is parsed once per `parsed` handle; donor archives that
+/// cannot be read are skipped.
 ///
 /// # Errors
 /// As [`load_character`], for the model's own archive only.

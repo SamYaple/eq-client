@@ -48,11 +48,12 @@ pub(super) fn stance_after(clip: &str, has: impl Fn(&str) -> bool) -> (&'static 
 pub(super) struct IdleBeat(f32);
 
 impl IdleBeat {
-    /// Carries it on by `dt` seconds. True when an idle move may come now. A
-    /// ducking character's waits until it stands.
-    pub(super) fn follow(&mut self, dt: f32, moving: bool, ducking: bool) -> bool {
+    /// Carries it on by `dt` seconds. True when an idle move may come now. One
+    /// `held` off, as while ducking or turning in place, waits for the end of
+    /// that.
+    pub(super) fn follow(&mut self, dt: f32, moving: bool, held: bool) -> bool {
         self.0 = if moving { 0.0 } else { self.0 + dt };
-        let due = self.0 > BEAT && !ducking;
+        let due = self.0 > BEAT && !held;
         if due {
             self.0 = 0.0;
         }
@@ -79,6 +80,15 @@ pub(super) fn idle_move(
         STANDING_CLIP | RELAXED_CLIP if has(from_ready) => Some(from_ready),
         _ => None,
     }
+}
+
+/// How fast a spawn's idle moves play, times their own speed: faster for the
+/// creatures of three races (0x44fa8f).
+pub(super) fn idle_speed(spawn: Option<&eq_client_core::SpawnState>) -> f32 {
+    let fast = spawn.is_some_and(|spawn| {
+        spawn.kind == eq_client_core::SpawnKind::Npc && matches!(spawn.race, 49 | 158 | 196)
+    });
+    if fast { 1.5 } else { 1.0 }
 }
 
 /// A random number from 1 to 100.

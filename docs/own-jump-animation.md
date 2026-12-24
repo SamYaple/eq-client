@@ -98,6 +98,10 @@ holds for everyone drawn, the player's own character included.
 - Ready follows a swing, a blow, a finished cast and a walk, and is how a
   character first stands. Relaxed follows a run, a jump, sitting, ducking,
   swimming, an emote and an idle move.
+- The player who lets go of a run sees their own character end ready: forward
+  input is 0 at once while the body slides on, so the slide walks (above).
+  Others mostly see it go from the run to standing, relaxed, since the report
+  of the stop usually comes after the slide.
 - Every five seconds of standing still, a character may make an idle move
   (`O01`, or `O02` from the relaxed stance), with a chance of one in four; a pet's
   is one in a hundred. So a fighter stays ready for about 17 seconds on average
@@ -105,7 +109,9 @@ holds for everyone drawn, the player's own character included.
   seconds over.
 - No one on the screen makes an idle move while the player's own auto attack is
   on, nor before the stance has shown its whole clip once.
-- Moving, sitting, ducking, a swing and a blow end an idle move at once.
+- Moving, turning in place, sitting, ducking, a swing and a blow end an idle move
+  at once. None starts during a turn.
+- The idle moves of creatures of races 49, 158 and 196 play half as fast again.
 - A model without `P08`, such as the older human woman's and the gnoll's, has the
   ready stance alone.
 
