@@ -161,12 +161,6 @@ fn take(
             Action::NextServer | Action::Cancel | Action::Quit => (),
         }
     }
-    if input.just_pressed(KeyCode::Tab) {
-        front.field = match front.field {
-            Field::Account => Field::Password,
-            Field::Password | Field::None => Field::Account,
-        };
-    }
     if input.just_pressed(KeyCode::Escape) {
         front.field = Field::None;
     }
@@ -178,12 +172,24 @@ fn take(
             front.choose((front.chosen + count - 1) % count);
         }
     }
-    if asked == Asked::Nothing
-        && (input.just_pressed(KeyCode::Enter) || input.just_pressed(KeyCode::NumpadEnter))
-    {
-        asked = Asked::Connect;
-    }
+    // Several keys can fall into one frame, and each counts where it came: a
+    // password manager may send the account, Tab, the password and Enter at
+    // once. A press that another field took back is no longer just pressed.
     for key in typing {
+        let pressed = !key.repeat && input.just_pressed(key.key_code);
+        if pressed && key.key_code == KeyCode::Tab {
+            front.field = match front.field {
+                Field::Account => Field::Password,
+                Field::Password | Field::None => Field::Account,
+            };
+            continue;
+        }
+        if pressed && matches!(key.key_code, KeyCode::Enter | KeyCode::NumpadEnter) {
+            if asked == Asked::Nothing {
+                asked = Asked::Connect;
+            }
+            break;
+        }
         let field = match front.field {
             Field::Account => &mut front.account,
             Field::Password => &mut *front.password,
@@ -384,6 +390,7 @@ pub(super) fn reopens(folder: &str) -> String {
 mod tests {
     use super::super::testing::{Fake, Heard, server};
     use super::*;
+    use bevy::input::{ButtonState, keyboard::NativeKey};
     use std::sync::{Arc, Mutex};
 
     fn app(servers: Vec<super::super::LoginServer>) -> (App, Arc<Mutex<Heard>>) {
@@ -416,38 +423,92 @@ mod tests {
         (app, heard)
     }
 
-    fn type_text(app: &mut App, text: &str) {
-        let window = app
-            .world_mut()
-            .query_filtered::<Entity, With<Window>>()
-            .single(app.world())
-            .unwrap();
-        for character in text.chars() {
-            app.world_mut().write_message(KeyboardInput {
-                key_code: KeyCode::KeyA,
-                // The window reports the space bar as a named key.
-                logical_key: if character == ' ' {
-                    Key::Space
-                } else {
-                    Key::Character(character.to_string().into())
-                },
-                state: bevy::input::ButtonState::Pressed,
-                text: Some(character.to_string().into()),
-                repeat: false,
-                window,
-            });
+    /// What the window reports as a key goes down, or repeats while held.
+    fn down(
+        key_code: KeyCode,
+        logical_key: Key,
+        text: Option<char>,
+        repeat: bool,
+    ) -> KeyboardInput {
+        KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: text.map(|text| text.to_string().into()),
+            repeat,
+            window: Entity::PLACEHOLDER,
         }
+    }
+
+    /// A key goes down and up again.
+    fn strike(app: &mut App, key: KeyboardInput) {
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.press(key.key_code);
+        input.release(key.key_code);
+        app.world_mut().write_message(key.clone());
+        app.world_mut().write_message(KeyboardInput {
+            state: ButtonState::Released,
+            text: None,
+            ..key
+        });
+    }
+
+    /// Runs a frame, after which no press is fresh.
+    fn frame(app: &mut App) {
         app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    /// Types a text within one frame, Tab and Enter among it.
+    fn type_text(app: &mut App, text: &str) {
+        for character in text.chars() {
+            let (key_code, logical_key) = match character {
+                '\t' => (KeyCode::Tab, Key::Tab),
+                '\r' => (KeyCode::Enter, Key::Enter),
+                // The window reports the space bar as a named key.
+                ' ' => (KeyCode::Space, Key::Space),
+                _ => (KeyCode::KeyA, Key::Character(character.to_string().into())),
+            };
+            strike(app, down(key_code, logical_key, Some(character), false));
+        }
+        frame(app);
     }
 
     fn press(app: &mut App, key: KeyCode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
+        let name = Key::Unidentified(NativeKey::Unidentified);
+        strike(app, down(key, name, None, false));
+        frame(app);
+    }
+
+    #[test]
+    fn the_keys_of_one_frame_count_in_the_order_they_came() {
+        // As a password manager may type them: all at once, or with the
+        // frames between them anywhere. Nothing takes what follows Enter.
+        for parts in [&["name\tse cret\rmore"][..], &["na", "me\tse c", "ret\r"]] {
+            let (mut app, heard) = app(vec![server("Example", "")]);
+            app.update();
+            for part in parts {
+                type_text(&mut app, part);
+            }
+            assert_eq!(
+                heard.lock().unwrap().connects,
+                [(0, "name".to_owned(), "se cret".to_owned())]
+            );
+        }
+        // Tab held down moves on once, and one that another field took back
+        // doesn't.
+        let (mut app, _) = app(vec![server("Example", "")]);
         app.update();
-        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        input.release(key);
-        input.clear();
+        let tab = |repeat| down(KeyCode::Tab, Key::Tab, Some('\t'), repeat);
+        strike(&mut app, tab(false));
+        app.world_mut().write_message(tab(true));
+        frame(&mut app);
+        assert_eq!(app.world().resource::<FrontEnd>().field, Field::Password);
+        app.world_mut().write_message(tab(false));
+        frame(&mut app);
+        assert_eq!(app.world().resource::<FrontEnd>().field, Field::Password);
     }
 
     #[test]

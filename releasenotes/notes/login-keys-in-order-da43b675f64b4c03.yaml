@@ -1,0 +1,2 @@
+fixes:
+  - "The login screen puts a quickly typed account and password in the right boxes, also when a password manager types them. Tab and Enter now count in the order you press them."
