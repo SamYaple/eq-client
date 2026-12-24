@@ -54,8 +54,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             theme::surface(),
         ))
         .id();
-    super::windows::passive(commands, frame);
-    super::windows::identify(commands, frame, super::windows::WindowId::Target);
+    super::windows::drag_anywhere(commands, frame, super::windows::WindowId::Target);
     commands.entity(frame).with_children(|panel| {
         theme::centered_line(
             panel,

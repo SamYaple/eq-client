@@ -126,12 +126,6 @@ where
 #[derive(Component)]
 pub(super) struct LayoutKey(WindowId);
 
-/// Gives a passive panel its window's identity, which survives HUD
-/// reconstruction and keys its saved placement.
-pub(super) fn identify(commands: &mut Commands, frame: Entity, id: WindowId) {
-    commands.entity(frame).insert((LayoutKey(id), id));
-}
-
 /// A node where the registry says this window opens.
 pub(crate) fn placed(id: WindowId, mut node: Node) -> Node {
     id.describe().placement.apply(&mut node);
@@ -400,11 +394,13 @@ impl Frame {
 
 /// Lets the player move a window by dragging anywhere on it that is not a
 /// control, as the official client's windows move. The frame keys its own
-/// placement, as its title bar did, so where it is dragged is kept.
+/// placement, as its title bar did, so where it is dragged is kept, also
+/// when the HUD is built again.
 pub(crate) fn drag_anywhere(commands: &mut Commands, frame: Entity, id: WindowId) {
     commands
         .entity(frame)
-        .insert((Button, DragHandle(frame), LayoutKey(id)));
+        .insert((Button, DragHandle(frame), LayoutKey(id), id))
+        .insert_if_new(Frame::default());
 }
 
 /// Direct placement requests for layout fixtures only.
@@ -558,19 +554,11 @@ struct ActiveDrag {
     minimized: bool,
 }
 
-/// Marks a passive panel so its entire surface can be used to move it.
-pub(super) fn passive(commands: &mut Commands, entity: Entity) {
-    commands
-        .entity(entity)
-        .insert((Frame::default(), Button, DragHandle(entity)));
-}
-
-/// Converts a passive frame to a title-bar-driven interactive window.
+/// Makes a frame this window, with a title bar to drag it by.
 pub(super) fn titled(commands: &mut Commands, entity: Entity, id: WindowId) {
-    commands.entity(entity).remove::<(Button, DragHandle)>();
-    commands.entity(entity).insert(id);
     commands
         .entity(entity)
+        .insert(id)
         .with_children(|parent| title_bar(parent, entity, id));
 }
 

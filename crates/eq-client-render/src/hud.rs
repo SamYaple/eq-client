@@ -285,7 +285,7 @@ pub(super) fn spawn(commands: &mut Commands) {
     action_bar::spawn(commands);
 
     let character = panel(commands, root, 186.0);
-    super::windows::identify(commands, character, super::windows::WindowId::Player);
+    super::windows::drag_anywhere(commands, character, super::windows::WindowId::Player);
     let name = label(commands, character, "CHARACTER", Size::Small, theme::INK);
     commands.entity(name).insert(HudLabel::Name);
     for stat in Stat::ALL {
@@ -944,10 +944,10 @@ fn panel(commands: &mut Commands, parent: Entity, width: f32) -> Entity {
                 ..default()
             },
             theme::surface(),
+            super::windows::Frame::default(),
         ))
         .id();
     commands.entity(parent).add_child(entity);
-    super::windows::passive(commands, entity);
     entity
 }
 

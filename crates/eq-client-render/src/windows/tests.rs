@@ -124,6 +124,41 @@ fn a_fixture_placement_is_clamped_and_kept_by_the_layout() {
     assert_eq!(saved.edges[..2], [px(700.0), px(40.0)]);
 }
 
+/// A window without a drag surface can't be moved, and one whose surface has
+/// another window's key forgets where it was put.
+#[test]
+fn every_window_of_the_hud_has_one_drag_surface_with_its_own_key() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .run_system_once(|mut commands: Commands| crate::hud::spawn(&mut commands))
+        .unwrap();
+    let world = app.world_mut();
+    let surfaces: Vec<_> = world
+        .query::<(&LayoutKey, &DragHandle)>()
+        .iter(world)
+        .map(|(key, handle)| (handle.0, key.0))
+        .collect();
+    let handles = world.query::<&DragHandle>().iter(world).count();
+    let frames: Vec<_> = world
+        .query_filtered::<(Entity, &WindowId), With<Frame>>()
+        .iter(world)
+        .map(|(frame, id)| (frame, *id))
+        .collect();
+    for id in [WindowId::Player, WindowId::Target, WindowId::Spells] {
+        assert!(frames.iter().any(|(_, window)| *window == id), "{id:?}");
+    }
+    assert_eq!(handles, surfaces.len(), "a surface has no key");
+    for (frame, id) in frames {
+        let keys: Vec<_> = surfaces
+            .iter()
+            .filter(|(of, _)| *of == frame)
+            .map(|(_, key)| *key)
+            .collect();
+        assert_eq!(keys, [id]);
+    }
+}
+
 #[test]
 fn a_fixture_placement_wins_over_a_rebuilt_windows_old_place() {
     let mut app = App::new();

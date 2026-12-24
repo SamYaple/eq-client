@@ -163,8 +163,7 @@ pub(crate) fn spawn_player_and_hud(
             BackgroundColor(theme::SCRIM),
         ))
         .id();
-    windows::passive(commands, status_panel);
-    windows::identify(commands, status_panel, windows::WindowId::Status);
+    windows::drag_anywhere(commands, status_panel, windows::WindowId::Status);
     hud::spawn(commands);
     player
 }
