@@ -180,18 +180,10 @@ impl Fit {
         {
             self.clear_arrangement();
         }
-        // An automatic neighbour (for example Loot beside Inventory)
-        // starts a scale change from its current place. Returning to a
-        // remembered origin still takes precedence.
+        // Returning to a remembered arrangement takes precedence.
         let arranged = self.arranged.filter(|_| self.arranged_basis == Some(basis));
-        let start =
-            if self.basis.is_some_and(|old| old.canvas == canvas) && self.settled_elsewhere(node) {
-                current
-            } else {
-                self.intent
-            };
         self.basis = Some(basis);
-        basis.fit(arranged.unwrap_or(start)).apply(node);
+        basis.fit(arranged.unwrap_or(self.intent)).apply(node);
         self.record(node);
         self.display != current
     }
@@ -240,12 +232,6 @@ impl Fit {
     /// The physical corner where this node puts the frame.
     pub fn corner(&self, node: &Node) -> Option<Vec2> {
         self.basis?.corner(Position::read(node))
-    }
-
-    /// A move at a different scale from the remembered arrangement is
-    /// temporary. It must not suppress the next skin default.
-    pub fn settled_elsewhere(&self, node: &Node) -> bool {
-        (self.arranged_basis.is_none() || self.arranged_basis == self.basis) && self.moved(node)
     }
 
     /// Whether an arrangement put the frame elsewhere than it opened.

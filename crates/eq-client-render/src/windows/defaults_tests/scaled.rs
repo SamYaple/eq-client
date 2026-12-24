@@ -496,31 +496,36 @@ fn beside_inventory(app: &mut App) -> Entity {
 }
 
 #[test]
-fn a_loot_window_arranged_beside_inventory_keeps_its_opening_when_scale_changes() {
+fn a_loot_window_arranged_beside_inventory_takes_the_default_of_a_new_scale() {
     let install = Install::new(
         "beside",
-        "[LootWnd]\nXPos1920x1200=300\nYPos1920x1200=200\n",
+        "[LootWnd]\nXPos1920x1200=300\nYPos1920x1200=200\nXPos1280x800=900\nYPos1280x800=500\n",
     );
     let (mut app, loot) = app(&install, 1.0, 100, false);
     measured_layout(&mut app, 1.0);
     let inventory = beside_inventory(&mut app);
-    for _ in 0..4 {
-        app.update();
+    let mut arranged = None;
+    for (percent, default) in [(100, [300, 200]), (150, [900, 500]), (100, [300, 200])] {
+        app.world_mut().resource_mut::<UiScale>().0 = f32::from(percent) / 100.0;
+        app.world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .set_level(eq_client_core::options::Level::UiScale, percent);
+        for _ in 0..6 {
+            app.update();
+        }
+        let [x, y] = default.map(px);
+        let saved = app.world().resource::<Layouts>().0[&WindowId::Loot];
+        assert_eq!(saved.edges, [x, y, Val::Auto, Val::Auto]);
+        assert!(!saved.placed);
+        assert_eq!(position(&app, inventory), (px(280), px(150)));
+        // The inventory lies over its place at 100% only.
+        let place = position(&app, loot);
+        assert_eq!(place == (x, y), percent == 150);
+        if percent == 100 {
+            assert_eq!(*arranged.get_or_insert(place), place);
+        }
     }
-    let original = (px(300), px(200));
-    assert_ne!(position(&app, loot), original);
-    assert_eq!(position(&app, inventory), (px(280), px(150)));
-    let before = app.world().resource::<Layouts>().0[&WindowId::Loot];
-    assert_eq!(before.edges, [original.0, original.1, Val::Auto, Val::Auto]);
-    assert!(!before.placed);
-    app.world_mut().resource_mut::<UiScale>().0 = 0.85;
-    app.world_mut()
-        .resource_mut::<crate::options::OptionsState>()
-        .options
-        .set_level(eq_client_core::options::Level::UiScale, 85);
-    app.update();
-    assert_eq!(app.world().resource::<Layouts>().0[&WindowId::Loot], before);
-    assert_ne!(position(&app, loot), original);
 }
 
 #[test]

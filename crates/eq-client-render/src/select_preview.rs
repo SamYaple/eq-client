@@ -133,6 +133,8 @@ pub(super) struct Preview {
     framed_distance: Option<f32>,
     /// The view last seen, so a change the player makes stops the turning.
     seen: Option<View>,
+    /// The world camera's pitch and distance, while the preview has the camera.
+    world_view: Option<(f32, f32)>,
     turning: bool,
 }
 
@@ -369,7 +371,8 @@ fn listed_profile(online: &OnlineState) -> Option<crate::profile_files::Characte
 
 /// Frames the camera on a character as it comes to stand, then circles the
 /// camera around it, the character keeping its facing, until the player
-/// turns or zooms the camera.
+/// turns or zooms the camera. The world's pitch and zoom come back once no
+/// character is wanted here: they are the player's choice for the world.
 pub(super) fn turn(
     time: Res<Time>,
     mut preview: ResMut<Preview>,
@@ -379,6 +382,8 @@ pub(super) fn turn(
         return;
     };
     if let Some((yaw, pitch, distance)) = preview.frame.take() {
+        let world = (camera.pitch, camera.radius);
+        preview.world_view.get_or_insert(world);
         camera.reset_view();
         // Within the orbit's own limits, so its clamps change nothing the
         // player didn't.
@@ -388,6 +393,11 @@ pub(super) fn turn(
         preview.framed_distance = Some(camera.radius);
         preview.seen = Some((camera.yaw, camera.pitch, camera.radius));
         return;
+    }
+    if preview.wanted.is_none()
+        && let Some((pitch, radius)) = preview.world_view.take()
+    {
+        (camera.pitch, camera.radius) = (pitch, radius);
     }
     if !preview.showing() {
         return;
@@ -719,6 +729,39 @@ mod tests {
         assert!((stopped - (1.0 + std::f32::consts::FRAC_PI_2)).abs() < 1e-4);
         let view = app.world().get::<OrbitCamera>(camera).unwrap();
         assert!((view.radius - 40.0).abs() < f32::EPSILON);
+    }
+
+    /// The preview's close view, and the player's zoom in it, end with it.
+    #[test]
+    fn every_login_gives_the_world_the_pitch_and_zoom_chosen_for_it() {
+        let (mut app, camera, _) = turning_app();
+        let view = |app: &App| {
+            let camera = app.world().get::<OrbitCamera>(camera).unwrap();
+            (camera.pitch, camera.radius)
+        };
+        for world in [(-0.5, 120.0), (-0.9, 60.0)] {
+            {
+                let mut orbit = app.world_mut().get_mut::<OrbitCamera>(camera).unwrap();
+                (orbit.pitch, orbit.radius) = world;
+            }
+            for (slot, distance) in [(2, 25.0), (3, 21.0)] {
+                let mut preview = app.world_mut().resource_mut::<Preview>();
+                *preview = Preview {
+                    world_view: preview.world_view,
+                    ..Preview::for_tests((0, 7, slot), distance)
+                };
+                app.update();
+                assert_eq!(view(&app), (-0.2, distance));
+                app.world_mut()
+                    .get_mut::<OrbitCamera>(camera)
+                    .unwrap()
+                    .radius = 40.0;
+                app.update();
+            }
+            app.world_mut().resource_mut::<Preview>().wanted = None;
+            app.update();
+            assert_eq!(view(&app), world);
+        }
     }
 
     #[test]

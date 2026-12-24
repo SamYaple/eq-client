@@ -3,7 +3,8 @@
 //! The windows of a login are arranged together while the loading screen
 //! hides them. From then on each keeps its place ([`Kept`]) until the player
 //! moves it or the screen, its scale or the skin changes: a window that opens
-//! looks for room between the others, and moves none of them.
+//! looks for room between the others, and moves none of them. A change of
+//! those makes the layout anew, as a login on them would ([`stays_open`]).
 use super::super::{Layer, WindowId, menu::Launcher};
 use super::{
     Frames,
@@ -50,8 +51,10 @@ pub(crate) struct Around<'w, 's> {
     /// only repeat the search.
     settled: Local<'s, Option<Measured>>,
     kept: Local<'s, BTreeMap<WindowId, Kept>>,
-    /// The screen and the skin the layout is made for.
-    made_for: Local<'s, (Vec2, String)>,
+    /// The screen, its scale and the skin the layout is made for.
+    made_for: Local<'s, (Vec2, u32, String)>,
+    /// The layout is not made yet for these.
+    remaking: Local<'s, bool>,
     skin: Option<Res<'w, crate::skin::UiSkin>>,
     covered: Option<Res<'w, super::Covered>>,
 }
@@ -61,10 +64,8 @@ pub(crate) struct Around<'w, 's> {
 struct Kept {
     /// The frame that shows there; `None` while the window is closed.
     entity: Option<Entity>,
-    /// Where it opened, and the scale it did at. Another place or scale asks
-    /// for a new arrangement.
+    /// Where it opened. Another place asks for a new arrangement.
     opening: Position,
-    inverse: f32,
     corner: Vec2,
     /// Whether that is another place than where it opened.
     moved: bool,
@@ -232,6 +233,8 @@ struct Measured {
     packs: Vec<Rect>,
     /// The loading screen hides the windows.
     covered: bool,
+    /// The whole layout is made anew, not one window opened.
+    remaking: bool,
 }
 
 /// A mover and the frame it moves, by its place in [`Measured::seen`].
@@ -267,7 +270,21 @@ impl Obstacles {
     }
 }
 
+/// Whether a window stays open between logins. The player opens any other for
+/// a while, such as Options to set the scale: a layout made anew leaves it out,
+/// so that no window stands aside for one that has closed.
+fn stays_open(id: WindowId) -> bool {
+    let window = id.describe();
+    window.layer == Layer::Hud || window.keeps_show || matches!(id, WindowId::ChatGroup(_))
+}
+
 impl Mover {
+    /// Whether the mover may not cover this window.
+    fn avoids(&self, other: &Seen, measured: &Measured) -> bool {
+        self.obstacles.includes(other)
+            && !(measured.remaking && stays_open(self.id) && !stays_open(other.id))
+    }
+
     // Preserve trigger identity/order and absence. A temporary window may
     // block a destination without becoming a reason to replace its origin.
     fn trigger_rects(&self, seen: &[Seen], launcher: Option<Rect>) -> Vec<Option<Rect>> {
@@ -336,7 +353,7 @@ impl Mover {
             .filter(|(index, (other, _))| {
                 *index != own
                     && other.id != self.id
-                    && self.obstacles.includes(other)
+                    && self.avoids(other, measured)
                     && later.iter().all(|(_, later)| later != index)
             })
             .map(|(_, (_, rect))| *rect)
@@ -441,7 +458,7 @@ fn fit_all(
     let Some((&(mover, own), later)) = left.split_first() else {
         return turns.iter().enumerate().all(|(turn, &(mover, own))| {
             turns[turn + 1..].iter().all(|&(_, index)| {
-                !mover.obstacles.includes(&measured.seen[index])
+                !mover.avoids(&measured.seen[index], measured)
                     || !overlaps(at[own], mover.padded(at[index]))
             })
         });
@@ -483,7 +500,7 @@ fn left_clear(
         } else {
             clear += 1;
         }
-        if mover.obstacles.includes(&measured.seen[index])
+        if mover.avoids(&measured.seen[index], measured)
             && overlaps(trial[own], mover.padded(trial[index]))
         {
             return None;
@@ -509,7 +526,7 @@ fn in_the_way(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> 
     let (mover, own) = turns[turn];
     turns.iter().any(|&(_, index)| {
         index != own
-            && mover.obstacles.includes(&measured.seen[index])
+            && mover.avoids(&measured.seen[index], measured)
             && overlaps(at[own], mover.padded(at[index]))
     }) || all_clear(&turns[turn..], at, measured, TRIES).is_none()
 }
@@ -623,9 +640,7 @@ fn keep_places<'a>(
             kept.entity = None;
             return true;
         };
-        !frame.placed
-            && frame.intent == Some(kept.opening)
-            && frame.inverse.to_bits() == kept.inverse.to_bits()
+        !frame.placed && frame.intent == Some(kept.opening)
     });
     // One without a place is no reason for another to leave its own.
     let nowhere = Rect {
@@ -729,22 +744,21 @@ fn pack_rects(seen: &[Seen], slots: &PackSlots, parents: &Query<&ChildOf>) -> Ve
         .collect()
 }
 
-/// Forget the places kept for another screen, skin or login.
-fn start_afresh(viewport: Vec2, around: &mut Around) {
+/// Forget the places kept for another screen, scale, skin or login.
+fn start_afresh(viewport: Vec2, seen: &[Seen], around: &mut Around) {
     let skin = around.skin.as_ref().map_or("", |skin| skin.0.as_str());
-    if around.made_for.1 != skin {
-        around.made_for.1 = skin.to_owned();
-        around.kept.clear();
-    }
+    let scale = seen
+        .first()
+        .map_or(around.made_for.1, |frame| frame.inverse.to_bits());
     // The button shows in a world only: the next one is a login of its own.
-    if around
+    let left = around
         .launchers
         .iter()
-        .all(|(node, ..)| node.display == Display::None)
-    {
-        around.kept.clear();
-    }
-    if std::mem::replace(&mut around.made_for.0, viewport) != viewport {
+        .all(|(node, ..)| node.display == Display::None);
+    let (screen, made_scale, made_skin) = &*around.made_for;
+    if left || *screen != viewport || *made_scale != scale || made_skin != skin {
+        *around.made_for = (viewport, scale, skin.to_owned());
+        *around.remaking = true;
         around.kept.clear();
     }
 }
@@ -756,7 +770,6 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
             visible_rect(node, measured, transform, inherited, visibility)
         },
     );
-    start_afresh(viewport, around);
     let mut seen = Vec::new();
     for (entity, node, measured, state, id, transform, inherited, visibility, drawn) in
         frames.iter()
@@ -793,6 +806,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         });
     }
 
+    start_afresh(viewport, &seen, around);
     let packs = pack_rects(&seen, &around.slots, &around.parents);
     let measured = Measured {
         viewport,
@@ -800,6 +814,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         launcher,
         packs,
         covered: around.covered.as_ref().is_some_and(|covered| covered.0),
+        remaking: *around.remaking,
     };
     if around.settled.as_ref() == Some(&measured) {
         return;
@@ -831,6 +846,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
     // The player sees them there from now on. Without the EQ button's place,
     // the arrangement is not done.
     if !moved && !measured.covered && measured.launcher.is_some() {
+        *around.remaking = false;
         for (mover, own) in turns {
             let frame = &seen[own];
             let Some(opening) = frame.intent else {
@@ -841,7 +857,6 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
                 Kept {
                     entity: Some(frame.entity),
                     opening,
-                    inverse: frame.inverse,
                     corner: frame.rect.min,
                     moved: frame.moved,
                 },

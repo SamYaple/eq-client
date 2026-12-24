@@ -63,7 +63,13 @@ pub(crate) fn setup_scene(
         size: 6.0,
     };
     let player_position = Vec3::new(start_x, start_y + body.feet_offset, start_z);
-    let default_radius = 120.0;
+    // A login starts as near the character as the character list shows them;
+    // the original starts nearer still, in first person.
+    let default_radius = if none {
+        eq_client_core::select_spots::DISTANCE
+    } else {
+        120.0
+    };
     let radius = settings
         .0
         .camera_distance

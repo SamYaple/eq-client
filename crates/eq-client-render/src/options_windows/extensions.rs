@@ -147,6 +147,14 @@ pub(super) fn page_client_width(
     width - insets.left - insets.right
 }
 
+/// The width inside a page's frame that its scrollbar leaves free. The bar
+/// lies over the right of the page, frame and all, while the page scrolls.
+fn clear_width(width: f32, look: Option<&eq_client_assets::sidl::FrameLook>, page: &Page) -> f32 {
+    let right = look.map_or(0.0, |look| crate::skinned::frame::insets(look).right);
+    let bar = crate::skinned::scrollbar::page_width(page);
+    page_client_width(width, look) - (bar - right).max(0.0)
+}
+
 fn nested_page<'a>(pages: &'a mut [Page], title: &str, width: f32) -> Option<(&'a mut Page, f32)> {
     for page in pages {
         if page_is(page, title) || (title == "Spell" && page.name == "SpellParticlesPage") {
@@ -183,7 +191,7 @@ pub(super) fn relocate(
             None
         }
     });
-    relocate_scale(pages, &mut controls, width);
+    relocate_scale(pages, &mut controls, (width, frame));
     for (id, e) in controls {
         if contains(pages, &id) {
             continue;
@@ -192,6 +200,7 @@ pub(super) fn relocate(
             && let Some(dest) = target_page(pages, f)
             && let Element::Button(b) = e
         {
+            let width = clear_width(width, frame, dest);
             append_button(dest, id, b, f.is_unsafe(), width);
             continue;
         }
@@ -214,7 +223,11 @@ pub(super) fn relocate(
     }
 }
 
-fn relocate_scale(pages: &mut [Page], controls: &mut Vec<Piece>, width: f32) {
+fn relocate_scale(
+    pages: &mut [Page],
+    controls: &mut Vec<Piece>,
+    (width, frame): (f32, Option<&eq_client_assets::sidl::FrameLook>),
+) {
     let Some(d) = pages.iter().position(|p| page_is(p, "Display")) else {
         return;
     };
@@ -227,6 +240,7 @@ fn relocate_scale(pages: &mut [Page], controls: &mut Vec<Piece>, width: f32) {
         controls.retain(|(id, _)| !ids.contains(&id.as_str()));
         return;
     }
+    let width = clear_width(width, frame, &pages[d]);
     begin(&mut pages[d]);
     let y = bottom(&pages[d]) + 6.0;
     let mut moved = Vec::new();

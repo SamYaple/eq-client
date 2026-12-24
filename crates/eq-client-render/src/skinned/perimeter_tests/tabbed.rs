@@ -1024,6 +1024,58 @@ fn default_size_wrapped_qol_reaches_speed(wheel_lines: Option<f32>) {
     }
 }
 
+/// The bar lies over the right of a page while the page scrolls.
+#[test]
+fn no_slider_or_value_of_the_options_pages_lies_under_the_page_scrollbar() {
+    for scale in [1.0, 1.1, 1.4] {
+        let mut tab_box = two_row_options();
+        tab_box.pages[2].title = Some("Display".into());
+        let mut app = app(scale, fixture().1);
+        crate::clicks::testing::install(&mut app);
+        app.init_resource::<Tabs>().add_systems(Update, tabs);
+        let size = Vec2::new(395.0, 432.0);
+        let (_, controls) = spawn_tab_box(&mut app, WindowId::Options, tab_box, size);
+        let mut seen = std::collections::BTreeSet::new();
+        for (_, tab) in controls {
+            crate::clicks::testing::click(&mut app, tab);
+            app.update();
+            app.update();
+            let world = app.world_mut();
+            let shown = |world: &World, entity| {
+                let area = bounds(world, entity);
+                (!area.is_empty()).then_some(area)
+            };
+            let bar = world
+                .query_filtered::<Entity, With<scrollbar::PageBar>>()
+                .iter(world)
+                .find_map(|bar| shown(world, bar))
+                .unwrap();
+            let mut levels: Vec<_> = world
+                .query::<(Entity, &SkinSlider)>()
+                .iter(world)
+                .filter_map(|(entity, slider)| Some((entity, slider.level?)))
+                .collect();
+            levels.extend(
+                world
+                    .query::<(&ChildOf, &controls::LevelValue)>()
+                    .iter(world)
+                    .map(|(parent, value)| (parent.parent(), value.0)),
+            );
+            for (entity, level) in levels {
+                let Some(area) = shown(world, entity) else {
+                    continue;
+                };
+                assert!(
+                    area.max.x <= bar.min.x,
+                    "{level:?} {scale} {area:?} {bar:?}"
+                );
+                seen.insert(level.key());
+            }
+        }
+        assert!(seen.contains("ui_scale") && seen.contains("run_boost"));
+    }
+}
+
 /// Generated controls use real page-frame insets and the measured viewport
 /// below two tab rows. Their source anchors must not escape either boundary.
 #[test]

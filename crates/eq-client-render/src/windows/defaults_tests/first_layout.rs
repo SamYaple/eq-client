@@ -400,6 +400,58 @@ fn restless(directory: &std::path::Path, screen: UVec2, percent: u16, placed: bo
     found
 }
 
+/// Where the windows of a login stand after these changes of the scale.
+fn places_after(directory: &std::path::Path, screen: UVec2, scales: &[u16]) -> Vec<Rect> {
+    let mut scene = Scene::new(directory, "default", screen, scales[0], 1.0);
+    let [group, effects, songs, status] = scene.neighbors;
+    for closed in [songs, status] {
+        scene.app.world_mut().despawn(closed);
+    }
+    let windows = OPEN.map(|id| match id {
+        WindowId::Group => group,
+        WindowId::Effects => effects,
+        WindowId::ActionsWindow => scene.actions,
+        _ => protected::add(&mut scene, id),
+    });
+    scene.settle();
+    scene.enable();
+    for _ in 0..5 {
+        scene.settle();
+    }
+    for &scale in &scales[1..] {
+        scene.scale(scale);
+        for _ in 0..5 {
+            scene.settle();
+        }
+    }
+    windows.map(|window| scene.rect(window)).to_vec()
+}
+
+/// However the player came to a scale, untouched windows stand where a login
+/// at that scale puts them.
+#[test]
+fn a_changed_scale_gives_the_places_of_a_login_at_that_scale() {
+    let mut found = Vec::new();
+    for (name, sizes, effects) in SIZES {
+        let install = install(&format!("{name}-scales"), sizes, effects, &CORNER);
+        for screen in [(1264, 720), (1920, 1080), (2560, 1600)] {
+            for scales in [&[100, 120][..], &[140, 100], &[100, 140, 100, 120]] {
+                let last = &scales[scales.len() - 1..];
+                let login = places_after(&install.0, screen.into(), last);
+                let changed = places_after(&install.0, screen.into(), scales);
+                for ((id, login), changed) in OPEN.iter().zip(login).zip(changed) {
+                    if login != changed {
+                        found.push(format!(
+                            "{name} {screen:?} {scales:?} {id:?}: {changed:?}, login {login:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{} {}", found.len(), found.join("\n"));
+}
+
 /// A window drawn a pixel larger or smaller for where it stands is not a
 /// reason to move it again.
 #[test]

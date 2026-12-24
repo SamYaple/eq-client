@@ -1142,6 +1142,86 @@ mod apart {
         }
     }
 
+    /// The player sets the scale in Options. The new layout is the one without
+    /// Options, or any other window open for a while, so nothing is left
+    /// standing aside for it.
+    #[test]
+    fn a_new_scale_or_screen_makes_the_layout_without_the_windows_open_for_a_while() {
+        let sized =
+            |x: f32, y: f32, width: f32, height: f32| Rect::new(x, y, x + width, y + height);
+        let after = |meanwhile: &[(WindowId, Rect)], scale: f32, screen: (u32, u32)| {
+            let mut world = scene(1280, 720);
+            ready_launcher(&mut world);
+            let constrain = world.register_system(constrain);
+            let viewport = Vec2::new(1280., 720.);
+            // The layout draws each on whole pixels.
+            let drawn = |world: &World, entity, viewport| {
+                let rect = projected(world, entity, viewport);
+                Rect::from_corners(rect.min.round(), rect.min.round() + rect.size())
+            };
+            let settle = |world: &mut World, open: &[Entity], viewport: Vec2| {
+                for _ in 0..12 {
+                    world.run_system(constrain).unwrap();
+                    for &entity in open {
+                        let result = drawn(world, entity, viewport);
+                        *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                            UiGlobalTransform::from_translation(result.center());
+                    }
+                }
+            };
+            let mut open = [
+                (WindowId::Player, sized(0., 0., 140., 90.)),
+                (WindowId::Actions, sized(0., 100., 100., 260.)),
+                (WindowId::Spells, sized(150., 0., 50., 290.)),
+                (WindowId::Group, sized(120., 60., 140., 200.)),
+                (WindowId::ActionsWindow, sized(180., 120., 120., 180.)),
+            ]
+            .map(|(id, rect)| frame(&mut world, id, rect, 1.))
+            .to_vec();
+            settle(&mut world, &open, viewport);
+            open.extend(
+                meanwhile
+                    .iter()
+                    .map(|&(id, rect)| frame(&mut world, id, rect, 1.)),
+            );
+            settle(&mut world, &open, viewport);
+
+            for &entity in &open {
+                let mut measured = world.get_mut::<ComputedNode>(entity).unwrap();
+                measured.size *= scale;
+                measured.unrounded_size *= scale;
+                measured.inverse_scale_factor = scale.recip();
+                let centre = drawn(&world, entity, viewport).center();
+                *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                    UiGlobalTransform::from_translation(centre);
+            }
+            let mut window = world.query::<&mut Window>();
+            window.single_mut(&mut world).unwrap().resolution = screen.into();
+            let viewport = UVec2::from(screen).as_vec2();
+            settle(&mut world, &open, viewport);
+            for closed in open.drain(5..) {
+                world.despawn(closed);
+            }
+            settle(&mut world, &open, viewport);
+            open.iter()
+                .map(|&entity| drawn(&world, entity, viewport))
+                .collect::<Vec<_>>()
+        };
+        let meanwhile = [
+            (WindowId::Options, sized(200., 0., 400., 460.)),
+            (WindowId::Bandolier, sized(100., 300., 260., 300.)),
+        ];
+        for (scale, screen) in [(1.5, (1280, 720)), (1., (1264, 700))] {
+            let alone = after(&[], scale, screen);
+            assert!(!overlaps(alone[2], alone[3]), "the group window made room");
+            assert_eq!(
+                after(&meanwhile, scale, screen),
+                alone,
+                "{scale} {screen:?}"
+            );
+        }
+    }
+
     /// Dropped on another window of a first login, one stays there with the
     /// other under it. Where the layout is made anew, the other makes room.
     #[test]

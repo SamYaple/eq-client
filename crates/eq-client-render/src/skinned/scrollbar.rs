@@ -74,6 +74,21 @@ pub(crate) fn width(look: &ScrollbarLook) -> f32 {
         .map_or(12.0, |piece| to_f32(piece.width))
 }
 
+/// How a page's own scrollbar looks: as its skin draws it, or else plain.
+pub(super) fn page_look(
+    page: &eq_client_assets::sidl::Page,
+) -> std::borrow::Cow<'_, ScrollbarLook> {
+    page.template
+        .as_ref()
+        .and_then(|template| template.scrollbar.as_ref())
+        .map_or_else(std::borrow::Cow::default, std::borrow::Cow::Borrowed)
+}
+
+/// How much of a page's right its scrollbar covers while the page scrolls.
+pub(crate) fn page_width(page: &eq_client_assets::sidl::Page) -> f32 {
+    width(&page_look(page))
+}
+
 /// Draws a scrollbar down the right of a box's inside, for the content of
 /// `scrolled`: an arrow at each end and the gutter between them, with the
 /// thumb in it.

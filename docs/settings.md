@@ -280,7 +280,10 @@ Display → Advanced uses the installed skin's layout. Actor Clip Plane hides di
 General → Font lists locally installed families. Select one and press Accept to apply it to client UI text. Choose Client default to restore the installation's usual face.
 The frame cap starts from the installed `eqclient.ini` `MaxFPS`, or 60 if absent;
 `--max-fps` overrides it, and the character's saved Options choice takes priority.
-Zero leaves pacing to vsync. `--camera-distance` sets the initial distance;
+Zero leaves pacing to vsync. `--camera-distance` sets the initial distance,
+25 at a login and 120 in the offline viewer by default. The distance and tilt
+you choose in the world stay until you close the client, also when you log in
+again;
 `--entity-distance` optionally limits model loading in EQ units.
 
 `--ui-skin <name>` selects a skin under the installation's `uifiles`, otherwise
@@ -491,8 +494,10 @@ Right-click the slider to return to 100%, or type `/uiscale 150` (any 5% step
 from 50 to 200) or `/uiscale` alone for 100% when the slider is hard to reach.
 When you resize the game or change scale, untouched windows use the skin's
 defaults for the new size, just as if you had opened them there. This also
-applies when a character loads a different scale. **Options** keeps its
-position while you adjust the scale. Saved positions and positions you set
+applies when a character loads a different scale. They make room for each
+other as they do at a login, and not for a window you opened for a while,
+such as **Options** or a bag. **Options** keeps its position while you adjust
+the scale. Saved positions and positions you set
 by dragging or scripting stay yours. If a window has to move to fit, it
 returns to its chosen position when there is room again.
 

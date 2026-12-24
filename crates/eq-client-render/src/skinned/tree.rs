@@ -854,13 +854,8 @@ fn tabbed_pages(
         viewport.with_children(|viewport| {
             tabbed_page_contents(viewport, art, tabs, page, area, &within);
             if wrapping {
-                let fallback = eq_client_assets::sidl::ScrollbarLook::default();
-                let look = page
-                    .template
-                    .as_ref()
-                    .and_then(|template| template.scrollbar.as_ref())
-                    .unwrap_or(&fallback);
-                scrollbar::page(viewport, art, look, &area, context.owner.id);
+                let look = scrollbar::page_look(page);
+                scrollbar::page(viewport, art, &look, &area, context.owner.id);
             }
         });
     }

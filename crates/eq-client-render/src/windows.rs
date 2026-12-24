@@ -349,13 +349,12 @@ impl Frame {
     }
 
     /// Notes the screen and the canvas the skin's defaults are read for.
-    /// Whether an untouched window takes its default again: always on another
-    /// screen size, and on another scale only where it is at its default.
+    /// Whether an untouched window takes its default again, on another screen
+    /// size or scale. The windows then make room for each other as at a login.
     pub(crate) fn takes_default_again(
         &mut self,
         id: WindowId,
         [screen, canvas]: [Option<UVec2>; 2],
-        node: &Node,
     ) -> bool {
         let (Some(screen), Some(canvas)) = (screen, canvas) else {
             return false;
@@ -366,15 +365,7 @@ impl Frame {
         // Options hosts the slider. Keep its opening position during scale
         // edits; a newly opened frame uses the current logical viewport.
         let rescaled = old_canvas != canvas && id != WindowId::Options;
-        !self.placed() && (old_screen != screen || rescaled && self.at_default_position(node))
-    }
-
-    /// Windows arranged beside others are no longer at their skin defaults.
-    /// A temporary clamp to the visible area alone is not an arrangement.
-    fn at_default_position(&self, node: &Node) -> bool {
-        self.position_fit
-            .as_ref()
-            .is_none_or(|fit| !fit.settled_elsewhere(node))
+        !self.placed() && (old_screen != screen || rescaled)
     }
 
     pub(crate) fn refresh_position_fit(&mut self, node: &Node) {

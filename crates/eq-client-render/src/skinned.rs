@@ -608,8 +608,7 @@ pub(crate) fn apply(
         let form = owner
             .skin
             .form(online.as_deref().map(crate::online::OnlineState::world));
-        let default_again =
-            state.takes_default_again(*id, [viewport.screen, viewport.size(*id)], &node);
+        let default_again = state.takes_default_again(*id, [viewport.screen, viewport.size(*id)]);
         if drawn.is_some_and(|drawn| drawn.0 == from && drawn.1 == places)
             && mode.and_then(|mode| mode.0) == form
         {

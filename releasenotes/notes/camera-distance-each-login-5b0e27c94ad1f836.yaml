@@ -1,0 +1,2 @@
+fixes:
+  - "The camera now starts at the same distance at every login. When you log in again, it keeps the distance and tilt you last had in the world, and not those of the character list."
