@@ -1,0 +1,519 @@
+//! One character: the library's session on its own thread, and the client's
+//! own world fed with its news, as the window feeds it.
+use anyhow::{Context, Result, bail};
+use eq_client_core::{
+    ClientCommand, OutboundChat, WorldEvent, WorldUpdate,
+    creation::NewCharacter,
+    exchange::PlayerTrade,
+    inventory::{InventoryActor, InventoryCommand, InventoryItem, InventoryMove, InventorySlot},
+    money::CoinPlace,
+    stamp::Stamp,
+    world::{ClientWorld, Link, NoSpells},
+};
+use eq_network::client::{
+    CancellationToken, Client, ClientConfig, ClientEvent, ClientIdentity, ConnectionStage,
+    ConnectionState, RecordEvent, RunOptions, ServerProtocol,
+};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fs::File,
+    io::Write,
+    sync::{
+        LazyLock,
+        mpsc::{Receiver, SyncSender, channel, sync_channel},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// Seconds since the lab began.
+pub fn clock() -> f32 {
+    BEGAN.elapsed().as_secs_f32()
+}
+
+/// Asks the server's database.
+pub fn sql(query: &str) -> String {
+    let out = std::process::Command::new("mariadb")
+        .args([
+            "-h127.0.0.1",
+            "-upeq",
+            "-ppeqpass",
+            "peq",
+            "-N",
+            "-B",
+            "-e",
+            query,
+        ])
+        .output();
+    match out {
+        Ok(out) => {
+            let error = String::from_utf8_lossy(&out.stderr);
+            if !error.trim().is_empty() {
+                println!("   sql error: {} for {query}", error.trim());
+            }
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        }
+        Err(error) => format!("no mariadb: {error}"),
+    }
+}
+
+/// Numbers that look random and come back with the same seed.
+pub struct Dice(pub u64);
+
+impl Dice {
+    pub fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+    }
+    pub fn roll(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 16
+    }
+    pub fn below(&mut self, most: usize) -> usize {
+        (self.roll() % most.max(1) as u64) as usize
+    }
+    pub fn pick<'a, T>(&mut self, from: &'a [T]) -> Option<&'a T> {
+        if from.is_empty() {
+            None
+        } else {
+            let at = self.below(from.len());
+            from.get(at)
+        }
+    }
+    pub fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+enum News {
+    World(WorldUpdate),
+    Chat(String),
+    Gap(String),
+    Ended(String),
+}
+
+pub fn short(event: &impl std::fmt::Debug, most: usize) -> String {
+    let text = format!("{event:?}");
+    if text.len() <= most {
+        return text;
+    }
+    let end = (0..=most)
+        .rev()
+        .find(|at| text.is_char_boundary(*at))
+        .unwrap_or(0);
+    format!("{} … ({} characters)", &text[..end], text.len())
+}
+
+fn stage(stage: ConnectionStage) -> Link {
+    match stage {
+        ConnectionStage::Ready => Link::Connected,
+        ConnectionStage::ConnectingZone
+        | ConnectionStage::LoadingCharacter
+        | ConnectionStage::EnteringWorld
+        | ConnectionStage::Recording => Link::Entering,
+        _ => Link::LoggingIn,
+    }
+}
+
+fn news(event: ClientEvent) -> Option<News> {
+    Some(match event {
+        ClientEvent::World(WorldEvent::SpellTable(_)) => return None,
+        ClientEvent::World(event) => News::World(WorldUpdate::Game(event)),
+        ClientEvent::Status(status) => News::World(WorldUpdate::Connection(match status.state {
+            ConnectionState::Connected => Link::Connected,
+            ConnectionState::Zoning => Link::Zoning,
+            ConnectionState::Disconnected => return None,
+            ConnectionState::Stopped => Link::Ended,
+            _ => Link::LoggingIn,
+        })),
+        ClientEvent::Progress(now) => News::World(WorldUpdate::Connection(stage(now))),
+        ClientEvent::Record(record) => match record.event {
+            RecordEvent::Chat(event) => News::Chat(format!(
+                "{:?} from {:?} string {:?} {:?}: {:?}",
+                event.channel_name,
+                event.sender,
+                event.string_id,
+                event.arguments,
+                event.message.map(|message| message.text)
+            )),
+            _ => return None,
+        },
+        ClientEvent::Gap(gap) => News::Gap(short(&*gap, 420)),
+        _ => return None,
+    })
+}
+
+pub struct Player {
+    pub name: String,
+    pub world: ClientWorld,
+    /// Lines of chat since they were last taken.
+    pub chat: Vec<String>,
+    /// What this character asked lately, for a report.
+    pub asked: VecDeque<String>,
+    /// Refusals of the library's own.
+    pub refusals: usize,
+    /// How the session ended, once it has.
+    pub ended: Option<String>,
+    /// Tell every update on the screen.
+    pub loud: bool,
+    /// How many times a zone let the character in.
+    pub admissions: usize,
+    news: Receiver<News>,
+    commands: SyncSender<ClientCommand>,
+    cancel: CancellationToken,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Player {
+    pub fn login(account: &str, name: &str) -> Result<Self> {
+        let mut config = ClientConfig::for_protocol(
+            ServerProtocol::Takp,
+            account,
+            "labpassword",
+            "TAKP Lab Server",
+            "",
+        );
+        config.host = "127.0.0.1".into();
+        config.port = 6000;
+        config.local_only = true;
+        let client = Client::new(config, ClientIdentity::new("LAB", "lab"))?;
+        let (commands, inbox) = sync_channel(32);
+        let (sender, receiver) = channel();
+        let cancel = CancellationToken::default();
+        let mut options = RunOptions::default();
+        options.reconnect = false;
+        let worker = {
+            let (cancel, name) = (cancel.clone(), name.to_owned());
+            std::thread::spawn(move || {
+                let mut file = File::options()
+                    .create(true)
+                    .append(true)
+                    .open(format!("events-{name}.txt"))
+                    .ok();
+                let result = client.run_with_commands(&cancel, options, &inbox, |event| {
+                    if let Some(file) = &mut file {
+                        let _ = writeln!(file, "[{:8.3}] {event:?}", clock());
+                    }
+                    if let Some(news) = news(event) {
+                        let _ = sender.send(news);
+                    }
+                    Ok(())
+                });
+                let _ = sender.send(News::Ended(format!("{result:?}")));
+            })
+        };
+        Ok(Self {
+            name: name.to_owned(),
+            world: ClientWorld::default(),
+            chat: Vec::new(),
+            asked: VecDeque::new(),
+            refusals: 0,
+            ended: None,
+            loud: false,
+            admissions: 0,
+            news: receiver,
+            commands,
+            cancel,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn say(&self, text: &str) {
+        println!("[{:8.3} {}] {text}", clock(), self.name);
+    }
+
+    /// Takes everything the session has said so far.
+    pub fn pump(&mut self) {
+        while let Ok(news) = self.news.try_recv() {
+            match news {
+                News::World(update) => self.apply(&update),
+                News::Chat(line) => {
+                    self.say(&format!("chat: {line}"));
+                    self.chat.push(line);
+                }
+                News::Gap(gap) => {
+                    // What the open pull request reads, and what is known.
+                    if !["OP_GroundSpawn", "OP_Stamina", "World short name"]
+                        .iter()
+                        .any(|known| gap.contains(known))
+                    {
+                        self.say(&format!("gap: {gap}"));
+                    }
+                }
+                News::Ended(result) => {
+                    self.say(&format!("SESSION ENDED: {result}"));
+                    self.ended = Some(result);
+                }
+            }
+        }
+        self.world.tick(Instant::now(), &NoSpells);
+    }
+
+    fn apply(&mut self, update: &WorldUpdate) {
+        if let WorldUpdate::Game(WorldEvent::Entered { zone, .. }) = update {
+            self.admissions += 1;
+            self.say(&format!("entered {zone}"));
+        }
+        if self.loud
+            && !matches!(
+                update,
+                WorldUpdate::Game(WorldEvent::Position { .. } | WorldEvent::Spawns(_))
+            )
+        {
+            self.say(&short(update, 300));
+        }
+        let changes = self.world.apply(update, Instant::now(), &NoSpells);
+        for notice in &changes.notices {
+            let text = short(notice, 300);
+            if !text.starts_with("Connection") && !text.starts_with("OtherCastBegan") {
+                self.say(&format!("notice: {text}"));
+            }
+        }
+        for reply in &changes.replies {
+            let text = short(reply, 300);
+            if text.contains("error: Some") || text.contains("Refused") {
+                self.refusals += 1;
+                self.say(&format!("reply: {text}"));
+            }
+        }
+    }
+
+    /// Runs until `pick` finds something, the session ends or time is up.
+    pub fn until<T>(
+        &mut self,
+        what: &str,
+        seconds: f32,
+        mut pick: impl FnMut(&mut Self) -> Option<T>,
+    ) -> Option<T> {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        loop {
+            self.pump();
+            if let Some(found) = pick(self) {
+                return Some(found);
+            }
+            if self.ended.is_some() || Instant::now() >= end {
+                if !what.is_empty() {
+                    self.say(&format!("!! never came: {what}"));
+                }
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
+
+    pub fn rest(&mut self, seconds: f32) {
+        self.until("", seconds, |_| None::<()>);
+    }
+
+    pub fn alive(&self) -> bool {
+        self.ended.is_none()
+    }
+
+    pub fn session(&self) -> u64 {
+        self.world.session_id().unwrap_or(0)
+    }
+
+    pub fn own(&self) -> u16 {
+        self.world.player().map_or(0, |player| player.spawn_id)
+    }
+
+    pub fn stamp(&self) -> Stamp {
+        Stamp::now(self.session())
+    }
+
+    pub fn note(&mut self, text: String) {
+        if self.asked.len() == 24 {
+            self.asked.pop_front();
+        }
+        self.asked.push_back(format!("[{:8.3}] {text}", clock()));
+    }
+
+    pub fn send(&mut self, command: ClientCommand) {
+        self.note(short(&command, 200));
+        if let Err(error) = self.commands.try_send(command) {
+            self.say(&format!("!! not taken: {error}"));
+        }
+    }
+
+    pub fn speak(&mut self, line: &str) {
+        self.send(ClientCommand::SendChat(OutboundChat::Say(line.into())));
+    }
+
+    /// Waits for the character list and enters with this player's name,
+    /// creating it first if `create` says how. `entering` false stops there.
+    pub fn select(&mut self, create: Option<NewCharacter>, entering: bool) -> Result<()> {
+        let name = self.name.clone();
+        let list = |player: &mut Self| {
+            player.world.characters().map(|list| {
+                (
+                    list.selection_id,
+                    list.characters
+                        .iter()
+                        .find(|one| one.name == name)
+                        .map(|one| one.slot),
+                )
+            })
+        };
+        let (mut selection, mut slot) = self
+            .until("the character list", 40.0, list)
+            .context("no character list")?;
+        if slot.is_none() {
+            let Some(character) = create else {
+                bail!("{name} is not on the list");
+            };
+            self.send(ClientCommand::CreateCharacter {
+                selection_id: selection,
+                character,
+            });
+            (selection, slot) = self
+                .until("the new character", 40.0, |player| {
+                    list(player).filter(|(_, slot)| slot.is_some())
+                })
+                .context("not created")?;
+        }
+        if !entering {
+            return Ok(());
+        }
+        let before = self.admissions;
+        self.send(ClientCommand::SelectCharacter {
+            selection_id: selection,
+            slot: slot.context("no slot")?,
+            player_trade: PlayerTrade::Everyone,
+        });
+        self.settled(before)
+    }
+
+    /// Waits until a zone after admission number `before` has let the
+    /// character in and told what they carry.
+    pub fn settled(&mut self, before: usize) -> Result<()> {
+        self.until("the zone", 90.0, |player| {
+            (player.admissions > before
+                && player.world.in_world()
+                && player.world.inventory().received())
+            .then_some(())
+        })
+        .context("not in the zone")?;
+        self.rest(1.0);
+        Ok(())
+    }
+
+    pub fn camp(&mut self) {
+        let stamp = self.stamp();
+        self.send(ClientCommand::Leave(
+            stamp.on(eq_client_core::LeaveCommand::Camp),
+        ));
+        let session = self.session();
+        self.until("the end of camping", 60.0, |player| {
+            (player.world.session_id() != Some(session) && player.world.characters().is_some())
+                .then_some(())
+        });
+    }
+
+    pub fn stop(mut self) {
+        self.cancel.cancel();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+
+    // What the client's windows do.
+
+    pub fn actor(&self) -> Option<InventoryActor> {
+        let player = self.world.player()?;
+        let exchange = self.world.exchange();
+        Some(InventoryActor {
+            bank_access: self.world.banker_in_reach().is_some(),
+            deity: player.deity,
+            dual_wield: player
+                .skills
+                .as_ref()
+                .and_then(|skills| skills.get(22))
+                .copied(),
+            class: player.class,
+            race: player.race,
+            level: player.level,
+            trade_slots: exchange.map_or(0, eq_client_core::world::Exchange::trade_slots),
+            trade_no_drop: exchange
+                .is_none_or(|exchange| exchange.partner == eq_client_core::exchange::Partner::Npc),
+            world_container: self.world.container().is_some(),
+        })
+    }
+
+    /// Asks for an item move as a click does; what the client itself refuses
+    /// comes back as an error and goes nowhere.
+    pub fn move_item(
+        &mut self,
+        from: InventorySlot,
+        to: InventorySlot,
+        quantity: eq_client_core::inventory::MoveQuantity,
+    ) -> Result<()> {
+        let actor = self.actor().context("no player")?;
+        let request = self.stamp().on(InventoryMove {
+            revision: self.world.inventory().revision(),
+            sequence: None,
+            from,
+            to,
+            quantity,
+        });
+        let commands = self.commands.clone();
+        self.world
+            .queue_inventory_move(request, actor, |_, request| {
+                commands.try_send(ClientCommand::Inventory(
+                    request.clone().map(InventoryCommand::Move),
+                ))?;
+                Ok(())
+            })?;
+        let text = format!("move {} -> {} {quantity:?}", from.0, to.0);
+        self.note(text);
+        Ok(())
+    }
+
+    /// Everything the character owns, as the client shows it.
+    pub fn holdings(&self) -> BTreeMap<String, String> {
+        let mut all = BTreeMap::new();
+        let inventory = self.world.inventory();
+        let told = |item: &InventoryItem| {
+            format!(
+                "{} {} x{:?} charges {} bag {}",
+                item.details.id, item.details.name, item.stack_count, item.charges, item.bag_slots
+            )
+        };
+        for (slot, item) in inventory.items() {
+            all.insert(format!("slot {:05}", slot.0), told(item));
+        }
+        for (at, group) in inventory.queued().enumerate() {
+            for item in group {
+                all.insert(format!("queued {at} {}", item.slot.0), told(item));
+            }
+        }
+        for place in [CoinPlace::Purse, CoinPlace::Bank, CoinPlace::Cursor] {
+            all.insert(
+                format!("coins {place:?}"),
+                format!("{:?}", self.world.coins_in(place)),
+            );
+        }
+        all
+    }
+}
+
+/// Tells what differs between what the client believed and what the server
+/// says; true when nothing does.
+pub fn same(
+    who: &str,
+    believed: &BTreeMap<String, String>,
+    said: &BTreeMap<String, String>,
+) -> bool {
+    let mut same = true;
+    let keys: std::collections::BTreeSet<_> = believed.keys().chain(said.keys()).collect();
+    for key in keys {
+        let (one, other) = (believed.get(key), said.get(key));
+        if one != other {
+            same = false;
+            println!("   DIFFERS {who} {key}: client {one:?}, server {other:?}");
+        }
+    }
+    same
+}

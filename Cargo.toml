@@ -2,6 +2,7 @@
 members = [
   "apps/eq-client",
   "apps/eq-visual-check",
+  "apps/takp-lab",
   "crates/eq-client-assets",
   "crates/eq-client-axes",
   "crates/eq-client-crash",

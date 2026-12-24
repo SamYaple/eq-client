@@ -1,0 +1,110 @@
+# Only for a branch of this name in a fork: a private TAKP server on this
+# machine, cut off from every network, played by the client's own state and session.
+name: TAKP lab
+on:
+  push:
+    branches: [takp-lab]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    container:
+      image: rust:1.99-bookworm
+      options: --privileged
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    env:
+      SERVER: c905527b09e5681e77b209fadaf12531e13e7cde
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: The driver
+        run: |
+          cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
+          test -x target/release/takp-lab
+      - name: The server's sources
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: EQMacEmu/Server
+          ref: c905527b09e5681e77b209fadaf12531e13e7cde
+          path: takp
+          persist-credentials: false
+      - name: Packages
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            cmake ninja-build libboost-dev liblua5.1-0-dev libluabind-dev libsodium-dev uuid-dev libssl-dev \
+            libmariadb-dev mariadb-server mariadb-client unzip iproute2 procps libperl-dev libjson-perl libio-stringy-perl > /tmp/apt.txt 2>&1
+          echo "apt: $?"; tail -3 /tmp/apt.txt
+      - name: Built server
+        id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: takp-bin
+          key: takp-c905527b-bookworm-1
+      - name: Build the server
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build takp-bin && cd build
+          cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g1 -DNDEBUG -w" -DCMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG -w" ../takp > cmake.txt 2>&1
+          echo "cmake: $?"; grep -E "FOUND|MISSING|Error|error" cmake.txt | head -30
+          date -u +%H:%M:%S
+          ninja -k 20 > ninja.txt 2>&1; echo "ninja: $?"; date -u +%H:%M:%S
+          grep -nE "error|FAILED" ninja.txt | head -40; tail -3 ninja.txt
+          find . -path ./CMakeFiles -prune -o -type f -perm -u+x -size +100k -print | grep "/bin/" | xargs -I{} cp {} ../takp-bin/
+          ls -la ../takp-bin
+          test -x ../takp-bin/zone && test -x ../takp-bin/world && test -x ../takp-bin/loginserver
+      - name: Keep the built server
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: takp-bin
+          key: takp-c905527b-bookworm-1
+      - name: The database
+        run: |
+          mkdir -p /tmp/dump && cd /tmp/dump
+          tar xzf "$GITHUB_WORKSPACE"/takp/utils/sql/database_full/alkabor_2026-11-18-04_06.tar.gz && find . -name '*.sql' | xargs ls -la
+          mkdir -p /run/mysqld && chown mysql:mysql /run/mysqld
+          service mariadb start; sleep 3
+          mariadb -e "CREATE DATABASE peq; CREATE USER 'peq'@'127.0.0.1' IDENTIFIED BY 'peqpass'; CREATE USER 'peq'@'localhost' IDENTIFIED BY 'peqpass'; GRANT ALL ON *.* TO 'peq'@'127.0.0.1'; GRANT ALL ON *.* TO 'peq'@'localhost';"
+          date -u +%H:%M:%S
+          for kind in alkabor data_tables login_tables player_tables; do
+            for f in $(find . -name "${kind}_*.sql"); do echo "$f"; mariadb peq < "$f"; echo "$?"; done
+          done
+          date -u +%H:%M:%S
+          mariadb peq -e "alter table tblLoginServerAccounts alter column creationIP set default '127.0.0.1'; alter table tblLoginServerAccounts alter column ForumName set default 'none';"
+          # Columns the sources know and the dump does not have yet; and more of the server's log.
+          mariadb peq -e "alter table player_event_log_settings add column etl_enabled tinyint not null default 0; alter table player_event_logs add column etl_table_id bigint not null default 0; replace into logsys_categories (log_category_id, log_category_description, log_to_console) values (13,'Inventory',1),(29,'Trading',1),(77,'Cheat',1);"
+          mariadb peq -e "show tables like 'logsys%'; select * from logsys_categories where log_to_file > 0 or log_to_console > 0; select * from launcher; select count(*) zones from zone; select rule_name, rule_value from rule_values where rule_name like '%PerIP%' or rule_name like '%Checksum%' or rule_name like 'World:%';"
+          mariadb-admin shutdown; sleep 2
+      - name: Play
+        run: |
+          mkdir -p /srv/lab && cd /srv/lab
+          cp "$GITHUB_WORKSPACE"/takp-bin/* .
+          cp "$GITHUB_WORKSPACE"/takp/loginserver/login_util/*.conf "$GITHUB_WORKSPACE"/takp/utils/patches/*.conf .
+          cp "$GITHUB_WORKSPACE"/takp/.devcontainer/base/login.json .
+          sed -e 's#New Devbox#TAKP Lab#; s#/src/.devcontainer/bin/zone#/srv/lab/zone#' "$GITHUB_WORKSPACE"/takp/.devcontainer/base/eqemu_config.json > eqemu_config.json
+          cp "$GITHUB_WORKSPACE"/target/release/takp-lab .
+          git clone -q --depth 1 https://github.com/EQMacEmu/quests.git quests
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/EQMacEmu/Maps.git Maps
+          git -C Maps sparse-checkout set --no-cone '/qeynos*' '/qcat*' '/freport*' '/ecommons*' '/nro*' '/arena*' '/bazaar*' '/poknowledge*' '/nexus*'
+          ls Maps | wc -l
+          cp "$GITHUB_WORKSPACE"/.github/takp-lab/run.sh .
+          LAB_SECONDS=420 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
+          exit 0
+      - name: What the server said
+        if: always()
+        run: |
+          cd /srv/lab
+          ls -la logs logs/* | head -60
+          for f in logs/out-*.txt; do echo "=== $f"; grep -vE "^\s*$" "$f" | tail -n 25 | cut -c1-260; done
+          echo "=== what the zones said of inventories"
+          cat logs/out-zone*.txt | grep -aE "Inventory|Trading|Cheat|hack|Kick" | grep -v "^$" | tail -n 400 | cut -c1-300
+          exit 0

@@ -1,0 +1,14 @@
+[package]
+name = "takp-lab"
+description = "Plays a private TAKP server; for a check in one fork only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+eq-client-core.workspace = true
+eq-network.workspace = true
