@@ -5,7 +5,8 @@
 //! The program has no fighting state. What a character did last decides how
 //! it stands: ready after a swing, relaxed after an idle move. Every five
 //! seconds a still one may make an idle move, but none does while the
-//! player's own auto attack is on.
+//! player's own auto attack is on. Ours does have one: for ten seconds after
+//! a swing a character stands ready (labelled departure `ready-after-swing`).
 use super::STANDING_CLIP;
 use std::hash::{BuildHasher, Hasher};
 
@@ -16,6 +17,10 @@ pub(super) const RELAXED_CLIP: &str = "P08";
 /// How often a still character may make an idle move, in seconds
 /// (0x44fc26: more than 5,000 ms).
 const BEAT: f32 = 5.0;
+
+/// How long after its last swing a character stands ready whatever else it
+/// does, in seconds.
+const READY_AFTER_SWING: f32 = 10.0;
 
 /// The idle moves from the ready stance and from the relaxed one, by the
 /// program's animation numbers.
@@ -35,29 +40,44 @@ fn ready_after(clip: &str) -> bool {
     ) || clip.starts_with(['C', 'D'])
 }
 
-/// The stance a character takes after the clip it showed; the ready one for
-/// a model without the other.
-pub(super) fn stance_after(clip: &str, has: impl Fn(&str) -> bool) -> (&'static str, bool) {
-    let relaxed = !ready_after(clip) && has(RELAXED_CLIP);
-    (if relaxed { RELAXED_CLIP } else { STANDING_CLIP }, false)
+/// When a character may relax.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Calm {
+    /// The seconds since it last moved or last might have made an idle move.
+    /// Nothing else starts them over: not a swing, a blow or a cast.
+    still: f32,
+    /// The seconds its last swing still keeps it ready.
+    ready: f32,
 }
 
-/// The seconds since a character last moved or last might have made an idle
-/// move. Nothing else starts it over: not a swing, a blow or a cast.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct IdleBeat(f32);
-
-impl IdleBeat {
-    /// Carries it on by `dt` seconds. True when an idle move may come now. One
-    /// `held` off, as while ducking or turning in place, waits for the end of
-    /// that.
-    pub(super) fn follow(&mut self, dt: f32, moving: bool, held: bool) -> bool {
-        self.0 = if moving { 0.0 } else { self.0 + dt };
-        let due = self.0 > BEAT && !held;
+impl Calm {
+    /// Carries it on by `dt` seconds, in which the character may have `swung`.
+    /// True when an idle move may come now. One `held` off, as while ducking
+    /// or turning in place, waits for the end of that, as it does for the end
+    /// of a swing's ten seconds.
+    pub(super) fn follow(&mut self, dt: f32, moving: bool, held: bool, swung: bool) -> bool {
+        self.ready = if swung {
+            READY_AFTER_SWING
+        } else {
+            (self.ready - dt).max(0.0)
+        };
+        self.still = if moving { 0.0 } else { self.still + dt };
+        let due = self.still > BEAT && !held && self.ready == 0.0;
         if due {
-            self.0 = 0.0;
+            self.still = 0.0;
         }
         due
+    }
+
+    /// The stance the character takes after the clip it showed; the ready one
+    /// for a model without the other.
+    pub(super) fn stance_after(
+        self,
+        clip: &str,
+        has: impl Fn(&str) -> bool,
+    ) -> (&'static str, bool) {
+        let relaxed = self.ready == 0.0 && !ready_after(clip) && has(RELAXED_CLIP);
+        (if relaxed { RELAXED_CLIP } else { STANDING_CLIP }, false)
     }
 }
 

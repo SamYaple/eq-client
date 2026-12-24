@@ -67,7 +67,7 @@ pub struct AnimatedCharacter {
     /// drawn at, running back towards the clip's start. See [`rising`].
     rise: Option<f32>,
     /// When it may next make an idle move.
-    idle: stance::IdleBeat,
+    calm: stance::Calm,
     /// The swings the server sent for the spawn drawn.
     swings: Swings,
     /// Whether the latest of them moves the upper body alone, over legs that
@@ -592,7 +592,7 @@ fn hang(
             last_pose: None,
             fade: None,
             rise: None,
-            idle: stance::IdleBeat::default(),
+            calm: stance::Calm::default(),
             swings: Swings::default(),
             over_legs: false,
             arms: Arms::default(),
@@ -829,8 +829,14 @@ impl Controller {
     /// Whether the older controller keeps this motion, refused while another
     /// holds, for when the spawn next stands idle.
     fn keeps(self, action: u16) -> bool {
-        !self.newer && matches!(action, 1..=11 | 45..=47)
+        !self.newer && is_swing(action)
     }
+}
+
+/// Whether this is the animation number of a swing: a weapon's, a kick's or
+/// another monk attack's.
+fn is_swing(action: u16) -> bool {
+    matches!(action, 1..=11 | 45..=47)
 }
 
 /// Whether the clip walks or runs: its category 2.
@@ -1024,8 +1030,9 @@ pub fn animate(
             character.swings.leaves_idle_move();
         }
         let ducking = posture == Some(eq_client_core::PostureState::Ducking);
+        let swung = new_gesture && character.swings.swinging();
         // The offline previews hold still, so that their pictures repeat.
-        if character.idle.follow(dt, moving, ducking || turning)
+        if character.calm.follow(dt, moving, ducking || turning, swung)
             && !new_gesture
             && !character.over_legs
             && !controller.newer
@@ -1232,7 +1239,7 @@ pub fn animate(
             && arms.is_none()
             && !controller.newer
         {
-            stance::stance_after(character.clip.0, |clip| {
+            character.calm.stance_after(character.clip.0, |clip| {
                 character.asset.clip_seconds(clip).is_some()
             })
         } else {
@@ -1661,6 +1668,12 @@ impl Swings {
             speed,
         };
         self.latest = Some((motion, 0.0));
+    }
+
+    /// Whether the motion that started last is a swing.
+    fn swinging(&self) -> bool {
+        self.latest
+            .is_some_and(|(motion, _)| is_swing(motion.action))
     }
 
     /// Ends an idle move at once, as moving, turning, sitting and ducking do.

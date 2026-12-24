@@ -90,6 +90,10 @@ gives none where the damage is 0, as for a blow.
 
 ## Standing between swings
 
+For ten seconds after a swing a character stands ready whatever else it does,
+and makes no idle move. That is ours (labelled departure `ready-after-swing`),
+so that the stance lasts between swings; all else here is the original's.
+
 The original has no fighting state and tells other players nothing about auto
 attack. Its older controller has two stances, ready (`P01`) and relaxed (`P08`),
 and picks one by the clip the character showed last (`0x45010d`). The same rule
@@ -104,8 +108,8 @@ holds for everyone drawn, the player's own character included.
   of the stop usually comes after the slide.
 - Every five seconds of standing still, a character may make an idle move
   (`O01`, or `O02` from the relaxed stance), with a chance of one in four; a pet's
-  is one in a hundred. So a fighter stays ready for about 17 seconds on average
-  after it stops, and sometimes for a minute. Swings don't start the five
+  is one in a hundred. So a fighter stays ready for about 25 seconds on average
+  after its last swing, and sometimes for a minute. Swings don't start the five
   seconds over.
 - No one on the screen makes an idle move while the player's own auto attack is
   on, nor before the stance has shown its whole clip once.
