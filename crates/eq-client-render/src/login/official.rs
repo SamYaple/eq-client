@@ -17,7 +17,7 @@
 //! right with no frame round it ([`beside`]), under the logo cut out of the
 //! skin's picture ([`panel`]), and the list of worlds keeps its place, with the scene round it instead of
 //! black. Adam's choice (12-22).
-use super::{Availability, Field, FrontEnd, Screen as Showing, form, worlds};
+use super::{Availability, CACHE_HEIGHT, Field, FrontEnd, Screen as Showing, Tools, form, worlds};
 use crate::controls_base::Button;
 use crate::{
     login_scene::LoginScene,
@@ -78,9 +78,7 @@ const LOGIN_STATUS: Area = Area {
     height: 36.0,
 };
 
-/// Where the navmesh batch's button sits on the login screen in a window
-/// too short to hold it under the screen ([`prebuild_place`]): in the
-/// screen's bottom left corner, its line under it. Ours.
+/// The navmesh button and the left edge of the optional login controls.
 const PREBUILD: Area = Area {
     x: 20.0,
     y: 434.0,
@@ -94,6 +92,9 @@ const PREBUILD_TIP: &str = "Builds the navigation meshes of the installed zones 
 
 /// The room the navmesh batch's line takes under its button. Ours.
 const PREBUILD_LINE: f32 = 18.0;
+
+/// Leave room for the status at x=325 and the skins' trademark at y=400.
+const TOOLS_WIDTH: f32 = 300.0;
 
 /// Where the list of worlds says what is happening, along the screen's
 /// foot. Ours.
@@ -269,7 +270,7 @@ struct Context<'a> {
 enum Standing {
     /// In the middle of the window, on black, with the login server picker
     /// here ([`picker_place`]).
-    Middle(Area),
+    Middle { picker: Area, tools: Area },
     /// At the window's right, over the live scene.
     Beside(Beside),
 }
@@ -289,7 +290,7 @@ pub(crate) fn login_screen(
         Option<Res<UiScale>>,
     ),
     mut art: crate::sheets::Art,
-    (roots, prebuild): (Query<Entity, With<LoginRoot>>, Option<Res<NavmeshPrebuild>>),
+    (roots, tools): (Query<Entity, With<LoginRoot>>, Tools),
     mut previous: Local<Option<String>>,
 ) {
     let screens = look
@@ -304,13 +305,23 @@ pub(crate) fn login_screen(
         .ok()
         .map(|window| (window.width() / factor, window.height() / factor));
     let height = window.map(|(_, height)| height);
-    let prebuild = prebuild.as_deref();
     let shown = screens.map(|screens| {
-        let beside = window
-            .filter(|_| scene.shown())
-            .and_then(|window| Beside::in_window(window, &screens.form?.1));
+        let beside = window.filter(|_| scene.shown()).and_then(|window| {
+            Beside::in_window(
+                window,
+                &screens.form?.1,
+                tools.prebuild.is_some(),
+                tools.cache.is_some(),
+            )
+        });
         let standing = beside.map_or_else(
-            || Standing::Middle(picker_place(height, size(&screens.login).1)),
+            || {
+                let screen_height = size(&screens.login).1;
+                Standing::Middle {
+                    picker: picker_place(height, screen_height),
+                    tools: tools_place(height, screen_height, &tools),
+                }
+            },
             Standing::Beside,
         );
         (screens, standing)
@@ -320,9 +331,7 @@ pub(crate) fn login_screen(
             "{:p}:{}:{standing:?}:{}",
             Arc::as_ptr(screens),
             form::appearance(&front),
-            prebuild
-                .map(NavmeshPrebuild::appearance)
-                .unwrap_or_default()
+            tools.appearance()
         )
     });
     if *previous == signature {
@@ -340,50 +349,65 @@ pub(crate) fn login_screen(
         list: None,
         over: false,
     };
-    let place = match (standing, &screens.form) {
+    let (place, start) = match (standing, &screens.form) {
         (Standing::Beside(beside), Some((controls, _))) => {
             let drawn = (&screens.login, screens.logo.as_ref(), controls);
             let context = Context {
                 over: true,
                 ..context
             };
-            beside::draw(&mut commands, &mut art, drawn, &beside, (context, prebuild));
+            beside::draw(&mut commands, &mut art, drawn, &beside, (context, &tools));
             return;
         }
-        (Standing::Beside(_), None) => PICKER,
-        (Standing::Middle(place), _) => place,
+        (Standing::Beside(_), None) => (PICKER, PREBUILD),
+        (Standing::Middle { picker, tools }, _) => (picker, tools),
     };
     let root = (LoginRoot, Color::BLACK);
     let frame = stage(&mut commands, root, &screens.login, |stage, inside| {
         pieces(stage, &mut art, &screens.login.pieces, &inside, context);
         status(stage, LOGIN_STATUS, hint(&front), Justify::Center);
     });
-    let screen_height = size(&screens.login).1;
     commands.entity(frame).with_children(|frame| {
         picker(frame, &mut art, (&screens.login, place), &front);
-        if let Some(prebuild) = prebuild {
-            let place = prebuild_place(height, screen_height);
+        let mut y = start.y;
+        if let Some(prebuild) = tools.prebuild.as_deref() {
             let line = Area {
-                y: place.y + place.height + 2.0,
-                width: 320.0,
+                y: start.y + start.height + 2.0,
+                width: if tools.cache.is_some() {
+                    TOOLS_WIDTH
+                } else {
+                    320.0
+                },
                 height: 16.0,
-                ..place
+                ..start
             };
-            prebuild_control(frame, &mut art, &screens.login, (place, line), prebuild);
+            prebuild_control(frame, &mut art, &screens.login, (start, line), prebuild);
+            y = line.y + line.height + 2.0;
         }
+        tools.cache_row(frame, at(start.x, y, TOOLS_WIDTH, CACHE_HEIGHT));
     });
 }
 
-/// Where the navmesh batch's button sits, from the screen's top left: on
-/// the black under the screen, at the screen's left edge, where the window,
-/// as the UI lays out, has the room there for it, its line and a gap; else
-/// inside, in the screen's bottom left corner ([`PREBUILD`]). Ours.
-fn prebuild_place(window_height: Option<f32>, screen_height: f32) -> Area {
+/// Use the black border only when every offered control fits under the art.
+fn tools_place(window_height: Option<f32>, screen_height: f32, tools: &Tools) -> Area {
     let room = window_height.map_or(0.0, |height| (height - screen_height) / 2.0);
-    if room >= PICKER_GAP + PREBUILD.height + PREBUILD_LINE {
+    let mut needed = PICKER_GAP;
+    if tools.prebuild.is_some() {
+        needed += PREBUILD.height + PREBUILD_LINE;
+    }
+    if tools.cache.is_some() {
+        needed += CACHE_HEIGHT + 2.0;
+    }
+    if room >= needed {
         Area {
             x: 0.0,
             y: screen_height + PICKER_GAP,
+            ..PREBUILD
+        }
+    } else if tools.cache.is_some() {
+        // Both controls fit above the skins' first trademark line at y=400.
+        Area {
+            y: 330.0,
             ..PREBUILD
         }
     } else {

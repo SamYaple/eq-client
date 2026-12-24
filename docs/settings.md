@@ -7,6 +7,19 @@ client stores its own files. By default it uses `eq-client` under the per-user
 settings directory. The installation's configuration is read as input; these
 preferences are written to the separate settings directory.
 
+On the login screen, **Cache zone textures** below **Build navmeshes** starts
+off. Turn it on to reuse prepared textures across restarts. The checkbox shows
+disk usage. Entering a supported S3D zone saves its textures. Highlighting a
+character alone never saves them. Turning the option off clears saved textures
+in the background. If another client is using the cache, some files may remain.
+
+The choice is saved in `zone-textures.txt`. All settings profiles for the same
+OS user share up to 4 GiB of textures under `eq-client/zone-textures` in the
+local cache folder (`%LOCALAPPDATA%` on Windows, `~/.cache` or
+`$XDG_CACHE_HOME` on Linux, `~/Library/Caches` on macOS). The client skips a
+save if it would leave less than 1 GiB free. It removes the least recently
+used entries first. If the cache is unavailable, the zone loads normally.
+
 `NoSafeDrop` in the options file stores the original Titanium ground-drop
 preference per character. Its values are 0 to ask, 1 to drop immediately, and
 -1 to refuse drops. Missing values use the installation's `[Options]`

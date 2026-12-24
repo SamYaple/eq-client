@@ -446,6 +446,12 @@ pub(super) fn schedule(app: &mut App) {
                 (
                     login::read_look,
                     (login::form, login::worlds, login::light),
+                    (
+                        crate::texture_cache::press,
+                        crate::texture_cache::update.before(login::quit),
+                    )
+                        .chain()
+                        .run_if(resource_exists::<crate::texture_cache::Preference>),
                     navmesh_prebuild::run_batch(),
                 )
                     .chain(),
@@ -703,6 +709,7 @@ fn each_store(world: &mut World, visit: &mut dyn FnMut(&mut profile_files::Store
     owner::<crate::socials::State>(world, visit);
     owner::<spellbook::sets::Sets>(world, visit);
     owner::<crate::story::Stories>(world, visit);
+    owner::<crate::texture_cache::Preference>(world, visit);
     owner::<crate::viewport::State>(world, visit);
     owner::<crate::window_size::Geometry>(world, visit);
     owner::<windows::ShownFiles>(world, visit);

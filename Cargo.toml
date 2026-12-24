@@ -65,6 +65,7 @@ blake3 = "1"
 eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "35ed3b446413a850a7e320d126efd781c026698f" }
 eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "35ed3b446413a850a7e320d126efd781c026698f" }
 flate2 = "1"
+fs2 = "0.4.3"
 glam = "0.33"
 texpresso = "2.0.2"
 parry3d = "0.30.2"

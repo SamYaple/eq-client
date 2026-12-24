@@ -1,0 +1,6 @@
+---
+features:
+  - >-
+    Turn on **Cache zone textures** on the login screen to load familiar zones
+    faster after restarting the client. It starts off, and turning it off
+    clears the saved textures.

@@ -1,4 +1,5 @@
-//! Share prepared static images between the preview and its admitted scene.
+//! Prepared static texture images. Re-read geometry and material references
+//! from the installation even when every image comes from disk.
 use super::{BC_TEXTURES, BuiltTextures, repeat_sampler, zone_textures};
 use bevy::{
     asset::RenderAssetUsages,
@@ -6,7 +7,7 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use eq_client_assets::{
-    BlockFormat, ZoneAsset, ZoneLayout,
+    BlockFormat, LoadError, ZoneAsset, ZoneLayout,
     prepared::{self, Texture, Textures},
 };
 use std::{
@@ -15,6 +16,9 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
+mod access;
+pub use access::ZoneCache;
+mod disk;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +55,101 @@ pub fn zone_cache_key(
     Some(*hash.finalize().as_bytes())
 }
 
+fn eligible(directory: &Path, name: &str, layout: ZoneLayout) -> bool {
+    let eligible =
+        eq_client_assets::zone_source(directory, name, layout).is_ok_and(|source| !source.is_eqg());
+    if !eligible {
+        bevy::log::info!(
+            zone = name,
+            "Skipped zone texture cache: only S3D archives are eligible"
+        );
+    }
+    eligible
+}
+
+/// Load directly for entry. Only admission authorizes publication.
+pub(crate) fn load_zone(
+    directory: &Path,
+    name: &str,
+    layout: ZoneLayout,
+    ids: &[String],
+    cache: Option<&ZoneCache>,
+) -> Result<ZoneAsset, LoadError> {
+    if let Some(cache) = cache.filter(|_| eligible(directory, name, layout)) {
+        if let Some(key) = zone_cache_key(directory, name, layout, ids) {
+            let read = load_keyed_zone(directory, name, layout, ids, Some(cache), key)?;
+            if read.publish {
+                publish_zone(cache, directory, key, &read.zone);
+            }
+            return Ok(read.zone);
+        }
+        bevy::log::info!(
+            zone = name,
+            "Skipped zone texture cache: source identity unavailable or loose overrides in use"
+        );
+    }
+    eq_client_assets::load_zone_with_graphics(directory, name, layout, ids)
+}
+
+/// A pending save travels with a preview or hint until admission takes it.
+pub(crate) struct Loaded {
+    pub(crate) zone: ZoneAsset,
+    pub(crate) unchanged: bool,
+    pub(crate) publish: bool,
+}
+
+pub(crate) fn load_keyed_zone(
+    directory: &Path,
+    name: &str,
+    layout: ZoneLayout,
+    ids: &[String],
+    cache: Option<&ZoneCache>,
+    key: [u8; 32],
+) -> Result<Loaded, LoadError> {
+    let same = || zone_cache_key(directory, name, layout, ids) == Some(key);
+    let cache = cache.filter(|_| eligible(directory, name, layout));
+    if let Some(cache) = cache {
+        let table = cache
+            .with_root(|root| disk::Cache::new(directory, root, key)?.read())
+            .flatten();
+        if let Some(table) = table
+            && let Ok(zone) = table.load(directory, name, layout, ids)
+            && zone.textures.is_empty()
+            && !zone.prepared_textures.images.is_empty()
+            && same()
+        {
+            bevy::log::debug!(zone = name, "Read prepared zone textures from disk");
+            return Ok(Loaded {
+                zone,
+                unchanged: true,
+                publish: false,
+            });
+        }
+        bevy::log::info!(
+            zone = name,
+            "No usable zone texture entry for the current archives and graphics packs"
+        );
+    }
+    let mut zone = eq_client_assets::load_zone_with_graphics(directory, name, layout, ids)?;
+    prepare(&mut zone);
+    let unchanged = same();
+    Ok(Loaded {
+        zone,
+        unchanged,
+        publish: unchanged && cache.is_some(),
+    })
+}
+
+pub(crate) fn publish_zone(cache: &ZoneCache, directory: &Path, key: [u8; 32], zone: &ZoneAsset) {
+    cache.with_root(|root| {
+        if let Some(entry) = disk::Cache::new(directory, root, key) {
+            entry.save(&zone.prepared_textures);
+        } else {
+            bevy::log::warn!("Skipped zone texture save: unsafe or inaccessible cache folder");
+        }
+    });
+}
+
 /// Size of the shared texture bytes retained with a prepared zone.
 #[must_use]
 pub fn prepared_texture_bytes(zone: &ZoneAsset) -> usize {
@@ -61,7 +160,7 @@ pub fn prepared_texture_bytes(zone: &ZoneAsset) -> usize {
         .sum()
 }
 
-pub(crate) fn prepare_zone_images(zone: &mut ZoneAsset) {
+fn prepare(zone: &mut ZoneAsset) {
     let names: Vec<_> = zone.textures.iter().map(|t| t.name.clone()).collect();
     let built = zone_textures::build(zone);
     zone.prepared_textures.images = Arc::new(

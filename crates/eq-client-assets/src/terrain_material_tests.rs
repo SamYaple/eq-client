@@ -164,3 +164,45 @@ fn only_the_authored_skip_bit_permits_frame_skipping() {
             .skip_frames
     );
 }
+
+#[test]
+fn prepared_terrain_uses_the_live_animation_and_geometry_without_decoding_its_images_again() {
+    use crate::prepared::Texture;
+    let dir = std::env::temp_dir().join(format!("eq-terrain-prepared-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let files = [
+        ("test.wld", world(0, Some(120), false, false)),
+        ("a.png", png([30, 60, 90, 255])),
+        ("b.png", png([90, 60, 30, 255])),
+    ];
+    write_archive(&dir, "test.s3d", &files);
+    let original = load_zone(&dir, "test").unwrap();
+    let mut table = original.prepared_textures.clone();
+    assert_eq!(table.objects_start, 2);
+    table.images = original
+        .textures
+        .iter()
+        .map(|t| Texture {
+            name: t.name.clone(),
+            width: t.width,
+            height: t.height,
+            blocks: None,
+            opaque: [t.rgba8.as_slice(), &t.rgba8[..4]].concat(),
+            masked: None,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let cached = table.load(&dir, "test", original.layout, &[]).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(cached.textures.is_empty());
+    assert_eq!(cached.prepared_textures.images.len(), 2);
+    assert_eq!(cached.collision, original.collision);
+    assert_eq!(cached.primitives.len(), original.primitives.len());
+    for (a, b) in cached
+        .terrain_materials
+        .iter()
+        .zip(original.terrain_materials)
+    {
+        assert_eq!(a.animation, b.animation);
+    }
+}

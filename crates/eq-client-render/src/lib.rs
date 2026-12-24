@@ -152,6 +152,7 @@ mod output_file;
 mod player_notes;
 mod programs;
 mod purchases;
+mod texture_cache;
 pub(crate) use eq_client_state::real_clock;
 pub(crate) use eq_client_state::told;
 mod tips;
@@ -537,6 +538,7 @@ fn assemble(
         (
             start_scene::setup_scene,
             navmesh_prebuild::offer,
+            texture_cache::offer,
             gpu_assets::note_compressed_support,
         ),
     )

@@ -222,6 +222,7 @@ impl Preview {
     ) {
         let job = self.job;
         let packs = self.packs.clone();
+        let texture_cache = scene.texture_cache();
         let read_ahead = scene
             .warmup()
             .map(|read| read.preview(&directory, &zone, layout, &packs));
@@ -232,6 +233,7 @@ impl Preview {
         };
         self.loading.start(job, move || {
             let source = eq_client_world::zone::SceneSource {
+                texture_cache: texture_cache.as_ref(),
                 read_ahead: read_ahead.as_ref(),
                 directory: &directory,
                 packs: &packs,

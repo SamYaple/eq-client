@@ -775,6 +775,67 @@ pub(super) fn claim(
     }
 }
 
+/// Optional controls shared by the login window and both skin layouts.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Tools<'w> {
+    prebuild: Option<Res<'w, crate::navmesh_prebuild::NavmeshPrebuild>>,
+    cache: Option<Res<'w, crate::texture_cache::Preference>>,
+}
+
+/// The room for the checkbox, name and disk usage on one line.
+const CACHE_HEIGHT: f32 = 20.0;
+
+impl Tools<'_> {
+    fn appearance(&self) -> String {
+        let build = self.prebuild.as_ref().map(|batch| batch.appearance());
+        let cache = self
+            .cache
+            .as_ref()
+            .map(|cache| (cache.enabled(), cache.detail()));
+        format!("{build:?}:{cache:?}")
+    }
+
+    /// The box and both labels share a single release target.
+    fn cache_row(&self, parent: &mut ChildSpawnerCommands, place: Node) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        parent.spawn((
+            Button,
+            crate::texture_cache::Toggle,
+            crate::tooltip::Tooltip(
+                "Keep zone textures on disk for faster loading. Turning this off clears the cache.".to_owned(),
+            ),
+            Node {
+                height: px(CACHE_HEIGHT),
+                align_items: AlignItems::Center,
+                column_gap: px(6),
+                flex_shrink: 0.0,
+                ..place
+            },
+        )).with_children(|row| {
+            let mut square = row.spawn((
+                Node {
+                    width: px(14),
+                    height: px(14),
+                    border: UiRect::all(px(1)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(theme::WELL),
+                BorderColor::all(theme::EDGE_LIGHT),
+            ));
+            if cache.enabled() {
+                square.with_child(theme::text("X", theme::Size::Body, theme::FOCUS));
+            }
+            let line = TextLayout::new(Justify::Left, LineBreak::NoWrap);
+            row.spawn((theme::text("Cache zone textures", theme::Size::Label, theme::INK_BRIGHT), line));
+            row.spawn((theme::text(cache.detail(), theme::Size::Body, theme::INK), line));
+        });
+    }
+}
+
 /// How a button of the login screens lights.
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Lit {
