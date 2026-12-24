@@ -219,7 +219,8 @@ fn show_labels(
     let world = numbers.world;
     for (shows, mut text, mut color) in texts {
         let (mut wanted, tint) = match *shows {
-            Shows::GaugeText(kind) => gauge_text(world, kind),
+            Shows::GaugeText(kind) | Shows::InsetName(kind) => gauge_text(world, kind),
+            Shows::LeaderMark(kind) => (leader_mark(world, kind), None),
             Shows::ExperiencePercent => {
                 (experience_percent(world.vitals().experience_ratio()), None)
             }
@@ -324,14 +325,26 @@ fn show_labels(
 // name only. The roster excludes the player, whose name appears in Player.
 fn mark_leader(world: &eq_client_core::world::ClientWorld, shows: Shows, name: &mut String) {
     if matches!(shows, Shows::GaugeText(1 | 11..=15) | Shows::Label(30..=34))
-        && !name.is_empty()
+        && is_leader(world, name)
+    {
+        name.insert_str(0, "* ");
+    }
+}
+
+fn leader_mark(world: &eq_client_core::world::ClientWorld, kind: u32) -> String {
+    if is_leader(world, gauge_name(world, kind)) {
+        "*".to_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn is_leader(world: &eq_client_core::world::ClientWorld, name: &str) -> bool {
+    !name.is_empty()
         && world
             .group()
             .and_then(|group| group.leader.as_deref())
             .is_some_and(|leader| leader.eq_ignore_ascii_case(name))
-    {
-        name.insert_str(0, "* ");
-    }
 }
 
 /// A label's text, and the colour the program gives it whatever the skin says.
@@ -713,25 +726,12 @@ pub(crate) fn gauge_text(
     kind: u32,
 ) -> (String, Option<Color>) {
     match kind {
-        1 => (
-            world
-                .player()
-                .map_or_else(String::new, |player| player.name.clone()),
-            None,
-        ),
+        1 | 11..=15 => (gauge_name(world, kind).to_owned(), None),
         6 => {
             let target = world.target().selected;
             let color = theme::con(target.and_then(|id| world.consider_color(id)));
             (target_name(world), Some(color))
         }
-        // A group member's name over their health (inferred).
-        11..=15 => (
-            world
-                .group_place((kind - 11) as usize)
-                .unwrap_or_default()
-                .to_owned(),
-            None,
-        ),
         // The pet's name; without a pet, the gauge hides.
         16 => (
             world
@@ -741,6 +741,14 @@ pub(crate) fn gauge_text(
             None,
         ),
         _ => (String::new(), None),
+    }
+}
+
+fn gauge_name(world: &eq_client_core::world::ClientWorld, kind: u32) -> &str {
+    match kind {
+        1 => world.player().map_or("", |player| player.name.as_str()),
+        11..=15 => world.group_place((kind - 11) as usize).unwrap_or_default(),
+        _ => "",
     }
 }
 

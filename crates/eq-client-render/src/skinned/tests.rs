@@ -4347,3 +4347,90 @@ fn the_player_window_marks_self_as_leader_without_renaming_inventory() {
         assert_eq!(world.player().unwrap().name, "Example");
     }
 }
+
+#[test]
+fn wide_leader_names_keep_the_default_gauge_space_and_avoid_velious_key_labels() {
+    use eq_client_core::group::GroupUpdate;
+    const WIDE: &str = "Wmmmmmmmmmmmmmm";
+    // Default Player and Group, then the visible name on Velious Group.
+    for (window, kind, left, width, height, x, y, inset) in [
+        (WindowId::Player, 1, 0.0, 108.0, 41.0, 8.0, 0.0, true),
+        (WindowId::Group, 11, 0.0, 108.0, 26.0, 16.0, 0.0, true),
+        (WindowId::Group, 11, 0.0, 124.0, 30.0, 25.0, -3.0, false),
+        // Velious parks this gauge caption and shows a separate Player label.
+        (WindowId::Player, 1, 0.0, 280.0, 57.0, 8000.0, 0.0, false),
+        // A gauge that starts left of the window: its name begins 7 pixels
+        // inside, one too few for the mark, then 8.
+        (WindowId::Player, 1, -13.0, 128.0, 41.0, 20.0, 0.0, false),
+        (WindowId::Group, 11, -13.0, 128.0, 26.0, 20.0, 0.0, false),
+        (WindowId::Player, 1, -12.0, 128.0, 41.0, 20.0, 0.0, true),
+        (WindowId::Group, 11, -12.0, 128.0, 26.0, 20.0, 0.0, true),
+    ] {
+        let mut app = crate::testing::app();
+        let mut online = OnlineState::new(true);
+        let mut player = testing::player(7);
+        if kind == 1 {
+            player.name = WIDE.into();
+        }
+        testing::admit(&mut online, 1, player);
+        app.insert_resource(online).add_systems(Update, show);
+        let mut gauge = test_gauge(eq_client_assets::sidl::GaugeLook::default(), 0.0, 0.0);
+        gauge.eq_type = Some(kind);
+        gauge.area = Area {
+            x: left,
+            y: 0.0,
+            width,
+            height,
+        };
+        gauge.text_offset = (x, y);
+        draw_gauges(&mut app, window, vec![gauge]);
+        let member = if kind == 1 { "Other" } else { WIDE };
+        for leader in ["", WIDE, ""] {
+            testing::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [WorldEvent::Group(GroupUpdate::Members {
+                    leader: leader.into(),
+                    members: vec![member.into()],
+                })],
+            );
+            app.update();
+            let world = app.world_mut();
+            let mut texts = world.query::<(&Text, &Node, &ChildOf)>();
+            let visible: Vec<_> = texts
+                .iter(world)
+                .filter(|(text, ..)| !text.0.is_empty())
+                .collect();
+            let inline = !inset && !leader.is_empty();
+            let expected = if inline {
+                format!("* {WIDE}")
+            } else {
+                WIDE.to_owned()
+            };
+            let (_, name, parent) = visible
+                .iter()
+                .copied()
+                .find(|(text, ..)| text.0 == expected)
+                .expect("the full name still starts at its authored offset");
+            assert_eq!((name.left, name.top, name.width), (px(x), px(y), px(width)));
+            let clip = world.get::<Node>(parent.parent()).unwrap();
+            assert_eq!(clip.width, px(width));
+            assert_eq!(clip.overflow, Overflow::clip());
+            if leader.is_empty() || inline {
+                assert_eq!(visible.len(), 1);
+            } else {
+                let (_, mark, same) = visible
+                    .iter()
+                    .copied()
+                    .find(|(text, ..)| text.0 == "*")
+                    .unwrap();
+                assert_eq!(parent.parent(), same.parent());
+                assert_eq!(mark.top, name.top);
+                let (Val::Px(start), Val::Px(size)) = (mark.left, mark.width) else {
+                    panic!("expected a mark in the gauge inset");
+                };
+                assert!(start >= 0.0 && size > 0.0 && start + size <= x);
+                assert!(left + start >= 0.0, "the mark lies inside the window");
+            }
+        }
+    }
+}

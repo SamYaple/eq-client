@@ -1,0 +1,2 @@
+fixes:
+  - "In the Default skin, the leader's asterisk no longer cuts off extra letters from long names in the **Group** and **Player** windows."
