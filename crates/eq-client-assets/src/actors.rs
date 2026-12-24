@@ -138,11 +138,8 @@ fn imports(text: &str, tag: &str) -> Vec<String> {
         if !model.trim().eq_ignore_ascii_case(tag) {
             continue;
         }
-        let Ok(archive) = zone_name(archive.trim()) else {
-            continue;
-        };
-        let archive = archive.to_ascii_lowercase();
-        if !imports.contains(&archive) {
+        let archive = archive.trim().to_ascii_lowercase();
+        if zone_name(&archive).is_ok() && !imports.contains(&archive) {
             imports.push(archive);
         }
     }
@@ -154,9 +151,8 @@ mod tests {
     use super::*;
     #[test]
     fn only_matching_safe_manifest_imports_select_an_archive() {
-        let text =
-            "5\nSHP,SHP_CHR\nOTHER,OTHER_CHR\nSHP,../outside\nSHP,shp_chr\nSHP,C:\\outside\n";
-        assert_eq!(imports(text, "SHP"), ["shp_chr"]);
+        let text = "6\nSHP,SHP_CHR\nOTHER,OTHER_CHR\nSHP,../outside\nSHP,shp_chr\nSHP,C:\\outside\nSHP,SHP2_CHR\n";
+        assert_eq!(imports(text, "SHP"), ["shp_chr", "shp2_chr"]);
         assert_eq!(imports(text, "MISSING"), Vec::<String>::new());
     }
 }
