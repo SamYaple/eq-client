@@ -8502,8 +8502,8 @@ fn group_consent_retains_owned_identity_and_waits_for_authoritative_membership()
     );
     assert_eq!(
         world.group_invitation(),
-        None,
-        "an unanswered join cannot replace consent"
+        Some("Other"),
+        "the session offers another once the accepted one came to nothing"
     );
     let changed = game(
         &mut world,

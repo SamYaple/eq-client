@@ -15,6 +15,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | --- | --- | --- |
 | `camera-through-no-hit` | Permissive | The camera passes through placed models the player walks through; the original's camera stops at them |
 | `skill-reply-limit` | Permissive | A beg or pick pocket the server never answers holds spells and items for 10 seconds at most; the original holds them until the answer |
+| `group-join-limit` | Permissive | An accepted group invitation the server never answers holds others back for 10 seconds at most; no limit was found in the original, which seems to refuse them until the server reports a change in the group |
 | `chat-keeps-autorun` | Permissive | Opening the chat line with a turn key held keeps autorun going under the turn; in the original the turn takes its place |
 | `area-spell-names-caster` | Permissive | An area spell of a rare kind (target types 32, 33, 36, 37 and 42) cast with nothing targeted names the player, as EQEmu centres most of these on the caster but refuses them with no target; the original names none, and there they fail |
 | `zone-entry-ground` | Permissive | A player who enters a zone under the ground rises to it if there is no floor below inside the zone and no ceiling in the way. The original's floor search looks down. Its result at the Commonlands crossing still needs a comparison in play. |
