@@ -757,10 +757,9 @@ fn shallowest(
 
 /// Candidate selection is background route work, not a second mesh bake.
 /// No nearby point is guessed to be reachable, since a wall may stand before it.
-/// The nearest few of each part of the mesh are tried, those of the parts that
-/// a walk from here is known to reach first: where a few of one part can't be
-/// reached, the rest of it can't either. The actual route is re-evaluated from
-/// current feet.
+/// Rank approaches by estimated walking cost before limiting the attempts
+/// per island. Try connected islands first and keep straight-line distance
+/// as a fallback. The actual route is re-evaluated from current feet.
 #[allow(
     clippy::too_many_arguments,
     reason = "one bounded exit search snapshot"
@@ -801,7 +800,28 @@ fn choose_exit(
             .total_cmp(&b.distance_squared(from))
     });
     points.dedup_by(|a, b| a.distance_squared(*b) < 0.01);
+    let request = |goal| SearchRequest {
+        start: from,
+        goal,
+        reach: range,
+        height,
+        doors: doors.to_vec(),
+        pads: Arc::clone(&ways.pads),
+        lifts: Arc::clone(&ways.lifts),
+        ledges,
+        swims,
+        ducks,
+        body: None,
+        scope: SearchScope::Whole,
+        goal_height: Some(range.min(eq_client_core::movement::MAX_GROUNDED_STEP)),
+    };
     if let Some(mesh) = &mesh {
+        MeshNavigator::new(Arc::clone(mesh)).order_exits(
+            world,
+            request(points[0]),
+            &mut points,
+            || cancelled.load(Ordering::Relaxed),
+        );
         let part = |at| Some(mesh.island_of(mesh.locate(at)?.0));
         let start = ways.lifts.standing(world, from, height);
         let joined = mesh
@@ -832,21 +852,7 @@ fn choose_exit(
         if cancelled.load(Ordering::Relaxed) {
             return Err("exit lookup cancelled".into());
         }
-        let mut search = planner.search(SearchRequest {
-            start: from,
-            goal,
-            reach: range,
-            height,
-            doors: doors.to_vec(),
-            pads: Arc::clone(&ways.pads),
-            lifts: Arc::clone(&ways.lifts),
-            ledges,
-            swims,
-            ducks,
-            body: None,
-            scope: SearchScope::Whole,
-            goal_height: Some(range.min(eq_client_core::movement::MAX_GROUNDED_STEP)),
-        });
+        let mut search = planner.search(request(goal));
         loop {
             if cancelled.load(Ordering::Relaxed) {
                 return Err("exit lookup cancelled".into());

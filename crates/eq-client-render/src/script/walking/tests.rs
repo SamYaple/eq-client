@@ -1298,3 +1298,57 @@ fn a_zone_line_answer_first_seen_at_the_deadline_cannot_start_the_walk() {
         "{end:?}"
     );
 }
+
+#[test]
+fn exit_selection_prices_the_walk_before_limiting_nearby_choices() {
+    // Two arms of a floor connected only at their far ends. The closest four
+    // points on the zone line are across the gap. All five are reachable.
+    let strip = |a, b, c, d| {
+        [
+            [[a, 0., c], [a, 0., d], [b, 0., d]],
+            [[a, 0., c], [b, 0., d], [b, 0., c]],
+        ]
+    };
+    let floor = [
+        strip(-20., -5., -40., 30.),
+        strip(5., 20., -40., 30.),
+        strip(-20., 20., 30., 45.),
+    ]
+    .concat();
+    let world = CollisionWorld::new(floor.clone()).unwrap();
+    let mesh = Arc::new(walker_mesh(&floor));
+    let from = Vec3::new(-11., 0., 0.);
+    let road = Vec3::new(-11., 0., -30.);
+    let across = [11., 0., 0.];
+    let choose = |points| {
+        choose_exit(
+            points,
+            &world,
+            Some(Arc::clone(&mesh)),
+            from,
+            (6., None),
+            1.,
+            &[],
+            &Arc::default(),
+            Ledges::default(),
+            None,
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    };
+    assert_eq!(choose(vec![across]), Vec3::from_array(across));
+    let mut choices = vec![
+        across,
+        [11., 0., 1.],
+        [11., 0., 2.],
+        [11., 0., 3.],
+        road.to_array(),
+    ];
+    for &goal in &choices {
+        let on = |feet| mesh.island_of(mesh.locate(feet).unwrap().0);
+        assert_eq!(on(Vec3::from_array(goal)), on(from));
+    }
+    assert_eq!(choose(choices.clone()), road);
+    choices.reverse();
+    assert_eq!(choose(choices), road);
+}

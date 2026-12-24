@@ -75,6 +75,42 @@ impl MeshNavigator {
         Self { mesh }
     }
 
+    /// Try the cheaper ground approaches first when choosing a zone exit.
+    /// This changes only the order of the candidates. Each still needs a
+    /// full route search, including any water or local repairs on the way.
+    pub fn order_exits(
+        &self,
+        world: &CollisionWorld,
+        request: SearchRequest,
+        points: &mut [Vec3],
+        cancelled: impl Fn() -> bool,
+    ) {
+        if points.len() < 2 || cancelled() {
+            return;
+        }
+        let Some((from, _)) = self.mesh.locate(request.start) else {
+            return;
+        };
+        let Some(goal) = points
+            .iter()
+            .find_map(|&at| self.mesh.locate(at).map(|(id, _)| (at, id)))
+        else {
+            return;
+        };
+        let search = MeshSearch::new(Arc::clone(&self.mesh), request);
+        let request = &search.request;
+        PolygonSearch::new(
+            (request.start, from),
+            goal,
+            0.0,
+            search.areas(world, &request.doors),
+            request.ledges,
+        )
+        .with_ground_links(search.links(world, &request.doors))
+        .with_lifts(Arc::clone(&request.lifts))
+        .order_goals(&self.mesh, points, cancelled);
+    }
+
     #[cfg(test)]
     pub(super) fn mesh(&self) -> &NavMesh {
         &self.mesh
