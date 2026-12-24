@@ -2464,29 +2464,25 @@ const A_SCRIPTS_STEP: ScriptDropFacts = ScriptDropFacts {
     swimming: false,
     placement_blocked: false,
     moves: true,
-    steers_in_air: false,
 };
 
 #[test]
-fn a_scripts_step_on_the_ground_is_refused_for_the_reason_the_forecast_gives() {
-    let resting = AirborneController::default();
-    for body in [None, Some(&resting)] {
-        assert_eq!(
-            script_drop_refusal(A_SCRIPTS_STEP, body, Some(false), |_| Err("a long fall")),
-            Some("a long fall")
-        );
-        assert_eq!(
-            script_drop_refusal(A_SCRIPTS_STEP, body, Some(false), |_| Ok::<(), &str>(())),
-            None
-        );
-    }
+fn a_scripts_step_is_refused_for_the_reason_the_forecast_gives() {
+    assert_eq!(
+        script_drop_refusal(A_SCRIPTS_STEP, Some(false), |_| Err("a long fall")),
+        Some("a long fall")
+    );
+    assert_eq!(
+        script_drop_refusal(A_SCRIPTS_STEP, Some(false), |_| Ok::<(), &str>(())),
+        None
+    );
 }
 
 #[test]
 fn the_forecast_is_given_the_scripts_own_policy() {
     for policy in [false, true] {
         let mut given = None;
-        let refusal = script_drop_refusal(A_SCRIPTS_STEP, None, Some(policy), |allowed| {
+        let refusal = script_drop_refusal(A_SCRIPTS_STEP, Some(policy), |allowed| {
             given = Some(allowed);
             Ok::<(), &str>(())
         });
@@ -2516,38 +2512,11 @@ fn no_drop_is_forecast_where_no_script_steers_a_step_along_the_ground() {
         },
     ] {
         assert_eq!(
-            script_drop_refusal(facts, None, Some(false), never),
+            script_drop_refusal(facts, Some(false), never),
             None,
             "{facts:?}"
         );
     }
     // No script moves the player.
-    assert_eq!(script_drop_refusal(A_SCRIPTS_STEP, None, None, never), None);
-}
-
-#[test]
-fn a_body_in_the_air_is_forecast_only_where_the_physics_steer_there() {
-    let world = floor(0.0);
-    let body = rising(&world);
-    assert_eq!(
-        script_drop_refusal(
-            A_SCRIPTS_STEP,
-            Some(&body),
-            Some(false),
-            |_| -> Result<(), &str> { unreachable!("the forecast is not run") }
-        ),
-        None
-    );
-    assert_eq!(
-        script_drop_refusal(
-            ScriptDropFacts {
-                steers_in_air: true,
-                ..A_SCRIPTS_STEP
-            },
-            Some(&body),
-            Some(false),
-            |_| Err("a long fall")
-        ),
-        Some("a long fall")
-    );
+    assert_eq!(script_drop_refusal(A_SCRIPTS_STEP, None, never), None);
 }

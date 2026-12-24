@@ -13,6 +13,9 @@ pub(super) struct Crossing {
     connection: u64,
     pub(super) deadline: Duration,
     pub(super) waiting: bool,
+    /// Whether it walks to a line of its own; else the player or another
+    /// step sees to that.
+    walks: bool,
     departed: bool,
 }
 
@@ -47,6 +50,7 @@ impl Crossing {
             connection: online.connection_revision,
             deadline,
             waiting,
+            walks: !waiting,
             departed: false,
         })
     }
@@ -59,6 +63,12 @@ impl Crossing {
     /// Whether the player has yet to leave the zone it began in.
     pub(super) const fn at_source(&self) -> bool {
         !self.departed
+    }
+
+    /// Whether its walk is over and the server isn't taking the player to another
+    /// zone: the line only moved them within this one.
+    pub(super) fn came_out_here(&self, online: &OnlineState) -> bool {
+        self.walks && self.waiting && !self.transferring(online)
     }
 
     /// A server's offered handoff or a newly entering destination is expected.

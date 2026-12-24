@@ -212,7 +212,7 @@ fn a_script_picks_a_zone_travels_there_and_goes_on() {
 fn a_zone_line_that_only_moves_the_player_is_not_the_end_of_the_trip() {
     let mut walker = scripted_trip();
     stand_at(&mut walker.app, 10.0, 0.0);
-    walker.frame();
+    walker.until(|walker| walker.app.world().resource::<Script>().exit_since.is_some());
     let landing = eq_client_core::world_position([-10.0, 3.75, 0.0], 256.0);
     testing::news(
         &mut walker.app.world_mut().resource_mut::<OnlineState>(),
@@ -225,11 +225,19 @@ fn a_zone_line_that_only_moves_the_player_is_not_the_end_of_the_trip() {
         )],
     );
     stand_at(&mut walker.app, -10.0, 0.0);
-    for _ in 0..5 {
-        walker.frame();
-    }
+    // Observe the search before the next frame exhausts this map's only way.
+    walker.until(|walker| walker.app.world().resource::<Script>().crossing.is_none());
     let script = walker.app.world().resource::<Script>();
     assert!(script.current.is_none(), "that crossing's walk is over");
     assert!(walker.map().active());
     assert_eq!(walker.said(), [STARTS]);
+    walker.until(|walker| !walker.map().active() && !walker.walking());
+    assert_eq!(
+        walker.said(),
+        [
+            STARTS,
+            "You stop walking to Butcherblock Mountains: no way is known that can be walked \
+             from The Qeynos Hills to Butcherblock Mountains.",
+        ]
+    );
 }

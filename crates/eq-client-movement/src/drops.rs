@@ -4,7 +4,9 @@
 use crate::{self as motion, PlayerBody};
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
-    movement::{AirborneController, CollisionWorld, Leap, VerticalPhysics},
+    movement::{
+        AirborneController, CollisionWorld, Landing, Leap, MAX_GROUNDED_STEP, VerticalPhysics,
+    },
     world::ClientWorld,
 };
 use glam::Vec3;
@@ -39,6 +41,113 @@ pub struct Probe {
 struct Forecast {
     next: Vec3,
     landing: Option<Vec3>,
+}
+
+/// What a forecast moves the body by.
+struct Course<'a> {
+    collision: &'a CollisionWorld,
+    world: &'a ClientWorld,
+    client: InstalledClient,
+    physics: VerticalPhysics,
+    height: f32,
+    /// What the keys still move the body by in each slice after the input.
+    steering: Vec3,
+}
+
+impl Course<'_> {
+    fn step(
+        &self,
+        trial: &mut AirborneController,
+        feet: Vec3,
+        delta: Vec3,
+        seconds: f32,
+        jump: Option<f32>,
+    ) -> Vec3 {
+        motion::fall_step_pressed(
+            trial,
+            self.collision,
+            self.physics,
+            self.client.falls().map(|_| self.physics.reach()),
+            feet,
+            delta,
+            seconds,
+            self.height,
+            jump,
+            true,
+            None,
+        )
+    }
+
+    /// Where a fall from `at` ends. None where nothing ends it.
+    fn end(&self, mut trial: AirborneController, mut at: Vec3) -> Option<End> {
+        (0..FORECAST_STEPS).find_map(|_| {
+            at = self.step(&mut trial, at, self.steering, SLICE, None);
+            if self.collision.in_liquid(at) {
+                return Some(End::Water);
+            }
+            trial.take_landing().map(|landing| End::Floor(at, landing))
+        })
+    }
+
+    /// Whether a fall may hurt that landed here at the end of its `flight`. The
+    /// keys still move the body in the last slice, so it may land up to two of
+    /// them further along: on a floor that goes on down, or past an edge, and
+    /// falls on from there.
+    fn may_hurt(&self, flight: &Flight, (at, landing): (Vec3, Landing)) -> bool {
+        let further = 2.0 * flight.drift;
+        let near = MAX_GROUNDED_STEP + 2.0 * further.length();
+        let deep = |at: Vec3, landing: Landing| {
+            let floor = self.collision.ground(at + further, near, near)?;
+            Some(self.fallen(flight.brushed, landing) + (at.y - floor).max(0.0))
+        };
+        let harms = |deep| motion::may_hurt(self.client, self.world, self.physics, deep);
+        if let Some(deep) = deep(at, landing) {
+            return harms(deep);
+        }
+        match self.end(flight.aloft.clone(), at + further) {
+            None => true,
+            Some(End::Water) => false,
+            Some(End::Floor(at, landing)) => deep(at, landing).is_none_or(harms),
+        }
+    }
+
+    /// How deep a fall this landing counts as. When in a slice the body left the
+    /// brink it `brushed` says by how much that held it up, and so whether it
+    /// comes a slice's gravity faster.
+    fn fallen(&self, brushed: bool, landing: Landing) -> f32 {
+        if brushed {
+            let slower = |speed| speed < landing.impact_speed + 0.1;
+            self.physics.harmless_fall(f32::MAX, slower)
+        } else {
+            landing.fall_distance
+        }
+    }
+}
+
+/// Where a fall ends.
+enum End {
+    Water,
+    Floor(Vec3, Landing),
+}
+
+/// What a forecast's slices in the air tell of how else the fall may end, when
+/// the body's own samples are cut otherwise.
+struct Flight {
+    /// The body before the last slice.
+    aloft: AirborneController,
+    /// Horizontal travel in the last airborne slice before landing.
+    drift: Vec3,
+    /// Whether something held it up on the way, as the brink does that it rolls
+    /// over.
+    brushed: bool,
+}
+
+impl Flight {
+    /// Takes in a slice that `moved` the body.
+    fn take(&mut self, moved: Vec3) {
+        self.drift = moved.with_y(0.0);
+        self.brushed |= moved.y > self.aloft.velocity() * SLICE + 0.05;
+    }
 }
 
 /// Check a proposal before it mutates the live controller. Even consent
@@ -80,74 +189,90 @@ fn forecast(
     }
     let mut trial = previous.cloned().unwrap_or_default();
     let _ = trial.take_landing(); // A prior sample's report is not this forecast's contact.
-    let step = |trial: &mut AirborneController, feet, delta, seconds, jump| {
-        motion::fall_step_pressed(
-            trial,
-            collision,
-            physics,
-            client.falls().map(|_| physics.reach()),
-            feet,
-            delta,
-            seconds,
-            height,
-            jump,
-            true,
-            None,
-        )
+    let course = Course {
+        collision,
+        world,
+        client,
+        physics,
+        height,
+        steering: if physics.steers_in_air {
+            delta / seconds * SLICE
+        } else {
+            Vec3::ZERO
+        },
     };
-    let next = step(&mut trial, feet, delta, seconds, jump);
-    let steering = if physics.steers_in_air {
-        delta / seconds * SLICE
-    } else {
-        Vec3::ZERO
-    };
+    let aloft = trial.clone();
+    let next = course.step(&mut trial, feet, delta, seconds, jump);
     let mut at = next;
-    let mut rested = false;
+    let mut before = None;
+    let mut flight = Flight {
+        aloft,
+        drift: (next - feet).with_y(0.0) * (SLICE / seconds),
+        brushed: false,
+    };
+    // The first landing is not the end where the body goes on from it, as one
+    // that runs down a slope does.
+    let mut landed = None;
     for _ in 0..FORECAST_STEPS {
         if !at.is_finite() {
             return Err(UNKNOWN_LANDING);
         }
         // The existing landing-cost rule makes mapped liquid entry free.
         // It ends this fall-risk forecast, without claiming solid support.
+        let wet = collision.in_liquid(at);
         let landing = trial.take_landing().or_else(|| {
-            collision
-                .in_liquid(at)
-                .then(|| eq_client_core::movement::Landing {
-                    fall_distance: trial.peak().map_or(0.0, |peak| (peak - at.y).max(0.0)),
-                    impact_speed: (-trial.velocity()).max(0.0),
-                })
+            wet.then(|| Landing {
+                fall_distance: trial.peak().map_or(0.0, |peak| (peak - at.y).max(0.0)),
+                impact_speed: (-trial.velocity()).max(0.0),
+            })
         });
         if let Some(landing) = landing {
             let cost =
                 motion::landing_cost(client, collision, at, landing, world).ok_or(UNKNOWN_COST)?;
-            return if cost.damage > 0 && !allowed {
-                Err(TOO_HIGH)
-            } else {
-                Ok(Forecast {
+            if !allowed && (cost.damage > 0 || !wet && course.may_hurt(&flight, (at, landing))) {
+                return Err(TOO_HIGH);
+            }
+            landed = landed.or(Some(at));
+            flight.brushed = false;
+            if wet {
+                return Ok(Forecast {
                     next,
-                    landing: Some(at),
-                })
-            };
+                    landing: landed,
+                });
+            }
         }
-        // The body sphere stands on slopes the plain support query calls
-        // too steep. There a second still step in a row is the footing: the
-        // step that crosses an edge is still, the one after it falls.
+        // The body sphere stands on slopes the plain support query calls too
+        // steep, and not past an edge that query still reaches back to. Its
+        // footing is a still step that stays where it is, but for the hair it
+        // goes up and down on a slope: one that crosses an edge is still too,
+        // and drifts on from there to fall.
         let still = trial.peak().is_none() && trial.velocity() == 0.0;
+        let rested = before.is_some_and(|before: Vec3| {
+            let moved = (at - before).abs();
+            moved.x.max(moved.z) < 0.01 && moved.y < 0.1
+        });
         // A ladder that holds the body is one too, however far up it leads.
         if trial.peak().is_none()
             && (trial.on_ladder()
-                || collision.support(at).is_some()
-                || rested && still && collision.body_probe().is_some())
+                || if collision.body_probe().is_some() {
+                    rested && still
+                } else {
+                    collision.support(at).is_some()
+                })
         {
             return Ok(Forecast {
                 next,
-                landing: None,
+                landing: landed,
             });
         }
-        rested = still;
+        before = Some(at);
+        flight.aloft.clone_from(&trial);
         // Native movement keeps its drift without air input. The existing
         // provisional physics can steer, so it forecasts this held input.
-        at = step(&mut trial, at, steering, SLICE, None);
+        at = course.step(&mut trial, at, course.steering, SLICE, None);
+        if trial.peak().is_some() {
+            flight.take(at - before.unwrap_or(at));
+        }
     }
     Err(UNKNOWN_LANDING)
 }
@@ -236,8 +361,8 @@ fn physics(
 }
 
 /// Whether a running jump, pressed for at `from` with the sample that now goes
-/// `stride` in `seconds`, sets the player's own body down unhurt on the floor
-/// about `to`. They jump at the share `factor` of the speed of a body in good
+/// `stride` in `seconds`, sets the player's own body down on the floor about
+/// `to`, unhurt or with leave to take `harm`. They jump at the share `factor` of the speed of a body in good
 /// health.
 #[must_use]
 pub fn leap(
@@ -247,6 +372,7 @@ pub fn leap(
     body: PlayerBody,
     (from, to): (Vec3, Vec3),
     (stride, seconds, factor): (Vec3, f32, f32),
+    harm: bool,
 ) -> bool {
     let walking = motion::carrier_walking_world(collision, client, body.feet_offset, false, false);
     let collision = walking.as_ref().unwrap_or(collision);
@@ -260,22 +386,23 @@ pub fn leap(
         jump: Some(seconds),
         physics,
     };
-    lands(collision, world, client, None, probe, to)
+    lands(collision, world, client, None, probe, (to, harm))
 }
 
-/// Whether this input sets the body down unhurt on the floor about `to`.
+/// Whether this input sets the body down on the floor about `to`, unhurt or
+/// with leave to take `harm`.
 pub(crate) fn lands(
     collision: &CollisionWorld,
     world: &ClientWorld,
     client: InstalledClient,
     previous: Option<&AirborneController>,
     probe: Probe,
-    to: Vec3,
+    (to, harm): (Vec3, bool),
 ) -> bool {
     /// How far from where it was to land a jump may end, for the route to take
     /// it as over.
     const ABOUT: f32 = 4.0;
-    forecast(collision, world, client, previous, probe, false)
+    forecast(collision, world, client, previous, probe, harm)
         .ok()
         .and_then(|forecast| forecast.landing)
         .is_some_and(|landing| {

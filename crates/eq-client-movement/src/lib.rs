@@ -1777,16 +1777,16 @@ impl Controls {
     }
 
     /// Whether a jump pressed for `now` at `from`, the way the player faces,
-    /// ends unhurt on the floor about `to`: told by their own body's flight at
-    /// the speed they go. The step looks once more, at the very sample that
-    /// takes the jump ([`RouteStride::over`]).
+    /// ends on the floor about `to`, unhurt or with leave to take `harm`: told
+    /// by their own body's flight at the speed they go. The step looks once
+    /// more, at the very sample that takes the jump ([`RouteStride::over`]).
     pub fn leaps_to(
         &self,
         client: InstalledClient,
         world: &ClientWorld,
         body: PlayerBody,
         collision: &CollisionWorld,
-        (from, to): (Vec3, Vec3),
+        (from, to, harm): (Vec3, Vec3, bool),
         now: Instant,
     ) -> bool {
         // Pressed before the session takes one, it would wait for a later one.
@@ -1809,7 +1809,7 @@ impl Controls {
             self.next_span(now),
             self.granted.jump_factor,
         );
-        turned > 0.99 && drops::leap(collision, world, client, body, (from, to), run)
+        turned > 0.99 && drops::leap(collision, world, client, body, (from, to), run, harm)
     }
 
     /// The heading a script's guidance has turned the player to so far, which
@@ -3725,13 +3725,17 @@ fn speed_cost(falls: &ClientFalls, impact_speed: f32, world: &ClientWorld) -> Op
 }
 
 /// How far the player may step down off a ledge and take no harm, at most
-/// [`HARMLESS_DROP`](eq_client_core::movement::HARMLESS_DROP): by the installed
-/// client's own rule, which a heavy load makes hurt sooner. Where the load is
-/// unknown, only as far as hurts nobody.
+/// [`DEEPEST_DROP`](eq_client_core::movement::DEEPEST_DROP): by the installed
+/// client's own rule, which a heavy load makes hurt sooner, less a little to
+/// spare. Where the load is unknown, only as far as hurts nobody.
 #[must_use]
 pub fn harmless_drop(client: InstalledClient, world: &ClientWorld) -> f32 {
-    fall_costing(client, world, eq_client_core::movement::HARMLESS_DROP, 0)
+    fall_costing(client, world, eq_client_core::movement::DEEPEST_DROP, 0) - SPARE_DROP
 }
+
+/// How much less deep than would just do no harm a walk's ledges are: on ground
+/// that slopes the player lands a little lower or higher than was looked ahead.
+const SPARE_DROP: f32 = 0.25;
 
 /// How far the player may fall over a gap they jump, for one who misses: as far
 /// as costs them at most a tenth of the health they have now.
@@ -3742,6 +3746,23 @@ fn bearable_fall(client: InstalledClient, world: &ClientWorld) -> f32 {
     const DEEPEST: f32 = 200.0;
     let health = world.hit_points().map_or(0, |(now, _)| now);
     fall_costing(client, world, DEEPEST, health / SHARE)
+}
+
+/// Whether a fall of about `depth` with these physics can hurt the player, by
+/// the installed client's own rule.
+fn may_hurt(
+    client: InstalledClient,
+    world: &ClientWorld,
+    physics: VerticalPhysics,
+    depth: f32,
+) -> bool {
+    // Less than a planned ledge spares, which is as deep as it looks.
+    let depth = depth + 0.8 * SPARE_DROP;
+    client.falls().is_some_and(|falls| {
+        let harmless =
+            |speed| speed_cost(&falls, speed, world).is_some_and(|cost| cost.damage == 0);
+        physics.harmless_fall(depth, harmless) < depth
+    })
 }
 
 /// How far the player may fall, up to `most`, for no more than `damage`.

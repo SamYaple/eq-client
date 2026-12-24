@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Trips to another zone no longer wait at a zone line that only moves you within the same zone. They look for another way."

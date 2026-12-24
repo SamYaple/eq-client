@@ -5,9 +5,9 @@
 //! ways across a lift are the ones the walker's own collision finds at each
 //! end of its travel, with the lift standing there.
 use super::{
-    BODY_REACH, CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP,
+    BODY_REACH, CollisionMesh, CollisionWorld, HARMLESS_DROP, Ledges, MAX_GROUNDED_STEP,
     navmesh::NavMesh,
-    path::{MAX_DROP, NEIGHBORS, drop, walk},
+    path::{NEIGHBORS, drop, walk},
 };
 use crate::doors::Solidity;
 use glam::{Vec2, Vec3, Vec3Swizzles};
@@ -273,8 +273,14 @@ impl Lifts {
 
     /// The way off the lift that holds a walker's `feet`, if one does. A
     /// lift's floor is no part of the mesh, so a route from there starts where
-    /// that way ends.
-    pub(super) fn off(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Option<WayOff> {
+    /// that way ends. It steps down no farther than `ledges` let the walker.
+    pub(super) fn off(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        height: f32,
+        ledges: Ledges,
+    ) -> Option<WayOff> {
         let id = world.ground_door(feet, ABOARD, ABOARD)?;
         let ride = self
             .rides
@@ -294,7 +300,7 @@ impl Lifts {
         let down = if self.rides.iter().any(deck) {
             None
         } else {
-            step_down(world, id, feet, height)
+            step_down(world, id, feet, height, ledges)
         };
         Some(down.unwrap_or(WayOff::Ride(ride)))
     }
@@ -303,7 +309,8 @@ impl Lifts {
     /// or beside the lift that holds them.
     #[must_use]
     pub fn standing(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Vec3 {
-        self.off(world, feet, height).map_or(feet, WayOff::end)
+        self.off(world, feet, height, Ledges::off(HARMLESS_DROP))
+            .map_or(feet, WayOff::end)
     }
 }
 
@@ -569,16 +576,23 @@ fn spaced(low: f32, high: f32) -> impl Iterator<Item = f32> {
     std::iter::successors(Some(first), |at| Some(at + SPACING)).take_while(move |at| *at <= high)
 }
 
-/// The nearest harmless step down off the lift `id` that holds `feet`, some way
-/// across it.
-fn step_down(world: &CollisionWorld, id: u8, feet: Vec3, height: f32) -> Option<WayOff> {
+/// The nearest step down that `ledges` allow off the lift `id` that holds
+/// `feet`, some way across it.
+fn step_down(
+    world: &CollisionWorld,
+    id: u8,
+    feet: Vec3,
+    height: f32,
+    ledges: Ledges,
+) -> Option<WayOff> {
+    let down = ledges.down.max(MAX_GROUNDED_STEP);
     spaced(0.0, DOWN).find_map(|out| {
         NEIGHBORS.iter().find_map(|&(x, z)| {
             let way = Vec2::new(f32::from(x), f32::from(z)).normalize();
             let rim = walk(world, feet, feet.xz() + way * out, height)?;
             // Its edge is near, and the floor goes on a stride past it.
             let [near, landing] = [SPACING + BODY_REACH, CLEAR].map(|out| {
-                drop(world, rim, rim.xz() + way * out, height, MAX_DROP)
+                drop(world, rim, rim.xz() + way * out, height, down)
                     .filter(|at| world.ground_door(*at, ABOARD, ABOARD) != Some(id))
             });
             near.and(landing).map(|landing| WayOff::Down(rim, landing))

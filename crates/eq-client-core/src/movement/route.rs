@@ -426,6 +426,9 @@ pub struct Route {
     /// How far off or up a ledge the route may go; see
     /// [`SearchRequest::ledges`].
     ledges: Ledges,
+    /// The walker was held back from a ledge, and the way is searched afresh
+    /// from where they stand; see [`Route::shun_ledge`].
+    shuns: bool,
     /// How far the route may go with the head under water; see
     /// [`SearchRequest::swims`].
     swims: Option<f32>,
@@ -435,6 +438,8 @@ pub struct Route {
     swum: Option<Vec3>,
     /// The last waypoint reached, where the way jumps a gap from it.
     brink: Option<Vec3>,
+    /// The last place passed, if they passed it falling, from anywhere over it.
+    passed: Option<Vec3>,
     /// The last finished search's expansions, and whether positions remained.
     searched: Option<(usize, bool)>,
     /// What planned the last finished search.
@@ -476,10 +481,12 @@ impl Route {
             leaf_exit: None,
             navigator: Box::new(GridNavigator),
             ledges: Ledges::default(),
+            shuns: false,
             swims: None,
             ducks: None,
             swum: None,
             brink: None,
+            passed: None,
             waypoints: VecDeque::new(),
             crossings: VecDeque::new(),
             doors: Vec::new(),
@@ -791,6 +798,45 @@ impl Route {
         }
     }
 
+    /// The ledge ahead was as deep as the walker takes, but where they come down
+    /// off it lies deeper, on ground that slopes: the route takes none as deep
+    /// from now on, and searches again. Each time it goes less deep, so this
+    /// spends none of a stall's one replan. False where no ledge is ahead that
+    /// another search would leave out.
+    pub fn shun_ledge(&mut self) -> bool {
+        let Some((_, feet)) = self.path else {
+            return false;
+        };
+        let near = |at: &Vec3| flat(*at - feet) <= DETOUR_REJOIN;
+        let mut from = feet;
+        let mut depth = 0.0;
+        // Who came over the brink counts as down there already, and may stand on
+        // its edge again.
+        let under = self.passed.filter(|at| near(at));
+        for to in under.into_iter().chain(self.waypoints.iter().copied()) {
+            let (leg, down) = (from, from.y - to.y);
+            from = to;
+            // Steeper than any floor they walk on; the grid takes a wall that
+            // leans in several such steps.
+            if down > flat(to - leg).max(MAX_GROUNDED_STEP) && (depth > 0.0 || near(&leg)) {
+                depth += down;
+            } else if depth > 0.0 {
+                break;
+            }
+        }
+        // A search that went down deeper than it may would do so again.
+        if depth == 0.0 || depth > self.ledges.down + MAX_GROUNDED_STEP {
+            return false;
+        }
+        // They may have stood a little over the brink.
+        let less = depth.min(self.ledges.down) - MAX_GROUNDED_STEP;
+        self.shuns = less > MAX_GROUNDED_STEP;
+        if self.shuns {
+            self.ledges.down = less;
+        }
+        self.shuns
+    }
+
     /// Takes the fresh search with `left` to go; false when it was already spent
     /// and they got no farther since.
     fn spend_replan(&mut self, left: f32) -> bool {
@@ -857,7 +903,8 @@ impl Route {
             ledges: self.ledges,
             swims: None,
             ducks: self.ducks,
-            body: None,
+            // The leaf may leave less room beside it than a wide body needs.
+            body: self.walker.as_ref().map(|(body, _)| *body),
             scope: Scope::Local,
             goal_height: None,
         };
@@ -1018,6 +1065,9 @@ impl Route {
         self.last_call = Some(now);
         if self.replan == Replan::Stalled {
             return RouteStep::Stalled;
+        }
+        if std::mem::take(&mut self.shuns) {
+            self.replan(feet, goal);
         }
         let refused_world = self.with_refused(world);
         let world = refused_world.as_ref().unwrap_or(world);
@@ -1501,7 +1551,9 @@ impl Route {
                 };
                 at && self.boarded(world, feet)
                     && (passage != Some(Passage::Ladder) || self.off_ladder(world, feet))
-                    || !falling && self.swum.is_some() && self.ashore(world, feet)
+                    || !falling
+                        && (self.swum.is_some() && self.ashore(world, feet)
+                            || self.under_brink(world, feet, waypoint))
             };
             if !passed {
                 break;
@@ -1510,8 +1562,22 @@ impl Route {
             self.crossings.pop_front();
             self.swum = (passage == Some(Passage::Swim)).then_some(waypoint);
             self.brink = self.leaps().map(|_| waypoint);
+            self.passed = falling.then_some(waypoint);
             self.reached += 1;
         }
+    }
+
+    /// Whether the way goes down from `waypoint` to where the walker stands
+    /// already, as one does who ran over the brink aside of it, or flew past.
+    fn under_brink(&self, world: &CollisionWorld, feet: Vec3, waypoint: Vec3) -> bool {
+        let under = |place: Vec3| place.y < waypoint.y - MAX_GROUNDED_STEP;
+        self.crossings.get(1) == Some(&None)
+            && under(feet)
+            && self.waypoints.get(1).is_some_and(|&foot| {
+                under(foot)
+                    && path::walk(world, feet, foot.xz(), self.low_height())
+                        .is_some_and(|at| (at.y - foot.y).abs() <= MAX_GROUNDED_STEP)
+            })
     }
 
     /// Whether a swimmer is by `waypoint`, or as good as, or has it all but on
@@ -1605,8 +1671,7 @@ impl Route {
         const ASIDE: f32 = 0.5;
         self.walker.as_ref().is_none_or(|(body, _)| {
             let world = world.clone().with_body_sphere(Some(*body));
-            let end = world.body_segment(feet, along, self.height);
-            end.is_some_and(|end| flat(feet + along - end) <= ASIDE)
+            path::body_goes(&world, feet, along, (self.height, ASIDE))
         })
     }
 

@@ -2159,12 +2159,24 @@ mod routes {
 
         #[test]
         fn a_ledge_deeper_than_the_drop_limit_gives_no_way_down() {
-            let (world, mesh) = zone(&platform(30.0, false));
+            // Deeper than anybody takes unhurt, so the map holds none.
+            let (_, mesh) = zone(&platform(32.0, false));
             assert_eq!(links(mesh_of(&mesh)).len(), 0);
+            let (world, mesh) = zone(&platform(30.0, false));
             let (start, goal) = (Vec3::new(0.0, 30.0, -15.0), Vec3::new(0.0, 0.0, 10.0));
-            let mut search = mesh.search(falling(start, goal));
-            assert_eq!(run(&mut *search, &world, 256).0, PathProgress::Failed);
-            assert_eq!(planned(&*search).3, Some(Fallback::OtherIsland));
+            for (own, down) in [(20.0, false), (30.3, true)] {
+                let mut request = falling(start, goal);
+                request.ledges.down = own;
+                let mut search = mesh.search(request);
+                let progress = run(&mut *search, &world, 256).0;
+                if down {
+                    let end = *found(progress).last().unwrap();
+                    assert!(end.distance(goal) < 0.1, "{own}: {end:?}");
+                    continue;
+                }
+                assert_eq!(progress, PathProgress::Failed, "{own}");
+                assert_eq!(planned(&*search).3, Some(Fallback::OtherIsland));
+            }
         }
 
         #[test]

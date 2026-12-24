@@ -698,7 +698,13 @@ impl MeshSearch {
         self.request.reach = self.request.reach.min(REPAIR_REACH);
         self.request.goal_height = Some(MAX_GROUNDED_STEP);
         self.waters = [None, None];
-        self.again(world, why)
+        // As to any goal, nobody swims there who can walk.
+        let wet = self.shores.take();
+        let dry = wet.as_ref().and_then(|_| self.again(world, why));
+        dry.or_else(|| {
+            self.shores = wet;
+            self.again(world, why)
+        })
     }
 
     /// No way was found from the place nearest the goal, so the walk ends
@@ -809,12 +815,11 @@ impl MeshSearch {
 
     fn start(&mut self, world: &CollisionWorld) -> Stage {
         let SearchRequest { start, height, .. } = self.request;
-        let off = self.request.lifts.off(world, start, height);
-        let allowed = |off: &WayOff| match off {
-            WayOff::Down(rim, landing) => self.request.ledges.take(landing.y - rim.y),
-            WayOff::Ride(_) => true,
-        };
-        if let Some(off) = off.filter(allowed) {
+        let off = self
+            .request
+            .lifts
+            .off(world, start, height, self.request.ledges);
+        if let Some(off) = off {
             self.off = Some((off, start));
             self.request.start = off.end();
             self.walked = self.unwalked();

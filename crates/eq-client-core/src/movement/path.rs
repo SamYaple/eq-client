@@ -6,7 +6,8 @@
 //! with the same airborne controller online falls use.
 
 use super::{
-    AirborneController, CollisionWorld, MAX_GROUNDED_STEP, MotionStep, PROVISIONAL_PHYSICS,
+    AirborneController, BodySphere, CollisionWorld, MAX_GROUNDED_STEP, MotionStep,
+    PROVISIONAL_PHYSICS,
 };
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
@@ -44,7 +45,7 @@ const NEAR: f32 = CELL * std::f32::consts::SQRT_2
     };
 /// Deepest ledge any path drops off, in world units. How deep one walker's
 /// may be, for the harm it does them, is [`super::SearchRequest::drops`].
-pub(super) const MAX_DROP: f32 = super::HARMLESS_DROP;
+pub(super) const MAX_DROP: f32 = super::DEEPEST_DROP;
 /// Room a straightened leg keeps from walls on either side, so a route runs
 /// down the middle of a room rather than along its walls: the cell's length,
 /// the room the search's wall toll keeps.
@@ -56,6 +57,9 @@ const WALL_TOLL: f32 = 2.0 * CELL;
 /// Extra cost of a step through a closed door the player can open: four
 /// cells' length, so a short way round beats stopping to open a door.
 pub(super) const DOOR_TOLL: f32 = 4.0 * CELL;
+/// Extra cost of a step the walker's own body gets stuck on: any way round it
+/// a search may take is better.
+const TIGHT_TOLL: f32 = 40.0;
 /// Extra cost of a ride on a lift, over how far it goes: what a runner covers
 /// in the few seconds it usually takes to come (inferred).
 pub(super) const LIFT_TOLL: f32 = 150.0;
@@ -146,6 +150,8 @@ pub struct PathSearch {
     drops: f32,
     /// How much the distance still to go counts against what a position cost.
     weight: f32,
+    /// The walker's own body; see [`Self::with_body`].
+    body: Option<BodySphere>,
 }
 
 impl PathSearch {
@@ -185,7 +191,17 @@ impl PathSearch {
             found: None,
             drops: 0.0,
             weight: 1.0,
+            body: None,
         }
+    }
+
+    /// Keeps routes to where the walker's own body gets through, which may be
+    /// wider than the one steps are walked with, as long as there is such a
+    /// way.
+    #[must_use]
+    pub const fn with_body(mut self, body: Option<BodySphere>) -> Self {
+        self.body = body;
+        self
     }
 
     /// Lets routes pass these closed doors, at a cost, for a walker that opens
@@ -274,6 +290,10 @@ impl PathSearch {
             // Every walk below stays within reach of the feet, so only nearby
             // obstacles are tested: the same answers, without visiting every
             // door's mesh on every probe.
+            let wide = self.body.map(|body| {
+                let near = world.near(feet, NEAR + body.radius());
+                near.with_body_sphere(Some(body))
+            });
             let world = &world.near(feet, NEAR);
             let opened = (!self.doors.is_empty()).then(|| world.with_doors_open(&self.doors));
             let steps = NEIGHBORS.map(|(di, dj)| {
@@ -304,7 +324,12 @@ impl PathSearch {
                 };
                 let next = (i, j, level(next_feet.y));
                 let door_toll = if door.is_some() { DOOR_TOLL } else { 0.0 };
-                let next_cost = cost + feet.distance(next_feet) + toll + door_toll;
+                let tight = wide.as_ref().is_some_and(|wide| {
+                    let along = (next_feet - feet).with_y(0.0);
+                    door.is_none() && !body_goes(wide, feet, along, (self.height, CELL / 2.0))
+                });
+                let tight_toll = if tight { TIGHT_TOLL } else { 0.0 };
+                let next_cost = cost + feet.distance(next_feet) + toll + door_toll + tight_toll;
                 if self
                     .nodes
                     .get(&next)
@@ -588,6 +613,18 @@ pub(super) fn clear_leg(world: &CollisionWorld, from: Vec3, to: Vec3, height: f3
             // Sideways first, so a wall between the leg and its neighbour fails.
             reach(from, from + offset).is_some_and(|beside| reach(beside, to + offset).is_some())
         })
+}
+
+/// Whether the body sphere `world` holds goes `along` from `feet`. It may slide
+/// along what stands beside the way, but no farther than `aside` from it.
+pub(super) fn body_goes(
+    world: &CollisionWorld,
+    feet: Vec3,
+    along: Vec3,
+    (height, aside): (f32, f32),
+) -> bool {
+    let end = world.body_segment(feet, along, height);
+    end.is_some_and(|end| (feet + along - end).with_y(0.0).length() <= aside)
 }
 
 /// Whether feet are close enough to a goal: within `reach` across, and on its

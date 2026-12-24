@@ -779,9 +779,9 @@ fn scripted_drop_app(
         )
         .unwrap(),
     )));
-    // The footprint still has support, but this first actual 0.3-unit
-    // input leaves it completely. Merely crossing the center is harmless.
-    let start = Vec3::new(0.0, 56.0, 0.3);
+    // The footprint still has support, but this first actual input, at its
+    // slowest too, leaves it. Merely crossing the center is harmless.
+    let start = Vec3::new(0.0, 56.0, 0.39);
     assert!(
         app.world()
             .resource::<Collision>()
@@ -3871,7 +3871,7 @@ fn hold_drop(
 #[test]
 fn a_heavy_load_makes_a_drop_no_walk_takes_of_one_that_hurts() {
     use eq_client_core::inventory::InventoryUpdate;
-    use eq_client_core::movement::{HARMLESS_DROP, MotionStep};
+    use eq_client_core::movement::{DEEPEST_DROP, MotionStep};
     let client = InstalledClient::Titanium;
     let mut online = online::OnlineState::new(true);
     online::testing::admit(&mut online, 11, online::testing::player(7));
@@ -3904,7 +3904,8 @@ fn a_heavy_load_makes_a_drop_no_walk_takes_of_one_that_hurts() {
             assert_eq!(cost.damage, 0, "{tenths} {limit} {part}: {landing:?}");
         }
     }
-    assert!((limits[0] - HARMLESS_DROP).abs() < f32::EPSILON);
+    // The map holds every drop that hurts somebody no more than this.
+    assert!((30.0..DEEPEST_DROP).contains(&limits[0]), "{limits:?}");
     assert!(limits[1] < limits[0] && limits[2] < limits[1], "{limits:?}");
     // By a lift in the Greater Faydark is a ledge 9.2 high, with a ramp round
     // the corner.
@@ -4149,5 +4150,37 @@ fn received_placement_and_death_clear_the_preserved_descent_and_cost() {
             assert!(controls.vertical.airborne.is_none());
         }
         assert!(controls.vertical.unreported.is_none());
+    }
+}
+
+/// A script's walk holds its keys itself, with no press on the keyboard.
+#[test]
+fn a_jump_a_scripts_walk_holds_leaves_the_ground() {
+    for (acts, starts) in [
+        (
+            vec![crate::keys::Act::Forward, crate::keys::Act::Jump],
+            true,
+        ),
+        (vec![crate::keys::Act::Forward], false),
+    ] {
+        let (mut app, receiver) = standing_jump(InstalledClient::Titanium);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        let route = eq_client_core::movement::Route::new(Vec3::ZERO, Vec3::Z * 100., 1., 6.);
+        app.insert_resource(
+            crate::script::Script::new(vec![crate::script::Step::WalkPlace {
+                destination: crate::script::PlaceDestination::Coordinates([0., 100., 0.]),
+                range: 1.,
+                duration: Duration::from_secs(60),
+            }])
+            .holding_for_test(acts.clone(), None)
+            .routing_for_test(route),
+        );
+        app.update();
+        let controls = app.world().resource::<Controls>();
+        let (crouch, jump) = (controls.vertical.crouch, controls.vertical.jump.is_some());
+        let (_, sent) = stances_and_jump(&receiver);
+        assert_eq!(crouch.is_some() || jump || sent, starts, "{acts:?}");
     }
 }

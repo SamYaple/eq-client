@@ -7,9 +7,13 @@
 use super::{CollisionWorld, Landing};
 use glam::Vec3;
 
-/// The highest drop that does no damage (inferred), which is also the
-/// deepest a route drops, so that routes never hurt.
+/// The highest drop that does no damage (inferred), for those of whom nothing
+/// more is known.
 pub const HARMLESS_DROP: f32 = 20.0;
+/// The deepest ledge a route drops off: a little more than a player who carries
+/// nothing takes unhurt by the original's rule. What one player takes is their
+/// own; see [`super::Ledges::down`].
+pub const DEEPEST_DROP: f32 = 31.0;
 /// Damage per square unit of drop past the harmless one (inferred): 160 at
 /// 100 units, about 810 at 200 and 11,500 at 700.
 const PER_SQUARE_UNIT: f32 = 0.025;

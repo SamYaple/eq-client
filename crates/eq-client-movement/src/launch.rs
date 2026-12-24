@@ -146,7 +146,7 @@ pub(crate) fn launch(
     let (jump_posture, stepping) = stance(reads, writes, before, physics, jump, shore.as_ref());
     let world = stepping.as_ref().unwrap_or(before.placed.world());
     let InputWrites { controls, .. } = writes;
-    let script_drop_blocked = consent(
+    let pace = consent(
         reads,
         controls,
         before,
@@ -158,7 +158,10 @@ pub(crate) fn launch(
             jump,
         },
     );
-    if script_drop_blocked {
+    let script_drop_blocked = pace.is_none();
+    if let Some(pace) = pace {
+        delta *= pace;
+    } else {
         // Keep the ordinary standing sample/authority path, with no authored
         // displacement or alternate shoreline/diagonal proposal this frame.
         delta = Vec3::ZERO;
@@ -363,10 +366,20 @@ struct Trial<'a> {
     jump: bool,
 }
 
-/// Whether a script's walk holds this sample back: at a gap, one that doesn't
-/// jump over it, and any whose drop its policy refuses, with the refusal kept
-/// for the script.
-fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: &Trial) -> bool {
+/// The shares of its stride a script's walk tries, the longest first. Who runs
+/// over the crest of a hill flies on and lands far down it, where a slower one
+/// keeps to the ground.
+const PACES: [f32; 4] = [1.0, 0.5, 0.25, 0.125];
+
+/// The share of this sample's stride that a script's walk may take. None holds
+/// the sample back: at a gap, one that doesn't jump over it, and any whose drop
+/// its policy refuses at every pace, with the refusal kept for the script.
+fn consent(
+    reads: &InputReads,
+    controls: &mut Controls,
+    before: &Before,
+    trial: &Trial,
+) -> Option<f32> {
     let Trial {
         world,
         physics,
@@ -399,6 +412,8 @@ fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: 
     let falling = previous_airborne
         .as_ref()
         .is_some_and(|flight| flight.peak().is_some());
+    let script_drop_policy = keys.script_drop_policy();
+    let harm = script_drop_policy.is_some_and(|(_, allowed)| allowed);
     if let Some(to) = keys.script_stride.over.filter(|_| moves && !falling)
         && !(jump
             && super::drops::lands(
@@ -407,38 +422,51 @@ fn consent(reads: &InputReads, controls: &mut Controls, before: &Before, trial: 
                 client,
                 previous_airborne.as_ref(),
                 probe,
-                to,
+                (to, harm),
             ))
     {
-        return true;
+        return None;
     }
     // Probe the same pose and walking collision world as the actual step.
-    let script_drop_policy = keys.script_drop_policy();
-    let script_drop_refusal = frame::script_drop_refusal(
-        frame::ScriptDropFacts {
-            flying,
-            swimming,
-            placement_blocked,
-            moves,
-            steers_in_air: physics.steers_in_air,
-        },
-        previous_airborne.as_ref(),
-        script_drop_policy.map(|(_, allowed)| allowed),
-        |allowed| {
-            super::drops::input(
-                world,
-                online.world(),
-                client,
-                previous_airborne.as_ref(),
-                probe,
-                allowed,
-            )
-            .map(|_| ())
-        },
-    );
-    let script_drop_blocked = script_drop_refusal.is_some();
-    if let Some(((identity, _), reason)) = script_drop_policy.zip(script_drop_refusal) {
+    let refusal = |pace: f32| {
+        frame::script_drop_refusal(
+            frame::ScriptDropFacts {
+                flying,
+                swimming,
+                placement_blocked,
+                moves,
+            },
+            script_drop_policy.map(|(_, allowed)| allowed),
+            |allowed| {
+                let probe = super::drops::Probe {
+                    delta: delta * pace,
+                    ..probe
+                };
+                super::drops::input(
+                    world,
+                    online.world(),
+                    client,
+                    previous_airborne.as_ref(),
+                    probe,
+                    allowed,
+                )
+                .map(|_| ())
+            },
+        )
+    };
+    let Some(reason) = refusal(PACES[0]) else {
+        return Some(PACES[0]);
+    };
+    let slower = PACES[1..].iter().copied();
+    if let Some(pace) = slower
+        .filter(|_| !jump)
+        .find(|&pace| refusal(pace).is_none())
+    {
+        return Some(pace);
+    }
+    // One who runs down a slope first comes to stand: a step from there may do.
+    if !falling && let Some((identity, _)) = script_drop_policy {
         controls.sample.script_drop_refused = Some((std::sync::Arc::clone(identity), now, reason));
     }
-    script_drop_blocked
+    None
 }

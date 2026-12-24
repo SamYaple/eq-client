@@ -702,8 +702,9 @@ impl Script {
         .then_some((&self.progress.identity, self.allow_drops))
     }
 
-    /// Consume a proposal's refusal once. Direct chase gets a route attempt;
-    /// an unsafe routed proposal or walk stops with its actual reason.
+    /// Consume a proposal's refusal once. Direct chase gets a route attempt, and
+    /// a route goes round a ledge that it turns out to lead down too deep;
+    /// any other unsafe proposal stops the script with its actual reason.
     pub(crate) fn drop_response(
         &mut self,
         report: Option<&(std::sync::Arc<()>, std::time::Instant, &'static str)>,
@@ -720,6 +721,14 @@ impl Script {
             self.chase_needs_route = true;
             self.chase_route_reason = Some(reason);
             self.route = None;
+            Some(DropResponse::FindRoute)
+        } else if self
+            .route
+            .as_mut()
+            .is_some_and(eq_client_core::movement::Route::shun_ledge)
+        {
+            self.progress
+                .event(format!("Walk looks for a way round: {reason}"));
             Some(DropResponse::FindRoute)
         } else {
             Some(DropResponse::Stop(reason))
@@ -2042,7 +2051,13 @@ fn run<'w, 's>(
         }
         match stage {
             safeguards::Stage::Source if !crossing.waiting => (),
-            safeguards::Stage::Source => return,
+            safeguards::Stage::Source => {
+                if crossing.came_out_here(&online) {
+                    let reason = "the zone line led to another place in the same zone";
+                    script.walk_failed(&mut keys, &mut mouse, reason);
+                }
+                return;
+            }
             stage => {
                 script.cancel_press(&mut buttons, &mut commands);
                 script.release(&mut keys, &mut mouse);

@@ -672,3 +672,25 @@ fn a_walker_on_a_part_of_a_lift_away_from_its_deck_steps_down() {
         assert!(feet.distance(goal) <= REACH + 0.5, "{feet:?}");
     }
 }
+
+#[test]
+fn a_step_down_off_a_lift_is_no_deeper_than_the_walker_takes() {
+    use crate::movement::{HARMLESS_DROP, lift::WayOff};
+    let scene = Scene::new();
+    let lifts = scene.lifts();
+    let off = |rise: f32, down: f32| {
+        let on = Vec3::new(1.0, COLUMN + rise, 0.5);
+        let world = scene.at(rise);
+        let way = lifts.off(&world, on, HEIGHT, Ledges::off(down));
+        (way, lifts.standing(&world, on, HEIGHT))
+    };
+    assert!(matches!(off(0.0, COLUMN + 1.0).0, Some(WayOff::Down(..))));
+    assert!(matches!(off(0.0, COLUMN - 1.0).0, Some(WayOff::Ride(_))));
+    // Where they stand for the mesh is told without knowing their load.
+    let high = HARMLESS_DROP + 2.0;
+    let (way, stands) = off(high - COLUMN, high + 1.0);
+    let Some(WayOff::Down(_, landing)) = way else {
+        panic!("{way:?}")
+    };
+    assert_ne!(stands, landing);
+}

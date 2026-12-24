@@ -8,6 +8,7 @@ use super::{
 use crate::{Act, ActSet, Vec3};
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::movement::{BodySphere, CollisionWorld, Leap, RunSpeedMultiplier};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How fast an unhurried player runs, in units a second.
@@ -266,12 +267,12 @@ fn nobody_jumps_a_gap_their_own_speed_does_not_carry_them_over() {
     }
 }
 
-/// [`gap`] 8 wide and `deep`, whose floor goes on to the side and leads up
+/// [`gap`] 8 wide and `deep` to a floor this `high`, whose own floor goes on to the side and leads up
 /// there, to floor that joins the near one and not the far one.
-fn way_out(deep: f32) -> Triangles {
+fn way_out(deep: f32, high: f32) -> Triangles {
     let quad = |[a, b, c, d]: [[f32; 3]; 4]| [[a, b, c], [a, c, d]];
-    let lower = |[x, y, z]: [f32; 3]| [x, if y < -4.0 { -deep } else { y }, z];
-    let mut ground: Triangles = gap(8.0, 0.0).iter().map(|face| face.map(lower)).collect();
+    let lower = |[x, y, z]: [f32; 3]| [x, if (y + 5.0).abs() < 0.1 { -deep } else { y }, z];
+    let mut ground: Triangles = gap(8.0, high).iter().map(|face| face.map(lower)).collect();
     let (begins, ends) = (20.0, 20.0 + 2.0 * deep);
     ground.extend(quad([
         [0.0, -deep, begins],
@@ -314,7 +315,7 @@ fn who_misses_falls_from_the_height_of_the_jump() {
         (bearable - rise - 0.5, true),
         (bearable - rise + 0.5, false),
     ] {
-        let ground = way_out(deep);
+        let ground = way_out(deep, 0.0);
         let world = with_body(CollisionWorld::new(ground.clone()).unwrap());
         let (end, _) = walk(
             (&ground, world),
@@ -338,7 +339,7 @@ fn a_jump_waits_until_the_session_takes_it() {
             &bench.online.world,
             bench.body,
             &scene(&bench.collision),
-            (Vec3::new(-1.5, 0.0, 0.0), Vec3::new(11.0, 0.0, 0.0)),
+            (Vec3::new(-1.5, 0.0, 0.0), Vec3::new(11.0, 0.0, 0.0), false),
             bench.now + Duration::from_millis(later),
         )
     };
@@ -351,4 +352,40 @@ fn a_jump_waits_until_the_session_takes_it() {
         bench.frame(FRAME);
     }
     assert!(!looks(&bench, 200));
+}
+
+#[test]
+fn a_jump_down_is_taken_as_deep_as_it_is_planned() {
+    let client = InstalledClient::Titanium;
+    let world = with_body(CollisionWorld::new(gap(8.0, 0.0)).unwrap());
+    let bench = Bench::new(world, Vec3::new(-25.0, 3.0, 0.0), 0.0);
+    let (mut controls, seen) = (bench.controls, &bench.online.world);
+    controls.granted.speed = Some(RUN);
+    let leap = controls.leap(client, seen, &bench.body, None).unwrap();
+    let limit = crate::harmless_drop(client, seen) - leap.rise();
+    // Unhurt, and with leave to be hurt.
+    for (low, harm) in [(limit - 1.1, false), (limit + 2.0, true)] {
+        let ground = way_out(low + 5.0, -low);
+        let world = with_body(CollisionWorld::new(ground.clone()).unwrap());
+        for frame in [7, 17, 33] {
+            let world = world.clone();
+            let map = (mapped(&ground, &world), &scene(&world));
+            let mut bench = Bench::new(world, Vec3::new(-25.0, 3.0, 0.0), 0.0);
+            bench.controls.granted.speed = Some(RUN);
+            bench.script.drops = Some((Arc::default(), harm));
+            let leap: fn(Leap) -> Leap = if harm {
+                Leap::over_any_gap
+            } else {
+                |leap| leap.over_gaps(100.0)
+            };
+            let goal = Vec3::new(35.0, -low, 0.0);
+            let mut stood = 0;
+            let length = Duration::from_millis(frame);
+            let end = followed(bench, map, goal, length, leap, |bench, feet| {
+                stood += u64::from(bench.script.acts == ActSet::NONE && feet.x > -3.0) * frame;
+            });
+            assert!(end.is_ok(), "{low} {frame}: {end:?}");
+            assert!(stood < 1_000, "{low} {frame}: {stood} ms at the brink");
+        }
+    }
 }

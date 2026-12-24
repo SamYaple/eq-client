@@ -34,8 +34,7 @@ pub(super) fn links(
     let Some(leap) = ledges.leap else {
         return Vec::new();
     };
-    // A step down is no ledge.
-    let down = ledges.down.max(MAX_GROUNDED_STEP);
+    let down = deepest(ledges, &leap);
     let mut found: Vec<GroundLink> = Vec::new();
     for stretch in &mesh.outline {
         if !reached(mesh.island_of(stretch.polygon)) {
@@ -74,6 +73,21 @@ pub(super) fn links(
         }
     }
     found
+}
+
+/// How far under the brink the far side may lie: they come down there from the
+/// height of the jump, and that may hurt no more than a drop off a ledge does.
+fn deepest(ledges: Ledges, leap: &Leap) -> f32 {
+    /// How much sooner such a fall hurts than one off a ledge as deep: at its
+    /// top the body still rises a little, so the fall runs a step behind.
+    const BEHIND: f32 = 1.0;
+    let fall = if leap.wants_out() {
+        leap.rise() + BEHIND
+    } else {
+        0.0
+    };
+    // A step down is no ledge.
+    (ledges.down - fall).max(MAX_GROUNDED_STEP)
 }
 
 /// Whether a way leads out of the gap from `at` along `out` to the floor `far`
@@ -187,7 +201,7 @@ pub(super) fn leading(
         into[place(to)].push(place(from));
     }
     if let Some(leap) = &ledges.leap {
-        let down = ledges.down.max(MAX_GROUNDED_STEP);
+        let down = deepest(ledges, leap);
         for stretch in &mesh.outline {
             let own = mesh.island_of(stretch.polygon);
             if reached(own) {

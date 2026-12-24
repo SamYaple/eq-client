@@ -45,6 +45,7 @@ mod edge;
 pub(crate) mod follow;
 pub(crate) mod ladder;
 mod leap;
+mod ledges;
 mod levitation;
 mod lift;
 pub(crate) mod melee_gate;

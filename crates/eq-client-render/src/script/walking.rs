@@ -267,7 +267,7 @@ pub(super) fn prepare(
     // at the edge, so without leave for that no way takes it.
     let ledges = if falls {
         let down = if script.allow_drops {
-            eq_client_core::movement::HARMLESS_DROP
+            eq_client_core::movement::DEEPEST_DROP
         } else {
             eq_client_movement::harmless_drop(client, online.world())
         };

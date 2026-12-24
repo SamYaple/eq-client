@@ -2870,9 +2870,9 @@ fn scripted_drop_bench(
             .chain(upper),
     )
     .unwrap();
-    // The footprint still has support, but this first actual 0.3-unit
-    // input leaves it completely. Merely crossing the center is harmless.
-    let start = Vec3::new(0.0, 56.0, 0.3);
+    // The footprint still has support, but this first actual input, at its
+    // slowest too, leaves it. Merely crossing the center is harmless.
+    let start = Vec3::new(0.0, 56.0, 0.39);
     assert!(bench.collision.support(start - Vec3::Y * 3.0).is_some());
     bench.drawn.translation = start;
     let mut player = bench.online.world().player().unwrap().clone();

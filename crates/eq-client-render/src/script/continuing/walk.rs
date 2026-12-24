@@ -559,7 +559,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                             online.world(),
                             body,
                             world,
-                            (feet, over),
+                            (feet, over, script.allow_drops),
                             real.now(),
                         )
                     });

@@ -185,3 +185,44 @@ fn a_crossing_that_comes_out_elsewhere_twice_is_left_out() {
         "{end}"
     );
 }
+
+/// The server moves the player who stands in the line to elsewhere in the zone.
+fn move_within(app: &mut App) {
+    let mut online = app.world_mut().resource_mut::<OnlineState>();
+    testing::news(
+        &mut online,
+        [WorldEvent::SameZoneRelocated(
+            eq_client_core::SameZoneRelocation {
+                session_id: 1,
+                spawn_id: 7,
+                position: eq_client_core::world_position([-10.0, 3.75, 0.0], 256.0),
+            },
+        )],
+    );
+    stand_at(app, -10.0, 0.0);
+}
+
+#[test]
+fn a_crossing_whose_line_only_moves_within_the_zone_is_left_out() {
+    for (source, said) in [
+        ("travel_to(\"butcher\", 600000)\n", "that can be walked"),
+        (
+            "cross_zone(\"gfaydark\", 3, 2, 600000)\n",
+            "another place in the same zone",
+        ),
+    ] {
+        let mut app = journey(source, [8.0, 12.0]);
+        until(&mut app, |app| crossing(app).is_some());
+        stand_at(&mut app, 10.0, 0.0);
+        until(&mut app, |app| {
+            app.world().resource::<Script>().exit_since.is_some()
+        });
+        move_within(&mut app);
+        until(&mut app, |app| {
+            app.world().resource::<Script>().status().phase() == Phase::Failed
+        });
+        let script = app.world().resource::<Script>();
+        let end = &script.status().events().back().unwrap().message;
+        assert!(end.contains(said), "{end}");
+    }
+}

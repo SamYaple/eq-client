@@ -274,13 +274,7 @@ fn follow(route: &mut Route, world: &CollisionWorld, mut feet: Vec3, goal: Vec3)
     panic!("route did not finish");
 }
 
-/// Follows a route that drops off a ledge as the online walker does:
-/// samples of `stride` toward the next waypoint, each stepped by the
-/// airborne controller in five 50 ms slices, telling the route whether
-/// it falls when `told`. Returns the feet at the end and how many samples
-/// between leaving the edge and landing turned back on the one before.
-fn follow_falling(planner: usize, start: Vec3, stride: f32, told: bool) -> (Vec3, usize) {
-    use crate::movement::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+fn falling_ledge() -> CollisionWorld {
     // An upper floor at y = 0 for z < 0, a lower one at y = -5 beyond it,
     // and the ledge's face between them.
     let mut triangles = quad(
@@ -302,7 +296,17 @@ fn follow_falling(planner: usize, start: Vec3, stride: f32, told: bool) -> (Vec3
         [30.0, 0.0, 0.0],
         [-30.0, 0.0, 0.0],
     ));
-    let world = CollisionWorld::new(triangles).unwrap();
+    CollisionWorld::new(triangles).unwrap()
+}
+
+/// Follows a route that drops off a ledge as the online walker does:
+/// samples of `stride` toward the next waypoint, each stepped by the
+/// airborne controller in five 50 ms slices, telling the route whether
+/// it falls when `told`. Returns the feet at the end and how many samples
+/// between leaving the edge and landing turned back on the one before.
+fn follow_falling(planner: usize, start: Vec3, stride: f32, told: bool) -> (Vec3, usize) {
+    use crate::movement::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = falling_ledge();
     let goal = Vec3::new(0.0, -5.0, 20.0);
     let mut feet = start;
     let mut route = planners(&world)[planner]
@@ -1132,6 +1136,50 @@ fn the_detour_around_an_open_leaf_may_not_plan_to_open_it_again() {
 }
 
 #[test]
+fn the_detour_around_an_open_leaf_leaves_room_for_the_walkers_own_body() {
+    let across = |from: f32, to: f32| {
+        let mesh = quad([from, 0., 0.], [to, 0., 0.], [to, 10., 0.], [from, 10., 0.]);
+        let back = mesh.map(|[a, b, c]| [c, b, a]);
+        let both = mesh.into_iter().chain(back);
+        Arc::new(crate::movement::CollisionMesh::new(both).unwrap())
+    };
+    let (feet, goal) = (Vec3::new(0., 0., -3.), Vec3::Z * 12.);
+    // The near way leads through a gap 3 wide between the open leaf's end and
+    // a wall, the other one round the leaf's far end.
+    let passes = |radius: Option<f32>| {
+        let mut world = open_field();
+        world.set_door_obstacles(vec![(7, across(-8., 2.)), (9, across(5., 40.))]);
+        let own = radius.and_then(|radius| crate::movement::BodySphere::new(radius, 4.4, 1.9));
+        let mut route = Route::new(feet, goal, 1., 6.).with_doors(vec![7]);
+        route.waypoints.push_back(goal);
+        route.crossings.push_back(Some(Passage::Door(7)));
+        route.walks_as(own, Vec::new());
+        route.reroute(&world, feet, goal, 7);
+        let own = world.clone().with_body_sphere(own);
+        let (mut at, mut passed) = (feet, None);
+        for tick in 0..300_u64 {
+            match route.next(&world, at, goal, 256, Duration::from_millis(tick * 100)) {
+                RouteStep::Searching => (),
+                RouteStep::Toward(next) => {
+                    let to = (next - at).with_y(0.).clamp_length_max(1.);
+                    let step = own.body_segment(at, to, 6.).unwrap_or(at + to);
+                    if at.z < 0. && step.z >= 0. {
+                        passed = Some(step.x);
+                    }
+                    at = step;
+                }
+                RouteStep::Arrived => return passed,
+                end => panic!("{end:?} at {at:?}"),
+            }
+        }
+        panic!("still at {at:?}")
+    };
+    assert!(passes(None).is_some_and(|x| x > 2.));
+    assert!(passes(Some(1.0)).is_some_and(|x| x > 2.));
+    assert!(passes(Some(2.08)).is_some_and(|x| x < -8.));
+}
+
+#[test]
 fn a_door_whose_open_leaf_still_blocks_the_doorway_is_asked_for_again() {
     let (world0, leaf) = wide_doorway((5.0, 15.0));
     for planner in planners(&world0) {
@@ -1516,6 +1564,68 @@ fn a_follower_climbs_to_a_raised_floor_by_its_ramp_or_stops_at_the_ledge() {
             end.y.abs() < 0.01 && end.z < 0.0 && end.z > -2.0 - FINAL_REACH - 0.1,
             "{planner:?}: {end:?}"
         );
+    }
+}
+
+#[test]
+fn a_walker_can_shun_the_landing_passed_while_still_above_it() {
+    let world = falling_ledge();
+    let feet = Vec3::new(0.0, 0.0, -0.5);
+    let landing = Vec3::new(0.0, -5.0, 1.5);
+    let goal = Vec3::new(0.0, -5.0, 20.0);
+    for falling in [false, true] {
+        let mut route = Route::new(feet, goal, 3.0, 6.0).with_ledges(Ledges::off(22.0));
+        route.waypoints = [landing, goal].into();
+        route.crossings = [None, None].into();
+        // In the air, horizontal reach alone advances past the landing.
+        route.advance_waypoints(&world, feet, falling);
+        assert_eq!(route.waypoints.len(), if falling { 1 } else { 2 });
+        assert!(route.shun_ledge());
+        assert!((route.ledges.down - (5.0 - MAX_GROUNDED_STEP)).abs() < f32::EPSILON);
+    }
+}
+
+#[test]
+fn a_walker_below_the_brink_passes_it_only_with_a_way_to_its_foot() {
+    let world = falling_ledge();
+    let feet = Vec3::new(0.0, -5.0, 5.0);
+    let brink = Vec3::new(0.0, 0.0, -0.5);
+    // Heading along the lower floor works. A point across the gap beyond
+    // the other end of that floor must not let the walker skip the brink.
+    for (distance, passes) in [(20.0, true), (40.0, false)] {
+        let foot = Vec3::new(0.0, -5.0, distance);
+        let mut route = Route::new(feet, foot, 3.0, 6.0);
+        route.waypoints = [brink, foot].into();
+        route.crossings = [None, None].into();
+        route.advance_waypoints(&world, feet, false);
+        assert_eq!(
+            route.waypoints.front(),
+            Some(if passes { &foot } else { &brink })
+        );
+    }
+}
+
+#[test]
+fn a_ledge_is_shunned_only_where_another_search_would_leave_it_out() {
+    let world = ledge(false);
+    let (feet, goal) = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(10.0, 0.0, -20.0));
+    // The way off a brink 1 on, as its distance and depth from here: a ledge
+    // the map holds, and walls that lean, which the grid goes down in several
+    // steps, each of a depth it may go, however deep the wall is.
+    for (way, shuns) in [
+        (&[(1.0, 0.0), (3.0, 20.0), (30.0, 20.0)][..], true),
+        (&[(1.0, 0.0), (3.0, 10.0), (5.0, 20.0), (30.0, 20.0)], true),
+        (&[(1.0, 0.0), (3.0, 10.0), (5.0, 20.0), (7.0, 27.0)], false),
+        (&[(1.0, 0.0), (30.0, 5.0)], false),
+        (&[(1.0, 0.0), (20.0, 0.0), (22.0, 10.0)], false),
+    ] {
+        let mut route = Route::new(feet, goal, 3.0, 6.0).with_ledges(Ledges::off(22.0));
+        while route.next(&world, feet, goal, 256, Duration::ZERO) == RouteStep::Searching {}
+        route.waypoints = way
+            .iter()
+            .map(|&(away, deep)| feet + Vec3::new(away, -deep, 0.0))
+            .collect();
+        assert_eq!(route.shun_ledge(), shuns, "{way:?}");
     }
 }
 
