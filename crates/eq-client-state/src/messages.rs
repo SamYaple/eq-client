@@ -82,16 +82,23 @@ impl Messages {
     }
 
     /// Formats server arguments without discarding their original item links.
+    ///
+    /// The list ends at the server's first empty argument, such as the plural
+    /// of one point in "%1 ability point%2", so a placeholder past its end
+    /// stands for an empty one.
     pub fn linked(&self, id: u32, arguments: &[eq_client_core::chat::RichText]) -> Said {
         use eq_client_core::chat::{RichText, Source};
-        let plain: Vec<_> = arguments
+        let mut plain: Vec<_> = arguments
             .iter()
             .map(|argument| argument.text.clone())
             .collect();
+        plain.resize(plain.len().max(9), String::new());
         if let Some(formatted) = self.0.format_with_database(id, &plain, &self.1) {
             let mut words = RichText::from(formatted.text);
             for span in formatted.arguments {
-                words.insert_links(&arguments[span.index], span.range.start);
+                if let Some(argument) = arguments.get(span.index) {
+                    words.insert_links(argument, span.range.start);
+                }
             }
             Said {
                 words,
@@ -187,6 +194,23 @@ mod tests {
             assert_eq!(result, Said::official(table.format(id, &raw).unwrap()));
             assert!(result.words.text.contains(title));
         }
+    }
+
+    #[test]
+    fn a_server_line_shows_nothing_for_an_empty_argument() {
+        let table = Messages::parse("EQST0002\n0 1\n1 Now %1 point%2 for %3%T4%B5(1).\n");
+        let line = |arguments: &[&str]| {
+            let arguments: Vec<_> = arguments.iter().map(|&text| text.into()).collect();
+            table.linked(1, &arguments).words.text
+        };
+        assert_eq!(line(&["2", "s", "Ada"]), "Now 2 points for Ada.");
+        assert_eq!(line(&["1"]), "Now 1 point for .");
+        assert_eq!(line(&[]), "Now  point for .");
+        // This client's own lines still show an argument that they forgot.
+        assert_eq!(
+            table.format(1, &["1".to_owned()]),
+            "Now 1 point%2 for %3%T4%B5(1)."
+        );
     }
 
     #[test]

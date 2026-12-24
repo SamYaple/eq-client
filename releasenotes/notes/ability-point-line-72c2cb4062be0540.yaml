@@ -1,0 +1,2 @@
+fixes:
+  - "On Quarm and TAKP, the line for a gained ability point no longer ends in “%2” when you have exactly one point."
