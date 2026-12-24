@@ -2708,6 +2708,7 @@ dependencies = [
  "eq-client-core",
  "eq-client-crash",
  "eq-client-render",
+ "eq-client-state",
  "eq-network",
  "find-msvc-tools",
  "flate2",

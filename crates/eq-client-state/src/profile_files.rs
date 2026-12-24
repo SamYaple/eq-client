@@ -194,21 +194,33 @@ impl FileKind {
 
     /// Refuses a text a newer client wrote.
     fn check(&self, text: Option<String>) -> io::Result<Option<String>> {
-        let newer = |text: &String| {
-            let (family, known) = self.header?.rsplit_once('v')?;
-            let read = text.lines().next()?.strip_prefix(family)?;
-            let read = read.strip_prefix('v')?.trim().parse::<u32>();
-            let known = known.parse().ok()?;
-            Some(read.map_or(true, |read| read > known))
-        };
-        if text.as_ref().and_then(newer).unwrap_or(false) {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "a newer version of this client wrote it",
-            ));
+        if let (Some(text), Some(header)) = (&text, self.header) {
+            check_version(text, header)?;
         }
         Ok(text)
     }
+}
+
+/// Refuses a text a newer client wrote: one whose first line is `header`,
+/// `# <what> v<number>`, with a higher number.
+///
+/// # Errors
+/// Says that a newer client wrote the text.
+pub fn check_version(text: &str, header: &str) -> io::Result<()> {
+    let newer = || {
+        let (family, known) = header.rsplit_once('v')?;
+        let read = text.lines().next()?.strip_prefix(family)?;
+        let read = read.strip_prefix('v')?.trim().parse::<u32>();
+        let known = known.parse().ok()?;
+        Some(read.map_or(true, |read| read > known))
+    };
+    if newer().unwrap_or(false) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a newer version of this client wrote it",
+        ));
+    }
+    Ok(())
 }
 
 /// What [`Store::follow`] found for the profile it changed to.

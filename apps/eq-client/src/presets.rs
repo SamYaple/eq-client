@@ -5,9 +5,11 @@
 //! remember the last account and world used and the installation each
 //! needs, never a password.
 use eq_client_core::atomic_file;
+use eq_client_state::profile_files::check_version;
 use eq_network::client::ServerProtocol;
 use std::{
     fmt::Write as _,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -190,26 +192,28 @@ impl Presets {
 
     /// The presets in the settings folder: the file there, or, without one,
     /// the seeded presets, which are written there for the player to edit.
-    /// Without a settings folder, or where the file there cannot be read,
-    /// the seeded presets, kept nowhere.
+    /// Without a settings folder, or where the file there cannot be read, is
+    /// not UTF-8 text or is a newer client's, the seeded presets, kept
+    /// nowhere.
     pub fn load(directory: Option<&Path>, environment: &Endpoint) -> Self {
         let Some(directory) = directory else {
             return Self::seeded(environment);
         };
-        let presets = match std::fs::read(directory.join(FILE)) {
-            Ok(bytes) => return Self::read(&String::from_utf8_lossy(&bytes)),
-            Err(error) => {
-                let mut presets = Self::seeded(environment);
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(
-                        "Cannot read the login servers' file, so nothing is saved to it: {error}"
-                    );
-                    presets.unread = true;
-                }
-                presets
-            }
+        let read = std::fs::read_to_string(directory.join(FILE))
+            .and_then(|text| check_version(&text, HEADER).map(|()| text));
+        let error = match read {
+            Ok(text) => return Self::read(&text),
+            Err(error) => error,
         };
-        presets.save(Some(directory));
+        let mut presets = Self::seeded(environment);
+        if error.kind() == io::ErrorKind::NotFound {
+            presets.save(Some(directory));
+        } else {
+            tracing::warn!(
+                "Cannot read the login servers' file, so nothing is saved to it: {error}"
+            );
+            presets.unread = true;
+        }
         presets
     }
 
@@ -612,6 +616,27 @@ mod tests {
             .collect();
         assert_eq!(names, [FILE], "and leaves no staging file");
         assert_eq!(std::fs::read_to_string(kept).unwrap(), "mine");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_another_encoding_or_a_newer_format_is_never_replaced() {
+        let directory =
+            std::env::temp_dir().join(format!("eq-client-presets-format-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join(FILE);
+        for theirs in [
+            &b"[P99]\ntype = p99\ninstallation = C:\\Spiele\\f\xfcr P99\n"[..],
+            &b"\xff\xfe[\0P\x009\x009\0]\0"[..],
+            &b"# eq-client login servers v2\n[P99]\ntype = p99\n"[..],
+        ] {
+            std::fs::write(&file, theirs).unwrap();
+            let mut presets = Presets::load(Some(&directory), &Endpoint::default());
+            assert_eq!(presets.list.len(), 4, "this run still offers the seeds");
+            presets.name_installation(0, Path::new("C:/EverQuest"));
+            presets.save(Some(&directory));
+            assert_eq!(std::fs::read(&file).unwrap(), theirs);
+        }
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

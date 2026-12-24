@@ -1,0 +1,2 @@
+fixes:
+  - "The client no longer overwrites a `login-servers.txt` that it cannot read, because an editor saved it as something other than UTF-8 or a newer client wrote it. You play on with the standard login servers until you mend the file."
