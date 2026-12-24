@@ -167,6 +167,12 @@ pub struct Player {
     worker: Option<JoinHandle<()>>,
 }
 
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
+
 impl Player {
     pub fn login(account: &str, name: &str) -> Result<Self> {
         let mut config = ClientConfig::for_protocol(
@@ -412,11 +418,16 @@ impl Player {
         });
     }
 
-    pub fn stop(mut self) {
+    /// Ends the session and waits for its thread.
+    pub fn halt(&mut self) {
         self.cancel.cancel();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+
+    pub fn stop(self) {
+        drop(self);
     }
 
     // What the client's windows do.

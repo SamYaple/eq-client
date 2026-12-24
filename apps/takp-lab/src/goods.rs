@@ -16,7 +16,7 @@ pub struct Item {
     stackable: bool,
     charges: i32,
     level: u32,
-    kind: i32,
+    pub kind: i32,
     lore: bool,
 }
 

@@ -1,7 +1,9 @@
 //! Plays a private TAKP server on this machine: characters with random
 //! belongings make a player's clicks at random, and what the client then
 //! shows is compared with what the server has stored.
+mod chores;
 mod goods;
+mod pairs;
 mod player;
 
 use anyhow::{Context, Result, bail};
@@ -17,14 +19,19 @@ use player::{Dice, Player, clock, sql};
 use std::{
     collections::BTreeMap,
     num::NonZeroU32,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Sender, channel},
+    },
     time::{Duration, Instant},
 };
 
 const CURSOR: InventorySlot = InventorySlot::CURSOR;
 
 /// Name, race, class, and the stat that takes the free points.
-const CAST: [(&str, u32, u32, usize); 12] = [
+const CAST: [(&str, u32, u32, usize); 15] = [
+    // The game master.
+    ("Labhelpa", 1, 1, 0),
     ("Labwara", 1, 1, 0),
     ("Labcleri", 1, 2, 6),
     ("Labpala", 5, 3, 0),
@@ -37,10 +44,12 @@ const CAST: [(&str, u32, u32, usize); 12] = [
     ("Labenche", 5, 14, 5),
     ("Labbeas", 130, 15, 0),
     ("Labmagi", 12, 13, 5),
+    ("Labshama", 2, 10, 6),
+    ("Labogre", 8, 1, 0),
 ];
 
 #[derive(Default)]
-struct Tally(BTreeMap<String, usize>);
+pub struct Tally(BTreeMap<String, usize>);
 
 impl Tally {
     fn count(&mut self, what: impl Into<String>) {
@@ -117,7 +126,7 @@ fn shown_coins(player: &Player) -> String {
     all.join("\t")
 }
 
-struct Actor<'a> {
+pub struct Actor<'a> {
     account: String,
     name: &'static str,
     id: String,
@@ -174,6 +183,10 @@ impl Actor<'_> {
         sql(&format!(
             "UPDATE character_data SET zone_id=8,x=-237,y=-43,z=4,heading=0,level=60,level2=60,\
              cur_hp=2000,mana=2000,str=200,hunger_level=6000,thirst_level=6000,firstlogon=0 WHERE id={id}"
+        ));
+        sql(&format!(
+            "REPLACE INTO character_bind (id,is_home,zone_id,x,y,z,heading) VALUES \
+             ({id},0,8,-237,-43,4,0),({id},1,8,-237,-43,4,0)"
         ));
         sql(&format!(
             "REPLACE INTO character_currency (id,platinum,gold,silver,copper,platinum_bank,\
@@ -598,7 +611,7 @@ impl Actor<'_> {
         bail!("no way in")
     }
 
-    fn play(&mut self, end: Instant) -> Result<()> {
+    fn play(&mut self, end: Instant, helper: &Sender<chores::Ask>) -> Result<()> {
         self.prepare().context("prepare")?;
         let mut player = self.enter()?;
         player.say(&format!(
@@ -619,7 +632,10 @@ impl Actor<'_> {
                             self.shop(&mut player);
                         }
                     }
-                    4..=13 => {
+                    4..=5 => self.eat(&mut player),
+                    6 => self.destroy(&mut player),
+                    7..=8 => self.drop_and_take(&mut player),
+                    9..=17 => {
                         if self.free_hand(&mut player) {
                             self.coins(&mut player);
                             if self.dice.chance(70) {
@@ -660,14 +676,18 @@ impl Actor<'_> {
                 self.agrees(&mut player, "after being thrown out");
                 continue;
             }
+            if self.dice.chance(7) {
+                self.die(&mut player, helper);
+            }
             let agrees = self.agrees(&mut player, "while playing");
             if !agrees || self.dice.chance(4) {
                 player.camp();
-                let before = player.admissions;
-                player.stop();
-                std::thread::sleep(Duration::from_secs(1));
-                player = self.enter()?;
-                let _ = before;
+                // Half the time the same session enters again.
+                if self.dice.chance(50) || player.select(None, true).is_err() {
+                    player.stop();
+                    std::thread::sleep(Duration::from_secs(1));
+                    player = self.enter()?;
+                }
                 self.agrees(&mut player, "after a new login");
             }
         }
@@ -688,45 +708,76 @@ fn main() {
         .ok()
         .and_then(|text| text.parse().ok())
         .unwrap_or(1);
-    let players = std::env::var("LAB_PLAYERS")
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(CAST.len());
+    let number = |name: &str, usual: usize| {
+        std::env::var(name)
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(usual)
+    };
+    let (alone, pairs) = (number("LAB_ALONE", 8), number("LAB_PAIRS", 3));
     println!("[{:8.3}] playing {seconds} s with seed {seed}", clock());
     let table = Arc::new(goods::table());
     println!("{} items to choose from", table.len());
     let end = Instant::now() + Duration::from_secs(seconds);
     let report = Arc::new(Mutex::new(Vec::new()));
+    let cast = |at: usize, table| {
+        let (name, race, class, stat) = CAST[at];
+        Actor {
+            account: format!("lab{name}").to_lowercase(),
+            name,
+            id: String::new(),
+            race,
+            class,
+            stat,
+            dice: Dice::new(seed * 1000 + at as u64),
+            tally: Tally::default(),
+            faults: 0,
+            table,
+        }
+    };
+    let told = |actor: &Actor, result: &Result<()>| {
+        let mut lines = vec![format!(
+            "== {}: {} faults, ended {result:?}",
+            actor.name, actor.faults
+        )];
+        lines.extend(
+            actor
+                .tally
+                .0
+                .iter()
+                .map(|(what, count)| format!("   {} {count:6} {what}", actor.name)),
+        );
+        report.lock().unwrap().push(lines.join("\n"));
+    };
     std::thread::scope(|scope| {
-        for (at, (name, race, class, stat)) in CAST.into_iter().enumerate().take(players) {
-            let (table, report) = (Arc::clone(&table), Arc::clone(&report));
+        let (table, cast, told) = (&table, &cast, &told);
+        let (helper, asks) = channel();
+        scope.spawn(move || {
+            let mut actor = cast(0, table.as_slice());
+            let result = chores::help(&mut actor, &asks);
+            told(&actor, &result);
+        });
+        for at in 1..=alone.min(CAST.len() - 1) {
+            let helper = helper.clone();
             scope.spawn(move || {
                 std::thread::sleep(Duration::from_millis(700 * at as u64));
-                let mut actor = Actor {
-                    account: format!("lab{name}").to_lowercase(),
-                    name,
-                    id: String::new(),
-                    race,
-                    class,
-                    stat,
-                    dice: Dice::new(seed * 1000 + at as u64),
-                    tally: Tally::default(),
-                    faults: 0,
-                    table: &table,
-                };
-                let result = actor.play(end);
-                let mut lines = vec![format!(
-                    "== {name}: {} faults, ended {result:?}",
-                    actor.faults
-                )];
-                lines.extend(
-                    actor
-                        .tally
-                        .0
-                        .iter()
-                        .map(|(what, count)| format!("   {name} {count:6} {what}")),
-                );
-                report.lock().unwrap().push(lines.join("\n"));
+                let mut actor = cast(at, table.as_slice());
+                let result = actor.play(end, &helper);
+                told(&actor, &result);
+            });
+        }
+        for pair in 0..pairs {
+            let first = 1 + alone + 2 * pair;
+            if first + 1 >= CAST.len() {
+                break;
+            }
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(700 * first as u64));
+                let mut one = cast(first, table.as_slice());
+                let mut two = cast(first + 1, table.as_slice());
+                let result = pairs::play(&mut one, &mut two, end);
+                told(&one, &result);
+                told(&two, &result);
             });
         }
     });
