@@ -459,23 +459,24 @@ fn level(y: f32) -> i16 {
 /// ledge or steep slope stops the character short of it. A gap narrower than a
 /// stride doesn't, on a walk straight ahead.
 pub(super) fn walk(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Option<Vec3> {
-    walk_over(world, (from, to), height, CELL)
+    walk_over(world, (from, to), height, CELL).map(|(end, _)| end)
 }
 
 /// [`walk`] for one step of a search, which may turn at the next: no walker
 /// turns between a ladder's rungs, so a gap stops it.
 fn walk_floor(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Option<Vec3> {
-    walk_over(world, (from, to), height, 0.0)
+    walk_over(world, (from, to), height, 0.0).map(|(end, _)| end)
 }
 
-/// [`walk`] over gaps up to `gap` wide.
+/// [`walk`] over gaps up to `gap` wide, with the cost along the ground.
 fn walk_over(
     world: &CollisionWorld,
     (from, to): (Vec3, Vec2),
     height: f32,
     gap: f32,
-) -> Option<Vec3> {
+) -> Option<(Vec3, f32)> {
     let mut feet = from;
+    let mut length = 0.0;
     if let Some(exit) = &world.route_exit
         && exit.near(feet)
         && let Some(released) = exit.released(world, feet, height)
@@ -496,6 +497,7 @@ fn walk_over(
             if (next - feet).with_y(0.0).dot(part) < 0.5 * part.length_squared() {
                 return None;
             }
+            length += step_cost(feet, next);
             feet = next;
             if !exit.overlaps(world, feet, height) {
                 break;
@@ -538,6 +540,7 @@ fn walk_over(
                     break;
                 }
             }
+            length += step_cost(feet, next);
             feet = next;
         }
         // A pass that gained less than a landing's width, or left the
@@ -547,7 +550,7 @@ fn walk_over(
             break;
         }
     }
-    (Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING).then_some(feet)
+    (Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING).then_some((feet, length))
 }
 
 /// The most times a walk goes on for what its steps left out.
@@ -587,8 +590,14 @@ pub(super) fn straightened(
     while next < path.len() {
         // Scan forward while the leg stays clear: the first leg that is not
         // ends the stretch, since one past a corner rarely clears again.
+        // A straight line can go down into a ravine and back up, further
+        // than following the bends. Allow the same slack as a landing.
+        let mut length = step_cost(from, path[next]);
         let to = (next + 1..path.len().min(next + 1 + LOOKAHEAD))
-            .take_while(|&later| clear_leg(world, from, path[later], height))
+            .take_while(|&later| {
+                length += step_cost(path[later - 1], path[later]);
+                clear_within(world, from, path[later], height, length + LANDING)
+            })
             .last()
             .unwrap_or(next);
         from = path[to];
@@ -598,20 +607,44 @@ pub(super) fn straightened(
     kept
 }
 
+/// Prefer gentler ground in both the mesh search and its shortcuts.
+/// A runner covers less ground on steep slopes. Past one up in one
+/// across, charge by grade up to twice the distance (inferred).
+pub(super) fn grade_cost(rise_squared: f32, run_squared: f32) -> f32 {
+    if rise_squared <= run_squared {
+        1.0
+    } else if rise_squared >= 4.0 * run_squared {
+        2.0
+    } else {
+        (rise_squared / run_squared).sqrt()
+    }
+}
+
+pub(super) fn step_cost(from: Vec3, to: Vec3) -> f32 {
+    let d = to - from;
+    d.length() * grade_cost(d.y * d.y, d.with_y(0.0).length_squared())
+}
+
 /// Whether a straight walk from `from` reaches `to` on its floor, and so do the
 /// walks beside it, [`CLEARANCE`] to either side.
 pub(super) fn clear_leg(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32) -> bool {
-    let reach = |from: Vec3, to: Vec3| {
-        walk(world, from, Vec2::new(to.x, to.z), height)
-            .filter(|end| (end.y - to.y).abs() <= MAX_GROUNDED_STEP)
+    clear_within(world, from, to, height, f32::INFINITY)
+}
+
+fn clear_within(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32, limit: f32) -> bool {
+    let reach = |from: Vec3, to: Vec3, budget: f32| {
+        walk_over(world, (from, Vec2::new(to.x, to.z)), height, CELL)
+            .filter(|(end, cost)| *cost <= budget && (end.y - to.y).abs() <= MAX_GROUNDED_STEP)
+            .map(|(end, _)| end)
     };
     let along = Vec2::new(to.x - from.x, to.z - from.z);
     let side = along.perp().normalize_or_zero() * CLEARANCE;
-    reach(from, to).is_some()
+    reach(from, to, limit).is_some()
         && [side, -side].into_iter().all(|side| {
             let offset = Vec3::new(side.x, 0.0, side.y);
             // Sideways first, so a wall between the leg and its neighbour fails.
-            reach(from, from + offset).is_some_and(|beside| reach(beside, to + offset).is_some())
+            reach(from, from + offset, f32::INFINITY)
+                .is_some_and(|beside| reach(beside, to + offset, f32::INFINITY).is_some())
         })
 }
 

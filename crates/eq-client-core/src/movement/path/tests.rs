@@ -129,6 +129,50 @@ fn a_search_passes_an_openable_door_paying_its_toll_and_keeps_the_hop_through_it
 }
 
 #[test]
+fn a_clear_line_through_a_dip_can_be_longer_than_going_around() {
+    let mut land = Vec::new();
+    for (x, y, end, finish, width) in [
+        (-48., 0., -10., 0., 24.),
+        (-10., 0., 0., -15., 8.),
+        (0., -15., 10., 0., 8.),
+        (10., 0., 48., 0., 24.),
+    ] {
+        land.extend(quad(
+            [x, y, -24.],
+            [x, y, width],
+            [end, finish, width],
+            [end, finish, -24.],
+        ));
+    }
+    land.extend(quad(
+        [-10., 0., 8.],
+        [-10., 0., 24.],
+        [10., 0., 24.],
+        [10., 0., 8.],
+    ));
+    let world = CollisionWorld::new(land).unwrap();
+    let start = Vec3::new(-32., 0., 0.);
+    let goal = Vec3::new(32., 0., 0.);
+    assert!(clear_leg(&world, start, goal, 6.));
+    let via = [Vec3::new(-10., 0., 13.), Vec3::new(10., 0., 13.), goal];
+    assert_walkable(&world, start, &via);
+    assert_eq!(straighten(&world, start, &via, 6.), via);
+    // When the dip is already part of the way, there is no reason to ban it.
+    let path = [
+        Vec3::new(-10., 0., 0.),
+        Vec3::new(0., -15., 0.),
+        Vec3::new(10., 0., 0.),
+        goal,
+    ];
+    assert_eq!(straighten(&world, start, &path, 6.), [goal]);
+    // A single bend leaves a clear shot at the goal, back through the dip.
+    let bend = [Vec3::new(0., 0., 17.), goal];
+    assert!(clear_leg(&world, start, bend[0], 6.));
+    assert!(clear_leg(&world, bend[0], goal, 6.));
+    assert_eq!(straighten(&world, start, &bend, 6.), bend);
+}
+
+#[test]
 fn an_open_floor_route_straightens_into_one_leg() {
     let world = CollisionWorld::new(floor()).unwrap();
     // Off the grid's eight directions, so the search returns a zigzag.

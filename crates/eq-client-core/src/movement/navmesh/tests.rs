@@ -1065,6 +1065,49 @@ mod routes {
         }
     }
 
+    #[test]
+    fn a_level_crossing_can_beat_two_short_steep_slopes() {
+        // The slope changes at the test mesh's tile boundaries, so a
+        // polygon cannot average a steep face with either level bank.
+        let start = Vec3::new(-32., 0., 0.);
+        let goal = Vec3::new(32., 0., 0.);
+        for (depth, bridge, take_bridge) in
+            [(24., true, true), (4., true, false), (24., false, false)]
+        {
+            let mut ground = Vec::new();
+            for (x, y, end, finish, width) in [
+                (-48., 0., -16., 0., 46.),
+                (-16., 0., 0., -depth, 10.),
+                (0., -depth, 16., 0., 10.),
+                (16., 0., 48., 0., 46.),
+            ] {
+                ground.extend(super::quad(
+                    [x, y, -16.],
+                    [x, y, width],
+                    [end, finish, width],
+                    [end, finish, -16.],
+                ));
+            }
+            if bridge {
+                ground.extend(super::quad(
+                    [-16., 0., 30.],
+                    [-16., 0., 46.],
+                    [16., 0., 46.],
+                    [16., 0., 30.],
+                ));
+            }
+            let (world, mesh) = zone(&ground);
+            let mut search = mesh.search(request(start, goal, Vec::new()));
+            let path = found(run(&mut *search, &world, 64).0);
+            assert_eq!(mesh_planned(&*search).2, None);
+            assert_eq!(
+                path.iter().any(|p| p.z >= 30.),
+                take_bridge,
+                "depth {depth} bridge {bridge}: {path:?}"
+            );
+        }
+    }
+
     fn split_floor(gap: f32, rise: f32) -> NavMesh {
         let rectangle = |low, high, y| super::Polygon {
             vertices: vec![

@@ -12,7 +12,8 @@ use crate::movement::BODY_REACH;
 use crate::movement::lift::{Onto, WayOff};
 use crate::movement::navigator::LOCAL_EXPANSIONS;
 use crate::movement::path::{
-    CELL, CLEARANCE, DOOR_REACH, DOOR_TOLL, HEIGHT_REACH, clear_leg, climb, drop, walk,
+    CELL, CLEARANCE, DOOR_REACH, DOOR_TOLL, HEIGHT_REACH, LANDING, clear_leg, climb, drop,
+    step_cost, walk,
 };
 use crate::movement::{
     CollisionWorld, Fallback, GridNavigator, LiftEnd, LiftLink, MAX_GROUNDED_STEP, Navigator,
@@ -316,7 +317,8 @@ fn legs(
 /// corridor's funnel turns wherever the corridor does, and how the floor is
 /// cut into polygons bends a corridor through open floor. A corner goes
 /// when the straight way past it keeps the route's room from the mesh's
-/// outline and passes no door the way through the corner didn't.
+/// outline, stays within the cost of the bends along the ground and
+/// passes no door the way through the corner didn't.
 fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3>) -> Vec<Vec3> {
     // How many corners ahead a straight way is looked for, to keep a long
     // winding way's work short.
@@ -329,18 +331,21 @@ fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3
         let straight = (at + 1..corners.len().min(at + 1 + AHEAD))
             .rev()
             .find(|&next| {
-                let paid: f32 = std::iter::once(before)
-                    .chain(corners[at..=next].iter().copied())
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .map(|leg| toll(leg[0], leg[1]).unwrap_or(0.0))
-                    .sum();
+                let mut paid = 0.0;
+                let mut cost = 0.0;
+                let mut last = before;
+                for &corner in &corners[at..=next] {
+                    paid += toll(last, corner).unwrap_or(0.0);
+                    cost += step_cost(last, corner);
+                    last = corner;
+                }
                 toll(before, corners[next]).is_some_and(|toll| toll <= paid)
-                    && straight(mesh, before, corners[next]).is_some_and(|crossed| {
-                        areas.refused.is_empty()
-                            || !crossed
-                                .windows(2)
-                                .any(|pair| areas.refused.contains(&(pair[0], pair[1])))
+                    && straight(mesh, before, corners[next]).is_some_and(|(crossed, direct)| {
+                        direct <= cost + LANDING
+                            && (areas.refused.is_empty()
+                                || !crossed
+                                    .windows(2)
+                                    .any(|pair| areas.refused.contains(&(pair[0], pair[1]))))
                     })
             });
         if let Some(next) = straight {
@@ -1016,7 +1021,9 @@ impl MeshSearch {
             let mut from = start;
             for leg in &legs {
                 if !leg.drop && leg.passage.is_none() {
-                    corridor.extend(straight(&self.mesh, from, leg.to).into_iter().flatten());
+                    if let Some((crossed, _)) = straight(&self.mesh, from, leg.to) {
+                        corridor.extend(crossed);
+                    }
                     corridor.extend(self.mesh.locate(leg.to).map(|(polygon, _)| polygon));
                 }
                 from = leg.to;

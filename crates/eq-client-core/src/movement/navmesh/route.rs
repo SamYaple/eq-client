@@ -6,7 +6,7 @@ use super::water::{STROKE_TOLL, Stroke, Water};
 use super::{LedgeLink, NavMesh};
 use crate::movement::{
     CollisionWorld, Ledges, Lifts, MAX_GROUNDED_STEP, Passage,
-    path::{CLEARANCE, DOOR_TOLL, LIFT_TOLL},
+    path::{CLEARANCE, DOOR_TOLL, LIFT_TOLL, grade_cost, step_cost},
 };
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
@@ -271,6 +271,23 @@ pub(super) enum Corridor {
     Failed,
 }
 
+/// Use the slope of the face even when the search enters and leaves it
+/// at the same height. Its normal gives rise over run across the slope.
+fn ground_cost(mesh: &NavMesh, at: u32) -> f32 {
+    // A swim can leave and reach points outside the floor polygons.
+    let Some((&origin, corners)) = mesh
+        .polygons
+        .get(at as usize)
+        .and_then(|p| p.vertices.split_first())
+    else {
+        return 1.0;
+    };
+    let normal = corners.windows(2).fold(Vec3::ZERO, |sum, edge| {
+        sum + (edge[0] - origin).cross(edge[1] - origin)
+    });
+    grade_cost(normal.with_y(0.0).length_squared(), normal.y * normal.y)
+}
+
 impl PolygonSearch {
     /// A search from `start` on polygon `from` to `goal` on polygon `to`,
     /// with the distance still to go weighed `weight` times; it may
@@ -395,6 +412,7 @@ impl PolygonSearch {
                 continue;
             }
             self.expanded += 1;
+            let ground = ground_cost(mesh, at);
             // Across a shared edge, at no extra cost, where the stretch of
             // it with room lies on the shortest way on to the goal: a way's
             // cost is then near its length once straightened, where one
@@ -453,11 +471,11 @@ impl PolygonSearch {
                         continue;
                     };
                     toll += last;
-                    entry.distance(self.goal)
+                    entry.distance(self.goal) * ground_cost(mesh, to)
                 } else {
                     0.0
                 };
-                let next = cost + point.distance(step.leave) + step.extra + onward + toll;
+                let next = cost + point.distance(step.leave) * ground + step.extra + onward + toll;
                 if self.best.get(&to).is_none_or(|(old, _, _)| next < *old) {
                     self.best.insert(to, (next, entry, Some((at, via))));
                     if let (Via::Swim(over), Some(water)) = (via, &mut self.water) {
@@ -686,8 +704,8 @@ fn crossing(from: Vec3, goal: Vec3, a: Vec3, b: Vec3) -> Vec3 {
 /// each edge on the way within the stretch of it that keeps the route's
 /// room from the mesh's outline, or the room the way's own ends have where
 /// that is less, to a polygon that holds `b`. The polygons it crosses, when
-/// it can.
-pub(super) fn straight(mesh: &NavMesh, a: Vec3, b: Vec3) -> Option<Vec<u32>> {
+/// it can, and the cost along the floor at the crossed edges.
+pub(super) fn straight(mesh: &NavMesh, a: Vec3, b: Vec3) -> Option<(Vec<u32>, f32)> {
     // How much less than the route's room a way's ends may have and the way
     // still be held to the route's: its corners are measured to about this.
     const ABOUT: f32 = 0.1;
@@ -699,13 +717,14 @@ pub(super) fn straight(mesh: &NavMesh, a: Vec3, b: Vec3) -> Option<Vec<u32>> {
     let length = way.length();
     let (mut at, _) = mesh.locate(a)?;
     let mut crossed = vec![at];
+    let (mut last, mut cost) = (a, 0.0);
     let room = mesh.room_at(a, CLEARANCE).min(mesh.room_at(b, CLEARANCE));
     let (mut from, mut gone) = (None, -NEAR);
     // More polygons than any straight way crosses.
     for _ in 0..4096 {
         let polygon = &mesh.polygons[at as usize];
         if super::height_in(&polygon.vertices, b).is_some_and(|floor| (floor - b.y).abs() <= 3.0) {
-            return Some(crossed);
+            return Some((crossed, cost + step_cost(last, b)));
         }
         // The edge the way leaves by: the farthest along it.
         let leaves = polygon
@@ -738,10 +757,12 @@ pub(super) fn straight(mesh: &NavMesh, a: Vec3, b: Vec3) -> Option<Vec<u32>> {
                         && on_edge
                         && mesh.room_at(link.a.lerp(link.b, u.clamp(0.0, 1.0)), room)
                             >= room - NEAR))
-                    .then_some((t, link.to))
+                    .then(|| (t, link.to, link.a.lerp(link.b, u.clamp(0.0, 1.0))))
             })
             .max_by(|x, y| x.0.total_cmp(&y.0));
-        let (t, to) = leaves?;
+        let (t, to, point) = leaves?;
+        cost += step_cost(last, point);
+        last = point;
         (from, gone, at) = (Some(at), t, to);
         crossed.push(at);
     }
