@@ -186,6 +186,12 @@ pub(crate) fn global_characters() -> impl Iterator<Item = String> {
     std::iter::once("global_chr".to_owned()).chain((2..=7).map(|i| format!("global{i}_chr")))
 }
 
+/// The global archive that adds later movements to those of the players' and
+/// their like in the others: the relaxed stance and its idle move, and most
+/// emotes. The program has them beside the rest, because it takes each clip
+/// from the first archive that has it (EQGraphicsDX9.dll 0x1001ce00).
+pub(crate) const LATER_MOVEMENTS: &str = "global3_chr";
+
 /// The classic item archives, searched in this order; each holds a WLD of
 /// the same name. An installation may lack the later ones.
 pub(crate) const ITEMS: [&str; 7] = [

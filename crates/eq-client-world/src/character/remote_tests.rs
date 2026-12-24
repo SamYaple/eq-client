@@ -22,7 +22,7 @@ fn scene_with_model(
     scene_with_asset(generation, kind, asset)
 }
 
-fn scene_with_asset(
+pub(super) fn scene_with_asset(
     generation: GameDialect,
     kind: SpawnKind,
     asset: CharacterAsset,
@@ -37,6 +37,7 @@ fn scene_with_asset(
         session::admit(&mut online, 1, session::player(7));
         let mut other = session::pet(5, 7);
         other.kind = kind;
+        other.pet_owner = None;
         other.race = 1;
         other.gender = 0;
         other.size = 6.0;
@@ -53,7 +54,7 @@ fn scene_with_asset(
     (app, root, now)
 }
 
-fn update(app: &mut App, at: Instant, velocity: [f32; 3], forward: f32) {
+pub(super) fn update(app: &mut App, at: Instant, velocity: [f32; 3], forward: f32) {
     session::news_at(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [WorldEvent::Position {
@@ -69,7 +70,7 @@ fn update(app: &mut App, at: Instant, velocity: [f32; 3], forward: f32) {
     frame(app);
 }
 
-fn frame(app: &mut App) {
+pub(super) fn frame(app: &mut App) {
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(Duration::from_millis(100));

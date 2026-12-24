@@ -16,6 +16,7 @@ use eq_client_core::world::Motion;
 
 pub mod graphics;
 mod remote;
+mod stance;
 use std::sync::Arc;
 
 use crate::gpu_assets::{create_render_primitives, create_texture_images};
@@ -63,6 +64,8 @@ pub struct AnimatedCharacter {
     /// While it stands up from sitting: the time in the sitting clip it is
     /// drawn at, running back towards the clip's start. See [`rising`].
     rise: Option<f32>,
+    /// When it may next make an idle move.
+    idle: stance::IdleBeat,
     /// The swings the server sent for the spawn drawn.
     swings: Swings,
     /// Whether the latest of them moves the upper body alone, over legs that
@@ -586,6 +589,7 @@ fn hang(
             last_pose: None,
             fade: None,
             rise: None,
+            idle: stance::IdleBeat::default(),
             swings: Swings::default(),
             over_legs: false,
             arms: Arms::default(),
@@ -599,15 +603,16 @@ fn hang(
 }
 
 /// How long a clip takes to show fully over the one before it, in seconds.
-/// The program fades the new clip in and the old one out over the mean of
-/// the new clip's blend-in and the old one's blend-out (eqgame.exe
+/// The program's older controller always takes 100 ms (0x450c2f, its constant
+/// at 0x640e20). The newer one fades the new clip in and the old one out over
+/// the mean of the new clip's blend-in and the old one's blend-out (eqgame.exe
 /// 0x485eb7, from its table at 0x692530, in milliseconds). Every clip's
 /// are 100 and 100 but the two standing ones', "STND" and "IDLE", which
 /// blend in over 250: so 100 ms between clips and 175 ms into standing.
 /// Inferred: that those two are the models' `P01` and `O01`, which a
 /// model's own data decides.
-fn blend_seconds(into: &str) -> f32 {
-    if matches!(into, STANDING_CLIP | "O01") {
+fn blend_seconds(into: &str, newer: bool) -> f32 {
+    if newer && matches!(into, STANDING_CLIP | "O01") {
         0.175
     } else {
         0.1
@@ -658,14 +663,15 @@ struct Fade {
 }
 
 impl Fade {
-    /// The fade that leaving a clip for `into` starts: `shown` is the clip
-    /// left, the seconds into it and its rate, `timing` how its last pose
-    /// was timed, and `running` the fade it was still in, if any.
+    /// The fade of `over` seconds ([`blend_seconds`]) that leaving a clip
+    /// starts: `shown` is the clip left, the seconds into it and its rate,
+    /// `timing` how its last pose was timed, and `running` the fade it was
+    /// still in, if any.
     fn leaving(
         (clip, elapsed, rate): ((&'static str, bool), f32, f32),
         timing: Timing,
         running: Option<Self>,
-        into: &str,
+        over: f32,
     ) -> Self {
         let (at, rate) = match timing {
             Timing::Running => (elapsed, rate),
@@ -677,7 +683,7 @@ impl Fade {
             rate,
             weight: running.map_or(1.0, Self::risen),
             since: 0.0,
-            over: blend_seconds(into),
+            over,
         }
     }
 
@@ -749,7 +755,7 @@ impl Arms {
             })
         };
         // Neither clip is one of the two standing ones.
-        let share = self.since / blend_seconds("");
+        let share = self.since / blend_seconds("", true);
         match (pose(self.was).filter(|_| share < 1.0), pose(self.now)) {
             (None, None) => legs,
             (was, now) => was
@@ -1004,9 +1010,38 @@ pub fn animate(
             humanoid,
             moving,
         };
-        let new_gesture = character.swings.follow(news, dt, controller, |clip| {
+        let mut new_gesture = character.swings.follow(news, dt, controller, |clip| {
             character.asset.clip_seconds(clip)
         });
+        if moving || posed(posture) {
+            character.swings.leaves_idle_move();
+        }
+        let ducking = posture == Some(eq_client_core::PostureState::Ducking);
+        // The offline previews hold still, so that their pictures repeat.
+        if character.idle.follow(dt, moving, ducking)
+            && !new_gesture
+            && !character.over_legs
+            && !controller.newer
+            && acting.is_none()
+            && world.session_id().is_some()
+            && !world.attack().on()
+        {
+            let pet = id
+                .and_then(|id| world.spawn(id))
+                .is_some_and(|spawn| spawn.state.pet_owner.is_some_and(|owner| owner != 0));
+            let stance = character.clip.0;
+            let length = |clip: &str| character.asset.clip_seconds(clip);
+            // The stance shows its whole clip before anything so slight
+            // follows it (0x451205).
+            let whole = length(stance).is_some_and(|length| character.elapsed >= length);
+            let has = |clip: &str| length(clip).is_some();
+            if let Some(action) =
+                stance::idle_move(stance, pet, stance::roll(), has).filter(|_| whole)
+            {
+                character.swings.plays(action);
+                new_gesture = true;
+            }
+        }
         if new_gesture {
             character.over_legs = false;
         }
@@ -1185,6 +1220,18 @@ pub fn animate(
             Some(Gesture { clip, at }) if !free => ((clip, true), Some(at), None),
             _ => (selected, pinned, over),
         };
+        // The older controller stands by the clip it showed last.
+        let selected = if selected.0 == STANDING_CLIP
+            && pinned.is_none()
+            && arms.is_none()
+            && !controller.newer
+        {
+            stance::stance_after(character.clip.0, |clip| {
+                character.asset.clip_seconds(clip).is_some()
+            })
+        } else {
+            selected
+        };
         character.arms.play(arms, character.clip.0);
         character.over_legs = arms.is_some();
         let changed = selected != character.clip;
@@ -1194,7 +1241,7 @@ pub fn animate(
                     (character.clip, character.elapsed, character.rate),
                     timing,
                     character.fade,
-                    selected.0,
+                    blend_seconds(selected.0, controller.newer),
                 )
             });
             character.clip = selected;
@@ -1598,6 +1645,22 @@ impl Swings {
             }
         }
         started
+    }
+
+    /// Starts a motion of the character's own, such as an idle move.
+    fn plays(&mut self, action: u16) {
+        let motion = Motion {
+            count: self.seen.unwrap_or_default(),
+            action,
+            speed: 1.0,
+        };
+        self.latest = Some((motion, 0.0));
+    }
+
+    /// Ends an idle move at once, as moving, sitting and ducking do.
+    fn leaves_idle_move(&mut self) {
+        self.latest
+            .take_if(|(motion, _)| stance::is_idle_move(motion.action));
     }
 
     /// What the character plays over its stance: the latest swing or
@@ -2317,5 +2380,7 @@ mod layer_tests;
 mod own_jump_tests;
 #[cfg(test)]
 mod remote_tests;
+#[cfg(test)]
+mod stance_tests;
 #[cfg(test)]
 mod tests;

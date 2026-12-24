@@ -1050,7 +1050,7 @@ pub fn load_character(path: &Path, model: &str) -> Result<CharacterAsset, LoadEr
 
 /// Loads a model as [`load_character`] does, reading its donor's animation
 /// tracks from the first of `donor_archives` that has them when the model's
-/// own archive has none. Every archive is parsed once per `parsed` handle;
+/// own archive has none, and the later movements it still lacks from theirs. Every archive is parsed once per `parsed` handle;
 /// donor archives that cannot be read are skipped.
 ///
 /// # Errors
@@ -1080,8 +1080,8 @@ pub(super) fn load_with_source(
     source: Option<&str>,
 ) -> Result<CharacterAsset, LoadError> {
     let mut donor_paths = Vec::new();
-    if source.is_some() {
-        for donor in donors {
+    for donor in donors {
+        if source.is_some() || has_later_movements(donor) {
             donor_paths.extend(parsed.candidates(donor)?.into_iter().map(|row| row.path));
         }
     }
@@ -1093,6 +1093,13 @@ pub(super) fn load_with_source(
         }
     }
     Err(invalid("missing model source"))
+}
+
+/// Whether this is the archive of the later movements.
+fn has_later_movements(archive: &Path) -> bool {
+    archive
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case(crate::archives::LATER_MOVEMENTS))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1143,6 +1150,17 @@ fn load_one(
             let doc = lender.doc();
             if gather_clips(doc, &name, &bone_names, Some(source), false, &mut clips) > 0 {
                 break;
+            }
+        }
+    }
+    for other in donor_archives {
+        if has_later_movements(other)
+            && let Ok(lender) = parsed.read(other)
+        {
+            let mut later = HashMap::new();
+            gather_clips(lender.doc(), &name, &bone_names, source, true, &mut later);
+            for (code, tracks) in later {
+                clips.entry(code).or_insert(tracks);
             }
         }
     }

@@ -6,17 +6,21 @@ fn close(a: f32, b: f32) -> bool {
 }
 
 #[test]
-fn a_clip_fades_in_over_a_tenth_of_a_second_and_standing_over_more() {
-    assert!(close(blend_seconds("L01"), 0.1));
-    assert!(close(blend_seconds("L03"), 0.1));
-    assert!(close(blend_seconds("D05"), 0.1));
-    assert!(close(blend_seconds(STANDING_CLIP), 0.175));
-    assert!(close(blend_seconds("O01"), 0.175));
+fn a_clip_fades_in_over_a_tenth_of_a_second_and_the_newer_standing_over_more() {
+    for clip in ["L01", "L03", "D05"] {
+        assert!(close(blend_seconds(clip, true), 0.1));
+    }
+    assert!(close(blend_seconds(STANDING_CLIP, true), 0.175));
+    assert!(close(blend_seconds("O01", true), 0.175));
+    // The controller of the classic and Luclin models knows no such clips.
+    for clip in [STANDING_CLIP, stance::RELAXED_CLIP, "O01", "L01"] {
+        assert!(close(blend_seconds(clip, false), 0.1));
+    }
 }
 
 #[test]
 fn a_fade_runs_in_a_straight_line_while_the_clip_left_plays_on() {
-    let fade = Fade::leaving((("P01", false), 0.5, 1.0), Timing::Running, None, "L01");
+    let fade = Fade::leaving((("P01", false), 0.5, 1.0), Timing::Running, None, 0.1);
     assert_eq!((fade.clip, fade.weight), (("P01", false), 1.0));
     // At the change the pose is still all the clip left.
     assert!(close(fade.share(), 0.0));
@@ -29,32 +33,32 @@ fn a_fade_runs_in_a_straight_line_while_the_clip_left_plays_on() {
     assert_eq!(fade.after(0.1), None);
     assert_eq!(fade.after(0.05).and_then(|fade| fade.after(0.06)), None);
     // Into standing it takes 175 ms.
-    let standing = Fade::leaving((("L01", false), 0.5, 1.0), Timing::Running, None, "P01");
+    let standing = Fade::leaving((("L01", false), 0.5, 1.0), Timing::Running, None, 0.175);
     assert!(standing.after(0.17).is_some());
     assert_eq!(standing.after(0.175), None);
     // A swim clip left plays on at the rate it had.
-    let swim = Fade::leaving((("P06", false), 1.0, 0.5), Timing::Running, None, "L09");
+    let swim = Fade::leaving((("P06", false), 1.0, 0.5), Timing::Running, None, 0.1);
     assert!(close(swim.after(0.05).unwrap().at, 1.025));
 }
 
 #[test]
 fn a_pinned_clip_stays_as_it_was_drawn_while_it_fades() {
     // The swing was drawn 0.2 s in, whatever its own clock has run on to.
-    let fade = Fade::leaving((("C05", true), 0.23, 1.0), Timing::Pinned(0.2), None, "P01");
+    let fade = Fade::leaving((("C05", true), 0.23, 1.0), Timing::Pinned(0.2), None, 0.1);
     assert!(close(fade.at, 0.2));
-    assert!(close(fade.after(0.1).unwrap().at, 0.2));
+    assert!(close(fade.after(0.05).unwrap().at, 0.2));
 }
 
 #[test]
 fn a_change_during_a_fade_drops_the_oldest_clip_and_fades_the_other_from_its_weight() {
-    let first = Fade::leaving((("P01", false), 0.5, 1.0), Timing::Running, None, "L02");
+    let first = Fade::leaving((("P01", false), 0.5, 1.0), Timing::Running, None, 0.1);
     let half = first.after(0.05).unwrap();
     // The run had reached half its weight when the jump took over.
     let second = Fade::leaving(
         (("L02", false), 0.05, 1.0),
         Timing::Running,
         Some(half),
-        "L03",
+        0.1,
     );
     assert_eq!(second.clip, ("L02", false));
     assert!(close(second.weight, 0.5));
@@ -133,7 +137,7 @@ fn a_change_of_clip_blends_the_drawn_pose_from_the_old_clip_to_the_new() {
     frame(&mut app, true);
     assert_eq!(fade(&app), None);
     assert!((turn(&app) - 9.0).abs() < 0.01, "{}", turn(&app));
-    // Stopping, it fades back into the stance over 175 ms.
+    // Stopping, it fades back into the stance as fast.
     let mut frames = 0;
     while testing::clip(app.world(), root) != STANDING_CLIP {
         frame(&mut app, false);
@@ -142,15 +146,13 @@ fn a_change_of_clip_blends_the_drawn_pose_from_the_old_clip_to_the_new() {
     }
     let walked = testing::elapsed(app.world(), root);
     assert!(walked.abs() < 1e-6);
-    assert!(fade(&app).is_some_and(|fade| close(fade.over, 0.175)));
-    for _ in 0..3 {
-        frame(&mut app, false);
-        assert!(fade(&app).is_some());
-    }
+    assert!(fade(&app).is_some_and(|fade| close(fade.over, 0.1)));
+    frame(&mut app, false);
+    assert!(fade(&app).is_some());
     frame(&mut app, false);
     assert_eq!(fade(&app), None);
-    // The stance 0.2 s in.
-    assert!((turn(&app) - 18.0).abs() < 0.01, "{}", turn(&app));
+    // The stance 0.1 s in.
+    assert!((turn(&app) - 9.0).abs() < 0.01, "{}", turn(&app));
 }
 
 #[test]

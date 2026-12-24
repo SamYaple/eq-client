@@ -82,7 +82,39 @@ plays every classic and Luclin model, so every playable race. The newer one
   nothing, and neither does a hit on a corpse.
 - A flinch takes the whole body, legs included, except with the newer
   controller on the move. It never cuts a swing.
-- Each change fades over a tenth of a second.
+- Each change fades over a tenth of a second. Only the newer controller takes
+  longer into standing, 175 ms.
 
 [I] The program also picks a motion for heat, cold, falls and the like; ours
 gives none where the damage is 0, as for a blow.
+
+## Standing between swings
+
+The original has no fighting state and tells other players nothing about auto
+attack. Its older controller has two stances, ready (`P01`) and relaxed (`P08`),
+and picks one by the clip the character showed last (`0x45010d`). The same rule
+holds for everyone drawn, the player's own character included.
+
+- Ready follows a swing, a blow, a finished cast and a walk, and is how a
+  character first stands. Relaxed follows a run, a jump, sitting, ducking,
+  swimming, an emote and an idle move.
+- Every five seconds of standing still, a character may make an idle move
+  (`O01`, or `O02` from the relaxed stance), with a chance of one in four; a pet's
+  is one in a hundred. So a fighter stays ready for about 17 seconds on average
+  after it stops, and sometimes for a minute. Swings don't start the five
+  seconds over.
+- No one on the screen makes an idle move while the player's own auto attack is
+  on, nor before the stance has shown its whole clip once.
+- Moving, sitting, ducking, a swing and a blow end an idle move at once.
+- A model without `P08`, such as the older human woman's and the gnoll's, has the
+  ready stance alone.
+
+The relaxed stance, its idle move and most emotes are in `global3_chr.s3d`. The
+program takes each clip from the first archive that has it (`EQGraphicsDX9.dll`
+`0x1001ce00`).
+
+Left out: the clip for turning in place (`P03`), after which the original stands
+ready; the seated idle move (`O03`); the idle moves of the newer controller; and
+that a walk with some vertical speed waits for the idle move's end
+(`0x45001c`), sliding along in it. The offline previews make no idle moves, so
+their pictures repeat.

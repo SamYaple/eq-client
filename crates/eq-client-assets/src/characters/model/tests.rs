@@ -797,6 +797,62 @@ fn damaged_character_worlds_never_expose_invalid_draws() {
     }
 }
 
+/// A WLD of movements alone: a track of so many frames for each name.
+fn movements_world(tracks: &[(&str, u32)]) -> Vec<u8> {
+    use crate::test_world::{OLD_FORMAT, WorldFile};
+    let mut w = WorldFile::new(OLD_FORMAT);
+    for (track, frames) in tracks {
+        let mut def = [0, 8, *frames].map(u32::to_le_bytes).concat();
+        for _ in 0..*frames {
+            for v in [16384_i16, 0, 0, 0, 0, 0, 0, 256] {
+                def.extend(v.to_le_bytes());
+            }
+        }
+        let def = w.fragment(0x12, def);
+        let name = w.name(track);
+        w.fragment(
+            0x13,
+            [name.cast_unsigned(), def.cast_unsigned(), 0]
+                .map(u32::to_le_bytes)
+                .concat(),
+        );
+    }
+    w.bytes()
+}
+
+/// The program looks each clip up by its name over all its archives, and the
+/// first that has it gives it whole.
+#[test]
+fn a_model_takes_the_later_movements_it_lacks_from_their_own_archive() {
+    let root = crate::graphics_packs::tests::Installation::new();
+    let write = |stem: &str, world: Vec<u8>| {
+        let packed = crate::test_world::archive(&[(&format!("{stem}.wld"), world)]);
+        std::fs::write(root.0.join(format!("{stem}.s3d")), packed).unwrap();
+    };
+    write("global2_chr", movements_world(&[("P01ELM_TRACK", 2)]));
+    write(
+        "global3_chr",
+        movements_world(&[("P01ELM_TRACK", 3), ("P08ELM_TRACK", 4)]),
+    );
+    write("global4_chr", movements_world(&[("O01ELM_TRACK", 5)]));
+    // The clips' frames, a tenth of a second each. A human borrows from the
+    // elf: its stance from the first archive that lends any, and what that
+    // lacks from the later movements. The elf has those of its own, and a
+    // gnoll none.
+    for (model, stance, relaxed) in [
+        ("HUM", Some(0.2), Some(0.4)),
+        ("ELM", Some(0.3), Some(0.4)),
+        ("GNN", None, None),
+    ] {
+        write("global_chr", rig_world(model, 0, 0x8000_0001));
+        let parsed = super::super::CharacterArchives::default();
+        let asset = super::super::load_global_character(&root.0, model, &parsed).unwrap();
+        for (clip, seconds) in [("P01", stance), ("P08", relaxed), ("O01", None)] {
+            assert_eq!(asset.clip_seconds(clip), seconds, "{model} {clip}");
+        }
+    }
+}
+
 fn check_draws(asset: &CharacterAsset, offset: usize, replacement: Option<u8>) {
     for part in &asset.primitives {
         let count = part.positions.len();

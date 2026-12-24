@@ -418,15 +418,23 @@ mod tests {
             let alone = super::load_character(&install.join("thurgadina_chr.s3d"), model).unwrap();
             assert_eq!(alone.animation_codes(), [] as [&str; 0]);
         }
-        // Both came from the zone's archive and borrowed from global_chr.
-        assert_eq!(donors.held(), 2);
+        // Both came from the zone's archive and borrowed from global_chr and
+        // the later movements.
+        assert_eq!(donors.held(), 3);
         let donors = super::CharacterArchives::default();
         let human = super::load_installed_character(install, "qeynos2", "HUM", &donors).unwrap();
         let alone = super::load_character(&install.join("global_chr.s3d"), "HUM").unwrap();
-        assert_eq!(human.animation_codes(), alone.animation_codes());
+        for code in alone.animation_codes() {
+            assert_eq!(human.clip_seconds(code), alone.clip_seconds(code), "{code}");
+        }
+        // The relaxed stance and its idle move are the donor's later ones.
+        for code in ["P08", "O02", "S28"] {
+            assert_eq!(alone.clip_seconds(code), None, "{code}");
+            assert!(human.clip_seconds(code).is_some(), "{code}");
+        }
         // The human's own archive holds its donor, so past the zone's, which
-        // lacks it, nothing else is read.
-        assert_eq!(donors.held(), 2);
+        // lacks it, only the later movements are read.
+        assert_eq!(donors.held(), 3);
     }
 
     /// Prints, for each model a zone shows, what the client would draw: the
