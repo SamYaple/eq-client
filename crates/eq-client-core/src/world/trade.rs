@@ -7,7 +7,7 @@ use crate::{
     loot::{LootResponse, LootUpdate},
     merchant::{MerchantItem, MerchantUpdate},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Whether the verified Titanium player-trade readiness and item-notice
 /// rules apply. Other generations retain their existing behavior.
@@ -156,9 +156,6 @@ pub struct Exchange {
     pub partner_accepted: bool,
     /// What the other player put in, by their trade slot (0 to 7).
     pub theirs: BTreeMap<u8, InventoryItem>,
-    /// Their trade slots holding an item in a record layout the session
-    /// doesn't read yet: taken, with what fills them unknown.
-    pub unread: BTreeSet<u8>,
 }
 
 impl Exchange {
@@ -174,7 +171,6 @@ impl Exchange {
             given: false,
             partner_accepted: false,
             theirs: BTreeMap::new(),
-            unread: BTreeSet::new(),
         }
     }
 
@@ -321,18 +317,11 @@ impl Trade {
                 exchange.open = true;
             }
             ExchangeUpdate::Offered { index, item } => {
-                exchange.unread.remove(index);
                 exchange.theirs.insert(*index, (**item).clone());
-                exchange.undo_clicks();
-            }
-            ExchangeUpdate::Unread { index, .. } => {
-                exchange.theirs.remove(index);
-                exchange.unread.insert(*index);
                 exchange.undo_clicks();
             }
             ExchangeUpdate::Withdrawn { index } => {
                 exchange.theirs.remove(index);
-                exchange.unread.remove(index);
                 exchange.undo_clicks();
             }
             // The server undid both sides' clicks, or their coins changed,
