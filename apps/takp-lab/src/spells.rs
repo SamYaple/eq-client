@@ -338,7 +338,7 @@ impl Actor<'_> {
         };
         if gems(player).is_empty() {
             // A death that was over before anybody looked.
-            self.gems_again(player, helper);
+            self.gems_again(player);
         }
         let gems = gems(player);
         let Some((gem, spell)) = self.dice.pick(&gems).copied() else {
