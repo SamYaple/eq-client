@@ -3809,18 +3809,14 @@ fn another_players_trade_shows_their_side_and_both_clicks_until_anything_goes_in
     game(&mut world, exchange(ExchangeUpdate::Accepted { by: 9 }));
     game(&mut world, coins(gold(1), gold(2)));
     assert_eq!(clicks(&world), (false, true));
-    // A record this client cannot read leaves the slot taken but unread;
-    // a readable one replaces it, and taking it out empties the slot. Each
-    // undoes both clicks, as the server's own reset does.
+    // Putting another item there and taking it out again undo both clicks,
+    // as the server's own reset does.
     let settle = |world: &mut ClientWorld, update| {
         game(world, exchange(ExchangeUpdate::Accepted { by: 9 }));
         world.give();
         game(world, exchange(update));
         assert_eq!(clicks(world), (false, false));
     };
-    settle(&mut world, ExchangeUpdate::Unread { index: 2, kind: 7 });
-    let open = world.exchange().unwrap();
-    assert!(!open.theirs.contains_key(&2) && open.unread.contains(&2));
     settle(
         &mut world,
         ExchangeUpdate::Offered {
@@ -3828,12 +3824,9 @@ fn another_players_trade_shows_their_side_and_both_clicks_until_anything_goes_in
             item: Box::new(chest()),
         },
     );
-    let open = world.exchange().unwrap();
-    assert!(open.theirs.contains_key(&2) && open.unread.is_empty());
-    settle(&mut world, ExchangeUpdate::Unread { index: 2, kind: 7 });
+    assert!(world.exchange().unwrap().theirs.contains_key(&2));
     settle(&mut world, ExchangeUpdate::Withdrawn { index: 2 });
-    let open = world.exchange().unwrap();
-    assert!(open.theirs.is_empty() && open.unread.is_empty());
+    assert!(world.exchange().unwrap().theirs.is_empty());
     settle(&mut world, ExchangeUpdate::AcceptsReset);
     // The other player closing the window ends it.
     game(&mut world, exchange(ExchangeUpdate::Cancelled { by: 1 }));
