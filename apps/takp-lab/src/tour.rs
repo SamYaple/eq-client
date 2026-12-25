@@ -1,7 +1,7 @@
 //! One round through what a player asks of others and of the server: each
 //! thing once, with the server's own word, its database or the other player
 //! as the witness that it worked.
-use crate::{Actor, CURSOR, player::Player, player::short, player::sql, spells::aside};
+use crate::{Actor, CURSOR, player::Player, player::short, player::sql, walks::aside};
 use anyhow::{Context, Result, ensure};
 use eq_client_core::{
     CastCommand, ClientCommand, OutboundChat, SpawnKind,
@@ -951,6 +951,11 @@ impl<'a> Tour<'a> {
             self.two.rest(0.5);
             place(&self.two)
         });
+        // The server lets it follow once the player is 20 units on.
+        let behind = place(&self.master);
+        aside(&mut self.two, 32.0);
+        self.master.rest(0.8);
+        let followed = moved(behind, place(&self.master));
         let stamp = self.two.stamp();
         self.two
             .send(ClientCommand::Corpse(stamp.on(CorpseCommand::Drop {
@@ -958,7 +963,8 @@ impl<'a> Tour<'a> {
             })));
         self.two.rest(0.6);
         let there = place(&self.master);
-        aside(&mut self.one, -10.0);
+        // The owner may call it from 50 units away.
+        aside(&mut self.one, 10.0);
         self.one.pump();
         self.one.seen.clear();
         let stamp = self.one.stamp();
@@ -979,7 +985,7 @@ impl<'a> Tour<'a> {
                 )
             })?;
         Ok(format!(
-            "{} {:?}; {given}; dragged {dragged:.1} (who dragged it sees {shown:.1}); {:?}; summoned {summoned:.1}",
+            "{} {:?}; {given}; dragged {dragged:.1} (who dragged it sees {shown:.1}), followed {followed:.1}; {:?}; summoned {summoned:.1}",
             found.0, found.1, self.two.chat
         ))
     }

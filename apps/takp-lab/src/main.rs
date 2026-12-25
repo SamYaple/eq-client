@@ -14,6 +14,7 @@ mod spells;
 mod study;
 mod taken;
 mod tour;
+mod walks;
 
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
@@ -909,12 +910,15 @@ fn main() {
         }
         return;
     }
-    // Eight who cast, or eight who use their abilities, with two game masters
-    // who bring them opponents and trouble.
+    // Eight who cast, walk about or use their abilities, with two game
+    // masters who bring them opponents and trouble.
     let casters = std::env::var_os("LAB_SPELLS").is_some();
-    if casters || std::env::var_os("LAB_SKILLS").is_some() {
+    let walkers = std::env::var_os("LAB_WALKS").is_some();
+    if casters || walkers || std::env::var_os("LAB_SKILLS").is_some() {
         let halves: [(usize, [usize; 4]); 2] = if casters {
             [(0, [9, 2, 10, 7]), (1, [13, 5, 3, 12])]
+        } else if walkers {
+            [(0, [8, 7, 4, 1]), (9, [14, 6, 12, 2])]
         } else {
             [(0, [1, 6, 8, 4]), (9, [3, 7, 5, 11])]
         };
@@ -936,6 +940,8 @@ fn main() {
                         let mut actor = cast(who, table.as_slice());
                         let result = if casters {
                             actor.cast_about(end, &helper)
+                        } else if walkers {
+                            actor.walk_about(end, &helper)
                         } else {
                             actor.practise_abilities(end, &helper)
                         };

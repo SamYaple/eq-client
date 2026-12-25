@@ -29,7 +29,7 @@ impl Actor<'_> {
         ));
     }
 
-    fn odd(&mut self, player: &Player, what: &str) {
+    pub fn odd(&mut self, player: &Player, what: &str) {
         self.faults += 1;
         player.say(&format!("!! {what}"));
         for line in player.seen.iter().rev().take(14).rev() {

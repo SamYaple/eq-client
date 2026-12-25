@@ -2,7 +2,8 @@
 //! own world fed with its news, as the window feeds it.
 use anyhow::{Context, Result, bail};
 use eq_client_core::{
-    ClientCommand, OutboundChat, WorldEvent, WorldUpdate,
+    ClientCommand, EqMacFatigueInputs, OutboundChat, SpeedInputState, SpeedInputs, WorldEvent,
+    WorldPosition, WorldUpdate,
     control::VitalsCommand,
     creation::NewCharacter,
     exchange::PlayerTrade,
@@ -11,6 +12,7 @@ use eq_client_core::{
         InventoryUpdate,
     },
     money::CoinPlace,
+    movement::MotionCommand,
     stamp::Stamp,
     world::{ClientWorld, Link, NoSpells, SpellCatalog},
 };
@@ -208,6 +210,16 @@ pub struct Player {
     /// The server's last word on this character's hit points: what they are
     /// without what gear adds, and the most they can be.
     pub reported: Option<(i32, i32)>,
+    /// The speeds last worked out from the buffs and the load, in which
+    /// admission and for which question of the session's.
+    speed_told: Option<(usize, u64, i16, u16)>,
+    speed_report: u64,
+    /// Why the session refused steps.
+    pub steps_refused: Vec<String>,
+    /// Where the server put the character, against its own steps.
+    pub put: Vec<(Instant, WorldPosition)>,
+    /// When each spawn's last report came.
+    heard: BTreeMap<u16, Instant>,
     /// Whether to keep what the session tells, and what it told.
     pub listening: bool,
     pub seen: Vec<String>,
@@ -274,6 +286,11 @@ impl Player {
             usable: false,
             admissions: 0,
             reported: None,
+            speed_told: None,
+            speed_report: 0,
+            steps_refused: Vec::new(),
+            put: Vec::new(),
+            heard: BTreeMap::new(),
             listening: false,
             seen: Vec::new(),
             news: receiver,
@@ -334,6 +351,61 @@ impl Player {
             self.send(ClientCommand::Vitals(stamp.on(VitalsCommand::BledOut)));
             self.world.take_bled_out();
         }
+        self.tell_speed();
+    }
+
+    /// Tells the session what the character carries and how fast the buffs
+    /// make it, as the client does. Until it knows, nobody walks.
+    fn tell_speed(&mut self) {
+        let Some(revision) = self.world.speed_input_revision() else {
+            return;
+        };
+        if !self.alive() || !self.world.in_world() || self.world.is_dead() {
+            return;
+        }
+        // Not known while a move of an item waits for the server.
+        let Ok(tenths) = self.world.movement_weight() else {
+            return;
+        };
+        let rate = crate::spells::BOOK
+            .get()
+            .map_or(0, |book| book.pace(self.world.buffs().spells()));
+        let weight = u16::try_from(tenths / 10).unwrap_or(u16::MAX);
+        let now = (self.admissions, revision, rate, weight);
+        if self.speed_told == Some(now) {
+            return;
+        }
+        self.speed_told = Some(now);
+        self.speed_report += 1;
+        let stamp = self.stamp();
+        let command = ClientCommand::Motion(stamp.on(MotionCommand::SpeedInputs {
+            revision,
+            report_id: self.speed_report,
+            state: SpeedInputState::Ready(SpeedInputs {
+                rate,
+                weight,
+                capacity: 200,
+                eqmac_fatigue: Some(EqMacFatigueInputs {
+                    strength: 200,
+                    stamina: Some(100),
+                }),
+            }),
+        }));
+        // Not among what a player asked.
+        if let Err(error) = self.commands.try_send(command) {
+            self.say(&format!("!! speeds not taken: {error}"));
+        }
+    }
+
+    /// Where the client draws another spawn now: carried on from its last
+    /// report.
+    pub fn view(&self, id: u16) -> Option<(WorldPosition, f32)> {
+        let age = self.heard.get(&id)?.elapsed();
+        let spawn = self.world.spawn(id)?;
+        Some((
+            eq_client_core::entities::carried(self.world.generation(), &spawn.state, age),
+            age.as_secs_f32(),
+        ))
     }
 
     fn apply(&mut self, update: &WorldUpdate) {
@@ -352,6 +424,20 @@ impl Player {
         {
             self.reported = Some((*current, *maximum));
         }
+        match update {
+            WorldUpdate::Game(WorldEvent::Position {
+                spawn_id, position, ..
+            }) => {
+                self.heard.insert(*spawn_id, Instant::now());
+                if *spawn_id == self.own() {
+                    self.put.push((Instant::now(), *position));
+                }
+            }
+            WorldUpdate::Game(WorldEvent::SameZoneRelocated(moved)) => {
+                self.put.push((Instant::now(), moved.position));
+            }
+            _ => (),
+        }
         if self.loud
             && !matches!(
                 update,
@@ -361,6 +447,13 @@ impl Player {
             self.say(&short(update, 300));
         }
         let changes = self.world.apply(update, Instant::now(), catalog());
+        if let Some(reason) = changes
+            .moved
+            .as_ref()
+            .and_then(|moved| moved.refused.clone())
+        {
+            self.steps_refused.push(reason);
+        }
         for notice in &changes.notices {
             let text = short(notice, 300);
             if !text.starts_with("Connection") && !text.starts_with("OtherCastBegan") {

@@ -105,6 +105,19 @@ pub fn help(actor: &mut Actor, asks: &Receiver<Ask>) -> Result<()> {
                         );
                         continue;
                     }
+                    // Where the client draws them, and how old the report is.
+                    if line == "?view" {
+                        player.pump();
+                        words.push(
+                            target
+                                .and_then(|id| player.view(id))
+                                .map(|(at, age)| {
+                                    format!("{} {} {} {} {age:.2}", at.x, at.y, at.z, at.heading)
+                                })
+                                .unwrap_or_default(),
+                        );
+                        continue;
+                    }
                     if line == "?place" {
                         words.push(
                             target

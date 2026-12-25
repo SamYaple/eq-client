@@ -5,11 +5,12 @@ use crate::{
     Actor,
     chores::{self, Ask},
     player::{Player, short, sql},
+    walks::aside,
 };
 use anyhow::Result;
 use eq_client_core::{
-    CastCommand, CastProducerKey, ClientCommand, MovementMode, MovementRequest, Posture,
-    PostureCommand, PostureState, SpawnKind, StepCommand,
+    CastCommand, CastProducerKey, ClientCommand, Posture, PostureCommand, PostureState, SpawnKind,
+    SpellbookCommand,
     buffs::placement::Effect,
     world::{SpellCatalog, SpellTiming},
 };
@@ -92,6 +93,43 @@ impl Book {
         }
         println!("{} spells", all.len());
         Self(all)
+    }
+
+    /// How much faster these spells make the character, in percent, as the
+    /// client works it out: a root holds, else the strongest snare counts,
+    /// else the fastest gain. All cast at level 60.
+    pub fn pace(&self, spells: impl Iterator<Item = u32>) -> i16 {
+        const MOVEMENT: u32 = 3;
+        const ROOT: u32 = 99;
+        let (mut gain, mut loss) = (0, 0);
+        for effect in spells
+            .filter_map(|spell| self.0.get(&spell))
+            .flat_map(|facts| &facts.effects)
+        {
+            if effect.id == ROOT {
+                return -1000;
+            }
+            if effect.id != MOVEMENT {
+                continue;
+            }
+            let more = match effect.formula {
+                101 => 30,
+                102..=105 => 60 * (effect.formula as i32 - 101),
+                _ => 0,
+            };
+            let most = if effect.max == 0 {
+                i32::MAX
+            } else {
+                effect.max.abs()
+            };
+            let much = (effect.base.abs() + more).min(most);
+            if effect.base < 0 {
+                loss = loss.min(-much);
+            } else {
+                gain = gain.max(much);
+            }
+        }
+        (if loss < 0 { loss.max(-999) } else { gain }) as i16
     }
 
     pub fn name(&self, spell: u32) -> &str {
@@ -191,40 +229,10 @@ pub fn set_posture(player: &mut Player, posture: Posture) {
     ));
 }
 
-/// A few steps to the side and back, slower than somebody runs.
+/// A few steps to the side and back.
 pub fn stroll(player: &mut Player, far: f32) {
-    let Some(from) = player.world.player().map(|player| player.position) else {
-        return;
-    };
-    for step in 1..=12 {
-        let away = if step <= 6 { step } else { 12 - step } as f32 / 6.0;
-        let mut to = from;
-        to.y += far * away;
-        to.heading = if step <= 6 { 128.0 } else { 384.0 };
-        let stamp = player.stamp();
-        player.send(ClientCommand::Step(stamp.on(StepCommand::Move(
-            MovementRequest::new(MovementMode::Forward, to),
-        ))));
-        player.rest(0.1);
-    }
-}
-
-/// Some steps to the side, and no way back.
-pub fn aside(player: &mut Player, far: f32) {
-    let Some(from) = player.world.player().map(|player| player.position) else {
-        return;
-    };
-    for step in 1..=10 {
-        let mut to = from;
-        to.y += far * step as f32 / 10.0;
-        to.heading = 128.0;
-        let stamp = player.stamp();
-        player.send(ClientCommand::Step(stamp.on(StepCommand::Move(
-            MovementRequest::new(MovementMode::Forward, to),
-        ))));
-        player.rest(0.1);
-    }
-    player.rest(0.5);
+    aside(player, far);
+    aside(player, -far);
 }
 
 /// `#Guard_Helminth`, level 35 with 2,512 hit points: no faction, no loot, no
@@ -633,23 +641,42 @@ impl Actor<'_> {
         }
     }
 
-    /// A death takes the memorized spells away; the game master brings them
-    /// back from the book.
-    fn gems_again(&mut self, player: &mut Player, helper: &Sender<Ask>) {
+    /// A death takes the memorized spells away; the player memorizes them
+    /// again from the book.
+    fn gems_again(&mut self, player: &mut Player) {
         let shown = player.world.gems().iter().flatten().count();
-        let lines: Vec<String> = sql(&format!(
-            "SELECT slot_id+1,spell_id FROM character_spells WHERE id={}",
+        self.tally
+            .count(format!("came back from a death with {shown} gems"));
+        let kept: Vec<(u8, u32)> = sql(&format!(
+            "SELECT slot_id,spell_id FROM character_spells WHERE id={} AND slot_id<8",
             self.id
         ))
         .lines()
         .filter_map(|line| line.split_once('\t'))
-        .map(|(slot, spell)| format!("#memspell {slot} {spell}"))
+        .filter_map(|(slot, spell)| Some((slot.parse().ok()?, spell.parse().ok()?)))
         .collect();
-        self.tally
-            .count(format!("came back from a death with {shown} gems"));
-        let own = player.own();
-        chores::through(player, helper, Some(own), lines);
-        player.rest(1.0);
+        set_posture(player, Posture::Sitting);
+        player.rest(0.5);
+        for (gem, spell_id) in kept {
+            let stamp = player.stamp();
+            player.send(ClientCommand::Spellbook(stamp.on(
+                SpellbookCommand::Memorize {
+                    gem,
+                    spell_id,
+                    // The session's own delay; the whole client polls.
+                    preparation: None,
+                },
+            )));
+            let there = player.until("", 30.0, |player| {
+                (player.world.gems().get(usize::from(gem)).copied().flatten() == Some(spell_id))
+                    .then_some(())
+            });
+            if there.is_none() {
+                self.fault(player, &format!("GEM {gem} WITHOUT ITS SPELL {spell_id}"));
+            }
+        }
+        set_posture(player, Posture::Standing);
+        player.rest(0.5);
     }
 
     pub fn cast_about(&mut self, end: Instant, helper: &Sender<Ask>) -> Result<()> {
@@ -681,7 +708,7 @@ impl Actor<'_> {
                     self.fault(&player, "NOT BACK 90 s after a death");
                 }
                 player.rest(2.0);
-                self.gems_again(&mut player, helper);
+                self.gems_again(&mut player);
                 continue;
             }
             let there = prey.is_some_and(|id| {

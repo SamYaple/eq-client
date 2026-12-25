@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, tour, spells, camps-before, camps-after, rough-closing]
+        part: [driver, walks, tour, spells, camps-after, camps-before-far, camps-after-far]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -33,11 +33,11 @@ jobs:
       - name: The driver
         run: |
           # Some parts play with another eq-network: its main, or one branch on it.
-          lab=6a8421219bb26526568d1c16e317d8870f2dd4c3
+          lab=aa0b0a739836bf6c11d94ff248fa287f002f1f0d
           case "$PART" in
-            rough-before|camps-before) other=f7b76d7e5dba2f94cd7821095f54372f490a38b6 ;;
+            rough-before|camps-before*) other=1a5d9d3cc124720b7c7e27237fdce3a935f83852 ;;
             rough-closing) other=e8bbc231598b638bb221d32998618a9bd227b0f0 ;;
-            camps-after) other=37890a7084e16ed32f5441f5194d03841b11e582 ;;
+            camps-after*) other=cd237c8d1f724a4b1124df392299c2583aab44a2 ;;
             *) other=$lab ;;
           esac
           sed -i "s/$lab/$other/g" Cargo.toml Cargo.lock
@@ -128,10 +128,15 @@ jobs:
             LAB_TOUR=1 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" = spells ]; then
             LAB_SPELLS=1 LAB_SECONDS=840 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [ "$PART" = walks ]; then
+            LAB_WALKS=1 LAB_SECONDS=600 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" = skills ]; then
             LAB_SKILLS=1 LAB_SECONDS=600 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" = groups ]; then
             LAB_GROUPS=1 LAB_SECONDS=1000 LAB_SEED=5 unshare --net bash ./run.sh /srv/lab 2>&1
+          elif [[ "$PART" = camps-*-far ]]; then
+            # 10 ms each way.
+            LAB_LINE="delay 10ms" LAB_CAMPS=1 LAB_SECONDS=600 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [[ "$PART" = camps-* ]]; then
             LAB_CAMPS=1 LAB_SECONDS=600 LAB_SEED=1 unshare --net bash ./run.sh /srv/lab 2>&1
           elif [ "$PART" != driver ]; then

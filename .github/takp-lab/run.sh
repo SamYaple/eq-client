@@ -15,12 +15,15 @@ mariadb -h127.0.0.1 -upeq -ppeqpass peq -e 'select count(*) items from items; se
 for i in 1 2 3 4 5 6; do ./zone > logs/out-zone$i.txt 2>&1 & done
 sleep 12
 pgrep -a 'loginserver|world|zone|ucs|queryserv'
-if [ -n "$LAB_ROUGH" ]; then
-  # Every datagram takes 35 ms and three in a hundred get lost; the database
-  # and the servers' own connections, all TCP, stay as they are. MariaDB marks
-  # its packets as bulk, which the usual map puts into the third band.
+# What a line of its own does to every datagram: 35 ms and three in a hundred
+# lost for a bad line, or what the part asks for.
+line=${LAB_LINE:-${LAB_ROUGH:+delay 35ms loss 3%}}
+if [ -n "$line" ]; then
+  # The database and the servers' own connections, all TCP, stay as they are.
+  # MariaDB marks its packets as bulk, which the usual map puts into the
+  # third band.
   tc qdisc add dev lo root handle 1: prio priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 &&
-    tc qdisc add dev lo parent 1:3 handle 30: netem limit 100000 delay 35ms loss 3% &&
+    tc qdisc add dev lo parent 1:3 handle 30: netem limit 100000 $line &&
     tc filter add dev lo protocol ip parent 1:0 prio 3 u32 match ip protocol 17 0xff flowid 1:3
   if [ $? != 0 ]; then
     echo "no netem here: only lost datagrams, no delay"
@@ -32,6 +35,8 @@ if [ -n "$LAB_ROUGH" ]; then
   before=$(date +%s%N)
   mariadb -h127.0.0.1 -upeq -ppeqpass peq -N -e "$(for _ in $(seq 100); do echo 'select 1;'; done)" > /dev/null
   echo "a hundred questions to the database: $(( ($(date +%s%N) - before) / 1000000 )) ms"
+fi
+if [ -n "$LAB_ROUGH" ]; then
   # Every datagram that arrives, for the sessions that break off.
   tcpdump -Z root -i lo -B 65536 -s 0 -w /srv/lab/udp.pcap udp > logs/out-tcpdump.txt 2>&1 &
   recording=$!
