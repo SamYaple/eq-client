@@ -265,11 +265,15 @@ fn begin(
         ..Setup::default()
     });
     stage.now = Instant::now();
+    let (protocol, server) = match std::env::var("LAB_SERVER").as_deref() {
+        Ok("quarm") => (ServerProtocol::Quarm, "Quarm Lab Server"),
+        _ => (ServerProtocol::Takp, "TAKP Lab Server"),
+    };
     let mut config = ClientConfig::for_protocol(
-        ServerProtocol::Takp,
+        protocol,
         &format!("lab{name}").to_lowercase(),
         "labpassword",
-        "TAKP Lab Server",
+        server,
         name,
     );
     config.host = "127.0.0.1".into();

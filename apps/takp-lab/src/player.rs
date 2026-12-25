@@ -39,6 +39,11 @@ pub fn clock() -> f32 {
     BEGAN.elapsed().as_secs_f32()
 }
 
+/// Whether this lab runs Quarm's server and not TAKP's.
+pub fn on_quarm() -> bool {
+    std::env::var("LAB_SERVER").as_deref() == Ok("quarm")
+}
+
 /// Asks the server's database.
 pub fn sql(query: &str) -> String {
     let out = std::process::Command::new("mariadb")
@@ -237,13 +242,12 @@ impl Drop for Player {
 
 impl Player {
     pub fn login(account: &str, name: &str) -> Result<Self> {
-        let mut config = ClientConfig::for_protocol(
-            ServerProtocol::Takp,
-            account,
-            "labpassword",
-            "TAKP Lab Server",
-            "",
-        );
+        let (protocol, server) = if on_quarm() {
+            (ServerProtocol::Quarm, "Quarm Lab Server")
+        } else {
+            (ServerProtocol::Takp, "TAKP Lab Server")
+        };
+        let mut config = ClientConfig::for_protocol(protocol, account, "labpassword", server, "");
         config.host = "127.0.0.1".into();
         config.port = 6000;
         config.local_only = true;

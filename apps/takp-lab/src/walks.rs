@@ -4,7 +4,7 @@
 use crate::{
     Actor,
     chores::{self, Answer, Ask},
-    player::{Player, sql},
+    player::{Player, on_quarm, sql},
     spells::set_posture,
 };
 use anyhow::Result;
@@ -437,7 +437,7 @@ impl Actor<'_> {
 
     /// What Quarm's speed check wrote down about this character.
     fn marks(&self) -> Vec<String> {
-        if std::env::var("LAB_SERVER").as_deref() != Ok("quarm") {
+        if !on_quarm() {
             return Vec::new();
         }
         sql(&format!(

@@ -1,4 +1,4 @@
-# Only for a branch of this name in a fork: a private TAKP server on this
+# Only for a branch of this name in a fork: a private TAKP or Quarm server on this
 # machine, cut off from every network, played by the client's own state and session.
 name: TAKP lab
 on:
@@ -13,7 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, walks, tour, spells, camps-after, camps-before-far, camps-after-far]
+        # driver, whole, walks, tour, spells, skills, groups, camps-before,
+        # camps-after (either with -far), rough-before, rough-closing; on
+        # Quarm's server with quarm- before the name.
+        part: [quarm-driver, quarm-walks]
     continue-on-error: true
     container:
       image: rust:1.99-bookworm
@@ -22,7 +25,6 @@ jobs:
       run:
         shell: bash --noprofile --norc {0}
     env:
-      SERVER: c905527b09e5681e77b209fadaf12531e13e7cde
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
       PART: ${{ matrix.part }}
@@ -45,7 +47,7 @@ jobs:
           cargo build -q --release -p takp-lab 2>&1; echo "driver: $?"
           test -x target/release/takp-lab
       - name: The whole client
-        if: matrix.part == 'whole'
+        if: endsWith(matrix.part, 'whole')
         run: |
           apt-get update -q > /dev/null; apt-get install -y -q --no-install-recommends pkg-config libasound2-dev python3 > /dev/null 2>&1
           args="--config profile.dev.opt-level=1 --config profile.dev.debug=0 --config profile.test.debug=0 -p eq-client-render --lib"
@@ -53,12 +55,27 @@ jobs:
           cargo test $args --no-run --message-format=json 2>/dev/null | grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 > /tmp/live-path
           cat /tmp/live-path; test -s /tmp/live-path && cp "$(cat /tmp/live-path)" target/live
       - name: The server's sources
+        if: "!startsWith(matrix.part, 'quarm-')"
         uses: actions/checkout@v7.0.1
         with:
           repository: EQMacEmu/Server
           ref: c905527b09e5681e77b209fadaf12531e13e7cde
           path: takp
           persist-credentials: false
+      - name: Quarm's sources
+        if: startsWith(matrix.part, 'quarm-')
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: SecretsOTheP/EQMacEmu
+          ref: 4e606e2357585f4e9c3b8fffc67995c12950e03b
+          path: takp
+          persist-credentials: false
+          # Without its fifty dumps of 12 MB each.
+          sparse-checkout: |
+            /*
+            !/utils/sql/database_full/*
+            /utils/sql/database_full/quarm_2026-10-25-22_33.tar.gz
+          sparse-checkout-cone-mode: false
       - name: Packages
         run: |
           apt-get update -q
@@ -71,7 +88,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: takp-bin
-          key: takp-c905527b-bookworm-1
+          key: ${{ startsWith(matrix.part, 'quarm-') && 'quarm-4e606e23-bookworm-1' || 'takp-c905527b-bookworm-1' }}
       - name: Build the server
         if: steps.built.outputs.cache-hit != 'true'
         run: |
@@ -89,8 +106,12 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: takp-bin
-          key: takp-c905527b-bookworm-1
+          key: ${{ startsWith(matrix.part, 'quarm-') && 'quarm-4e606e23-bookworm-1' || 'takp-c905527b-bookworm-1' }}
+      - name: Quarm's database
+        if: startsWith(matrix.part, 'quarm-')
+        run: bash .github/takp-lab/quarm-database.sh "$GITHUB_WORKSPACE"/takp; exit 0
       - name: The database
+        if: "!startsWith(matrix.part, 'quarm-')"
         run: |
           mkdir -p /tmp/dump && cd /tmp/dump
           tar xzf "$GITHUB_WORKSPACE"/takp/utils/sql/database_full/alkabor_2026-11-18-04_06.tar.gz && find . -name '*.sql' | xargs ls -la
@@ -110,12 +131,17 @@ jobs:
       - name: Play
         run: |
           mkdir -p /srv/lab && cd /srv/lab
+          lab="TAKP Lab"; quests=https://github.com/EQMacEmu/quests.git
+          case "$PART" in quarm-*)
+            export LAB_SERVER=quarm PART="${PART#quarm-}"
+            lab="Quarm Lab"; quests=https://github.com/SecretsOTheP/quests.git ;;
+          esac
           cp "$GITHUB_WORKSPACE"/takp-bin/* .
           cp "$GITHUB_WORKSPACE"/takp/loginserver/login_util/*.conf "$GITHUB_WORKSPACE"/takp/utils/patches/*.conf .
           cp "$GITHUB_WORKSPACE"/takp/.devcontainer/base/login.json .
-          sed -e 's#New Devbox#TAKP Lab#; s#/src/.devcontainer/bin/zone#/srv/lab/zone#' "$GITHUB_WORKSPACE"/takp/.devcontainer/base/eqemu_config.json > eqemu_config.json
+          sed -e "s#New Devbox#$lab#; s#/src/.devcontainer/bin/zone#/srv/lab/zone#" "$GITHUB_WORKSPACE"/takp/.devcontainer/base/eqemu_config.json > eqemu_config.json
           cp "$GITHUB_WORKSPACE"/target/release/takp-lab .
-          git clone -q --depth 1 https://github.com/EQMacEmu/quests.git quests
+          git clone -q --depth 1 "$quests" quests
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/EQMacEmu/Maps.git Maps
           git -C Maps sparse-checkout set --no-cone '/qeynos*' '/qcat*' '/freport*' '/ecommons*' '/nro*' '/arena*' '/bazaar*' '/poknowledge*' '/nexus*'
           ls Maps | wc -l
